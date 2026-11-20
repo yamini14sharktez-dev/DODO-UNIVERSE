@@ -56,6 +56,15 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     bool allowListings = existing?.allowListings ?? false;
     bool isActive = existing?.isActive ?? true;
 
+    // Booking rules controllers
+    final existingRules = existing?.bookingRules ?? {};
+    final slotDurationCtrl = TextEditingController(text: (existingRules['slot_duration_minutes'] ?? 60).toString());
+    final bufferCtrl = TextEditingController(text: (existingRules['buffer_minutes'] ?? 15).toString());
+    final maxDaysCtrl = TextEditingController(text: (existingRules['max_advance_booking_days'] ?? 90).toString());
+    final minHoursCtrl = TextEditingController(text: (existingRules['min_advance_booking_hours'] ?? 1).toString());
+    final cancelHoursCtrl = TextEditingController(text: (existingRules['cancellation_lead_hours'] ?? 2).toString());
+    final rescheduleLimitCtrl = TextEditingController(text: (existingRules['reschedule_limit'] ?? 3).toString());
+
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -63,12 +72,14 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
           title: Text(existing == null
               ? (parentName != null ? 'Add Subcategory under "$parentName"' : 'Create Root Category')
               : 'Edit Category "${existing.name}"'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
                     controller: nameCtrl,
@@ -96,21 +107,53 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                     initialValue: categoryType,
                     decoration: const InputDecoration(labelText: 'Classification Type'),
                     items: const [
-                      DropdownMenuItem(value: 'container', child: Text('Container (Houses Subcategories)')),
-                      DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Direct Ordering)')),
+                      DropdownMenuItem(value: 'container', child: Text('Container (Grouping taxonomy only)')),
+                      DropdownMenuItem(value: 'product_category', child: Text('Product Category (Goods only, MOQ, non-bookable)')),
+                      DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Time slots, calendar booking)')),
+                      DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Goods & Onsite Services combined)')),
                     ],
                     onChanged: (val) {
                       if (val != null) {
                         setDialogState(() {
                           categoryType = val;
-                          if (categoryType == 'bookable_service') {
+                          if (categoryType != 'container') {
                             allowListings = true;
                           }
                         });
                       }
                     },
                   ),
-                  const SizedBox(height: 16),
+                  if (categoryType == 'bookable_service' || categoryType == 'hybrid') ...[
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const Text('Service Booking Rules & Constraints:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: slotDurationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Slot Duration (mins)'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: bufferCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Buffer (mins)'))),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: maxDaysCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Max Advance (days)'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: minHoursCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min Notice (hrs)'))),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: cancelHoursCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cancel Window (hrs)'))),
+                        const SizedBox(width: 12),
+                        Expanded(child: TextField(controller: rescheduleLimitCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Reschedule Limit'))),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                  ],
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     title: const Text('Allow Vendor Listings & Quotes', style: TextStyle(fontSize: 13)),
                     subtitle: const Text('Permits vendors to attach products or services to this node', style: TextStyle(fontSize: 11)),
@@ -128,6 +171,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
               ),
             ),
           ),
+        ),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
             ElevatedButton(
@@ -141,6 +185,17 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     );
 
     if (result == true && nameCtrl.text.trim().isNotEmpty && slugCtrl.text.trim().isNotEmpty) {
+      final bookingRules = (categoryType == 'bookable_service' || categoryType == 'hybrid')
+          ? {
+              'slot_duration_minutes': int.tryParse(slotDurationCtrl.text) ?? 60,
+              'buffer_minutes': int.tryParse(bufferCtrl.text) ?? 15,
+              'max_advance_booking_days': int.tryParse(maxDaysCtrl.text) ?? 90,
+              'min_advance_booking_hours': int.tryParse(minHoursCtrl.text) ?? 1,
+              'cancellation_lead_hours': int.tryParse(cancelHoursCtrl.text) ?? 2,
+              'reschedule_limit': int.tryParse(rescheduleLimitCtrl.text) ?? 3,
+            }
+          : null;
+
       final payload = {
         'name': nameCtrl.text.trim(),
         'slug': slugCtrl.text.trim(),
@@ -149,6 +204,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         'allow_listings': allowListings,
         'is_active': isActive,
         'sort_order': existing?.sortOrder ?? 0,
+        if (bookingRules != null) 'booking_rules': bookingRules,
         if (existing == null && parentId != null) 'parent_id': parentId,
       };
 
@@ -220,23 +276,26 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Services & Categories',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AdminTheme.textPrimary,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Recursive unlimited hierarchy: Root categories, subcategories, and bookable services',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Services & Categories',
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AdminTheme.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Recursive unlimited hierarchy: Root categories, subcategories, and bookable services',
+                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               Row(
                 children: [
                   OutlinedButton.icon(

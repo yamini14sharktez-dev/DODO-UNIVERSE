@@ -48,6 +48,16 @@ type Service interface {
 	RejectVendorApplication(ctx context.Context, id uuid.UUID, reason string, actor *models.AdminClaims, ip string) error
 	RequestInfoVendorApplication(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error
 
+	// Global Vendor Registrations (Stage 1)
+	ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error)
+	GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error)
+	ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, actor *models.AdminClaims, ip string) error
+
+	// Vendor Category Suggestions
+	ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error)
+	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
+	RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error
+
 	// Categories
 	ListCategoriesTree(ctx context.Context) ([]*models.ServiceCategory, error)
 	CreateCategory(ctx context.Context, cat *models.ServiceCategory, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
@@ -55,7 +65,7 @@ type Service interface {
 	DeleteCategory(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error
 
 	// Form Builder
-	GetFormDefinition(ctx context.Context, categoryID uuid.UUID) (*models.FormDefinition, error)
+	GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error)
 	SaveFormDefinition(ctx context.Context, form *models.FormDefinition, actor *models.AdminClaims, ip string) (*models.FormDefinition, error)
 
 	// Listings
@@ -66,6 +76,7 @@ type Service interface {
 	// Orders
 	ListOrders(ctx context.Context, status, search string, limit, offset int) ([]*models.AdminOrder, int64, error)
 	GetOrder(ctx context.Context, id uuid.UUID) (*models.AdminOrder, error)
+	GetOrderStatusHistory(ctx context.Context, id uuid.UUID) ([]*models.OrderStatusHistory, error)
 	ResolveOrderDispute(ctx context.Context, id uuid.UUID, resolution string, actor *models.AdminClaims, ip string) error
 
 	// Requests & Quotes
@@ -362,6 +373,49 @@ func (s *adminService) RequestInfoVendorApplication(ctx context.Context, id uuid
 	return err
 }
 
+func (s *adminService) ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error) {
+	return s.store.Admin().ListGlobalVendorRegistrations(ctx, status, limit, offset)
+}
+
+func (s *adminService) GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error) {
+	return s.store.Admin().GetGlobalVendorRegistration(ctx, id)
+}
+
+func (s *adminService) ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, actor *models.AdminClaims, ip string) error {
+	actorID, _ := uuid.Parse(actor.AdminID)
+	err := s.store.Admin().ReviewGlobalVendorRegistration(ctx, id, status, rejectionReason, reviewNotes, actorID)
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REVIEW_GLOBAL_VENDOR", "global_vendor_registration", id.String(), nil, map[string]string{
+			"status":           status,
+			"rejection_reason": rejectionReason,
+			"review_notes":     reviewNotes,
+		}, ip)
+	}
+	return err
+}
+
+func (s *adminService) ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error) {
+	return s.store.Admin().ListCategorySuggestions(ctx, status, limit, offset)
+}
+
+func (s *adminService) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error) {
+	actorID, _ := uuid.Parse(actor.AdminID)
+	cat, err := s.store.Admin().ApproveCategorySuggestion(ctx, id, actorID)
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "APPROVE_CATEGORY_SUGGESTION", "vendor_category_suggestion", id.String(), nil, cat, ip)
+	}
+	return cat, err
+}
+
+func (s *adminService) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error {
+	actorID, _ := uuid.Parse(actor.AdminID)
+	err := s.store.Admin().RejectCategorySuggestion(ctx, id, notes, actorID)
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REJECT_CATEGORY_SUGGESTION", "vendor_category_suggestion", id.String(), nil, map[string]string{"notes": notes}, ip)
+	}
+	return err
+}
+
 // -----------------------------------------------------------------------------
 // Services & Categories Tree Hierarchy
 // -----------------------------------------------------------------------------
@@ -377,7 +431,7 @@ func (s *adminService) ListCategoriesTree(ctx context.Context) ([]*models.Servic
 		categoryMap[c.ID] = c
 	}
 
-	var rootCategories []*models.ServiceCategory
+	rootCategories := make([]*models.ServiceCategory, 0)
 	for _, c := range flat {
 		if c.ParentID == nil {
 			rootCategories = append(rootCategories, c)
@@ -427,7 +481,7 @@ func (s *adminService) DeleteCategory(ctx context.Context, id uuid.UUID, actor *
 // Dynamic Form Definitions
 // -----------------------------------------------------------------------------
 
-func (s *adminService) GetFormDefinition(ctx context.Context, categoryID uuid.UUID) (*models.FormDefinition, error) {
+func (s *adminService) GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error) {
 	return s.store.Admin().GetFormDefinition(ctx, categoryID)
 }
 
@@ -477,6 +531,10 @@ func (s *adminService) ListOrders(ctx context.Context, status, search string, li
 
 func (s *adminService) GetOrder(ctx context.Context, id uuid.UUID) (*models.AdminOrder, error) {
 	return s.store.Admin().GetOrder(ctx, id)
+}
+
+func (s *adminService) GetOrderStatusHistory(ctx context.Context, id uuid.UUID) ([]*models.OrderStatusHistory, error) {
+	return s.store.Orders().GetStatusHistory(ctx, id)
 }
 
 func (s *adminService) ResolveOrderDispute(ctx context.Context, id uuid.UUID, resolution string, actor *models.AdminClaims, ip string) error {

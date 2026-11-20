@@ -2,9 +2,11 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
+	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/pkg/response"
 	"github.com/google/uuid"
@@ -38,12 +40,22 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("GET /api/v1/admin/people/{id}", adminAuth(http.HandlerFunc(h.HandleGetPersonDetails)))
 	mux.Handle("PATCH /api/v1/admin/people/{id}/status", adminAuth(http.HandlerFunc(h.HandleSetPersonStatus)))
 
-	// Vendor Applications
+	// Vendor Applications (Service Qualifications)
 	mux.Handle("GET /api/v1/admin/vendor-applications", adminAuth(http.HandlerFunc(h.HandleListVendorApplications)))
 	mux.Handle("GET /api/v1/admin/vendor-applications/{id}", adminAuth(http.HandlerFunc(h.HandleGetVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/approve", adminAuth(http.HandlerFunc(h.HandleApproveVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/reject", adminAuth(http.HandlerFunc(h.HandleRejectVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/request-info", adminAuth(http.HandlerFunc(h.HandleRequestInfoVendorApplication)))
+
+	// Global Vendor Registrations (Stage 1)
+	mux.Handle("GET /api/v1/admin/vendor-registrations", adminAuth(http.HandlerFunc(h.HandleListGlobalVendorRegistrations)))
+	mux.Handle("GET /api/v1/admin/vendor-registrations/{id}", adminAuth(http.HandlerFunc(h.HandleGetGlobalVendorRegistration)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/review", adminAuth(http.HandlerFunc(h.HandleReviewGlobalVendorRegistration)))
+
+	// Vendor Category Suggestions
+	mux.Handle("GET /api/v1/admin/category-suggestions", adminAuth(http.HandlerFunc(h.HandleListCategorySuggestions)))
+	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/approve", adminAuth(http.HandlerFunc(h.HandleApproveCategorySuggestion)))
+	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/reject", adminAuth(http.HandlerFunc(h.HandleRejectCategorySuggestion)))
 
 	// Services & Categories
 	mux.Handle("GET /api/v1/admin/categories", adminAuth(http.HandlerFunc(h.HandleListCategories)))
@@ -63,6 +75,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	// Bookings & Orders
 	mux.Handle("GET /api/v1/admin/orders", adminAuth(http.HandlerFunc(h.HandleListOrders)))
 	mux.Handle("GET /api/v1/admin/orders/{id}", adminAuth(http.HandlerFunc(h.HandleGetOrder)))
+	mux.Handle("GET /api/v1/admin/orders/{id}/history", adminAuth(http.HandlerFunc(h.HandleGetOrderStatusHistory)))
 	mux.Handle("PATCH /api/v1/admin/orders/{id}/dispute", adminAuth(http.HandlerFunc(h.HandleResolveOrderDispute)))
 
 	// Requests & Quotations
@@ -394,31 +407,80 @@ func (h *Handler) HandleDeleteCategory(w http.ResponseWriter, r *http.Request) {
 // -----------------------------------------------------------------------------
 
 func (h *Handler) HandleGetFormDefinition(w http.ResponseWriter, r *http.Request) {
-	catID, err := uuid.Parse(r.PathValue("categoryId"))
-	if err != nil {
-		response.BadRequest(w, "Invalid category UUID")
-		return
+	target := r.PathValue("categoryId")
+	var catID *uuid.UUID
+	if target != "global" && target != "00000000-0000-0000-0000-000000000000" {
+		parsed, err := uuid.Parse(target)
+		if err != nil {
+			response.BadRequest(w, "Invalid category UUID or target 'global'")
+			return
+		}
+		catID = &parsed
 	}
+
 	form, err := h.service.GetFormDefinition(r.Context(), catID)
 	if err != nil {
-		response.NotFound(w, "No form definition found for category")
+		if errors.Is(err, database.ErrNotFound) {
+			defaultTitle := "Global Vendor Registration Form"
+			formType := "global_vendor_registration"
+			if catID != nil {
+				defaultTitle = "Service Qualification Form"
+				formType = "service_qualification"
+			}
+			response.OK(w, models.FormDefinition{
+				ID:         uuid.Nil,
+				CategoryID: catID,
+				FormType:   formType,
+				Title:      defaultTitle,
+				Status:     "draft",
+				Version:    1,
+				Schema:     json.RawMessage(`{"fields":[]}`),
+			})
+			return
+		}
+		response.InternalServerError(w, err.Error())
 		return
 	}
 	response.OK(w, form)
 }
 
 func (h *Handler) HandleSaveFormDefinition(w http.ResponseWriter, r *http.Request) {
-	catID, err := uuid.Parse(r.PathValue("categoryId"))
-	if err != nil {
-		response.BadRequest(w, "Invalid category UUID")
-		return
+	target := r.PathValue("categoryId")
+	var catID *uuid.UUID
+	formType := "service_qualification"
+	if target == "global" || target == "00000000-0000-0000-0000-000000000000" {
+		formType = "global_vendor_registration"
+	} else {
+		parsed, err := uuid.Parse(target)
+		if err != nil {
+			response.BadRequest(w, "Invalid category UUID or target 'global'")
+			return
+		}
+		catID = &parsed
 	}
+
 	var form models.FormDefinition
 	if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
 		response.BadRequest(w, "Invalid JSON payload")
 		return
 	}
+
 	form.CategoryID = catID
+	form.FormType = formType
+	if form.Status == "" {
+		form.Status = "published"
+	}
+	if form.Version <= 0 {
+		form.Version = 1
+	}
+	if form.Title == "" {
+		if formType == "global_vendor_registration" {
+			form.Title = "Global Vendor Registration Form"
+		} else {
+			form.Title = "Service Qualification Form"
+		}
+	}
+
 	claims, _ := GetAdminClaims(r)
 	res, err := h.service.SaveFormDefinition(r.Context(), &form, claims, r.RemoteAddr)
 	if err != nil {
@@ -527,6 +589,20 @@ func (h *Handler) HandleGetOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, order)
+}
+
+func (h *Handler) HandleGetOrderStatusHistory(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	history, err := h.service.GetOrderStatusHistory(r.Context(), id)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, history)
 }
 
 type disputeReq struct {
@@ -748,4 +824,135 @@ func (h *Handler) HandleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, map[string]string{"message": "Setting updated successfully"})
+}
+
+// -----------------------------------------------------------------------------
+// Global Vendor Registration Handlers (Stage 1)
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListGlobalVendorRegistrations(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 20
+	}
+
+	list, total, err := h.service.ListGlobalVendorRegistrations(r.Context(), status, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+func (h *Handler) HandleGetGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	reg, err := h.service.GetGlobalVendorRegistration(r.Context(), id)
+	if err != nil {
+		response.NotFound(w, "Global vendor registration not found")
+		return
+	}
+	response.OK(w, reg)
+}
+
+type reviewGlobalReq struct {
+	Status          string `json:"status"` // approved, rejected, additional_info_required, suspended
+	RejectionReason string `json:"rejection_reason"`
+	ReviewNotes     string `json:"review_notes"`
+}
+
+func (h *Handler) HandleReviewGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req reviewGlobalReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ReviewGlobalVendorRegistration(r.Context(), id, req.Status, req.RejectionReason, req.ReviewNotes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Global vendor registration reviewed successfully"})
+}
+
+// -----------------------------------------------------------------------------
+// Vendor Category Suggestions Handlers
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListCategorySuggestions(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 20
+	}
+
+	list, total, err := h.service.ListCategorySuggestions(r.Context(), status, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+func (h *Handler) HandleApproveCategorySuggestion(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid suggestion ID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	cat, err := h.service.ApproveCategorySuggestion(r.Context(), id, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, cat)
+}
+
+type rejectSuggReq struct {
+	Notes string `json:"notes"`
+}
+
+func (h *Handler) HandleRejectCategorySuggestion(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid suggestion ID")
+		return
+	}
+	var req rejectSuggReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RejectCategorySuggestion(r.Context(), id, req.Notes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Category suggestion rejected"})
 }

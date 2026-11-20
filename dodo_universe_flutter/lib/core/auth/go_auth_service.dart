@@ -30,17 +30,24 @@ class GoAuthService implements IAuthService {
 
   GoAuthService({
     required this.apiClient,
-  });
+  }) {
+    _instance = this;
+  }
 
   static GoAuthService? _instance;
   static GoAuthService get instance => _instance ??= GoAuthService.create();
   static set instance(GoAuthService service) => _instance = service;
 
   factory GoAuthService.create({String? baseUrl, ApiClient? client}) {
+    if (_instance != null) {
+      return _instance!;
+    }
     final effectiveBaseUrl = baseUrl ?? AppConfig.current().apiBaseUrl;
-    return GoAuthService(
+    final created = GoAuthService(
       apiClient: client ?? ApiClient(baseUrl: effectiveBaseUrl),
     );
+    _instance = created;
+    return created;
   }
 
   @override
@@ -70,7 +77,10 @@ class GoAuthService implements IAuthService {
 
   @override
   Future<bool> getTrustedRegistrationStatus([User? user]) async {
-    if (!apiClient.isAuthenticated) return false;
+    final token = apiClient.accessToken ?? await apiClient.tokenStorage.getAccessToken();
+    if (token == null || token.isEmpty) {
+      return isRegistrationComplete(user);
+    }
     try {
       final res = await apiClient.get('/api/v1/auth/me');
       if (res is Map) {

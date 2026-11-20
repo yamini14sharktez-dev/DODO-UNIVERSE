@@ -13,6 +13,7 @@ import (
 // MemoryStore provides a concurrency-safe in-memory Store implementation.
 type MemoryStore struct {
 	mu                   sync.RWMutex
+	txMu                 sync.Mutex
 	users                map[uuid.UUID]*models.User
 	pendingRegistrations map[uuid.UUID]*models.PendingRegistration
 	otpChallenges        map[uuid.UUID]*models.OTPChallenge
@@ -52,9 +53,12 @@ func (m *MemoryStore) DevTestNumbers() DevTestNumberRepository {
 }
 
 // WithTx executes fn inside an isolated memory transaction.
-// It snapshots state under a read lock, executes fn without holding parent locks (preventing deadlocks),
-// and atomically commits state on success, or discards the snapshot on error.
+// It acquires txMu to serialize transactions, snapshots state under a read lock,
+// executes fn (allowing re-entrant reads on m), and commits state atomically under a write lock.
 func (m *MemoryStore) WithTx(ctx context.Context, fn func(tx Store) error) error {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+
 	m.mu.RLock()
 	txStore := &memoryTxStore{
 		parent:               m,
@@ -71,14 +75,14 @@ func (m *MemoryStore) WithTx(ctx context.Context, fn func(tx Store) error) error
 		return err
 	}
 
-	// Commit snapshot atomically under write lock
+	// Commit snapshot atomically
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.users = txStore.users
 	m.pendingRegistrations = txStore.pendingRegistrations
 	m.otpChallenges = txStore.otpChallenges
 	m.sessions = txStore.sessions
 	m.devTestNumbers = txStore.devTestNumbers
+	m.mu.Unlock()
 
 	return nil
 }

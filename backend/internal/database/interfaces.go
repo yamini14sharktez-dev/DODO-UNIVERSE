@@ -24,6 +24,8 @@ type Store interface {
 	Sessions() SessionRepository
 	DevTestNumbers() DevTestNumberRepository
 	Admin() AdminRepository
+	Vendor() VendorRepository
+	Orders() OrderRepository
 	WithTx(ctx context.Context, fn func(tx Store) error) error
 	Close() error
 	Ping(ctx context.Context) error
@@ -91,10 +93,16 @@ type AdminRepository interface {
 	GetPersonDetails(ctx context.Context, id uuid.UUID) (*models.User, []*models.AdminOrder, []*models.VendorApplication, []*models.ProductListing, error)
 	SetPersonStatus(ctx context.Context, id uuid.UUID, isSuspended bool) error
 
-	// 4. Vendor Applications
+	// 4. Vendor Applications & Global Registrations
 	ListVendorApplications(ctx context.Context, status string, limit, offset int) ([]*models.VendorApplication, int64, error)
 	GetVendorApplication(ctx context.Context, id uuid.UUID) (*models.VendorApplication, error)
 	UpdateVendorApplication(ctx context.Context, app *models.VendorApplication) error
+	ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error)
+	GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error)
+	ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, adminID uuid.UUID) error
+	ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error)
+	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error)
+	RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error
 
 	// 5. Services & Categories (Unlimited depth hierarchy)
 	ListCategories(ctx context.Context) ([]*models.ServiceCategory, error)
@@ -103,7 +111,7 @@ type AdminRepository interface {
 	DeleteCategory(ctx context.Context, id uuid.UUID) error
 
 	// 6. Dynamic Form Definitions
-	GetFormDefinition(ctx context.Context, categoryID uuid.UUID) (*models.FormDefinition, error)
+	GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error)
 	SaveFormDefinition(ctx context.Context, form *models.FormDefinition) error
 
 	// 7. Products & Listings
@@ -132,4 +140,35 @@ type AdminRepository interface {
 	// 12. Settings
 	GetSettings(ctx context.Context) (map[string]interface{}, error)
 	UpdateSetting(ctx context.Context, key string, val interface{}, adminID uuid.UUID) error
+}
+
+// VendorRepository provides vendor-facing data access for onboarding and service applications.
+type VendorRepository interface {
+	GetGlobalVendorRegistration(ctx context.Context, userID uuid.UUID) (*models.GlobalVendorRegistration, error)
+	SaveGlobalVendorDraft(ctx context.Context, reg *models.GlobalVendorRegistration) error
+	SubmitGlobalVendorRegistration(ctx context.Context, reg *models.GlobalVendorRegistration) error
+	GetGlobalVendorForm(ctx context.Context) (*models.FormDefinition, error)
+	ListAvailableMainServices(ctx context.Context) ([]*models.ServiceCategory, error)
+	GetServiceForm(ctx context.Context, serviceID uuid.UUID) (*models.FormDefinition, error)
+	CreateServiceApplication(ctx context.Context, app *models.VendorApplication) error
+	ListVendorServiceApplications(ctx context.Context, userID uuid.UUID) ([]*models.VendorApplication, error)
+	GetVendorServiceApplication(ctx context.Context, userID uuid.UUID, serviceID uuid.UUID) (*models.VendorApplication, error)
+	CreateCategorySuggestion(ctx context.Context, sugg *models.VendorCategorySuggestion) error
+	ListVendorCategorySuggestions(ctx context.Context, applicationID uuid.UUID) ([]*models.VendorCategorySuggestion, error)
+	GetRootServiceAncestor(ctx context.Context, categoryID uuid.UUID) (uuid.UUID, error)
+	CreateListing(ctx context.Context, listing *models.ProductListing) error
+	ListVendorListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error)
+}
+
+// OrderRepository handles commercial product orders, service bookings, and append-only status trails.
+type OrderRepository interface {
+	CreateProductOrder(ctx context.Context, order *models.AdminOrder) error
+	CreateServiceBooking(ctx context.Context, order *models.AdminOrder, booking *models.ServiceBooking) error
+	GetOrder(ctx context.Context, orderID uuid.UUID) (*models.AdminOrder, *models.ServiceBooking, error)
+	ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error)
+	ListVendorIncomingOrders(ctx context.Context, vendorID uuid.UUID) ([]*models.AdminOrder, error)
+	TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, fromStatus, toStatus string, actorType string, actorID *uuid.UUID, reason string) error
+	TransitionBookingStatus(ctx context.Context, bookingID uuid.UUID, fromStatus, toStatus string, actorType string, actorID *uuid.UUID, reason string) error
+	RescheduleBooking(ctx context.Context, bookingID uuid.UUID, newDate string, newStart, newEnd time.Time, timezone string, actorType string, actorID *uuid.UUID, reason string) error
+	GetStatusHistory(ctx context.Context, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
 }

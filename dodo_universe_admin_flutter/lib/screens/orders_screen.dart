@@ -59,62 +59,177 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  void _viewOrder(AdminOrderItem order) {
+  void _viewOrder(AdminOrderItem order) async {
+    AdminOrderItem fullOrder = order;
+    List<OrderStatusHistoryItem> history = [];
+    bool isLoadingExtra = true;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.receipt_long, color: AdminTheme.pine700),
-            const SizedBox(width: 8),
-            Text('Order #${order.id}'),
-          ],
-        ),
-        content: SizedBox(
-          width: 550,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          if (isLoadingExtra) {
+            Future.wait([
+              _client.getOrderDetails(order.id),
+              _client.getOrderStatusHistory(order.id),
+            ]).then((results) {
+              if (context.mounted) {
+                setDialogState(() {
+                  fullOrder = results[0] as AdminOrderItem;
+                  history = results[1] as List<OrderStatusHistoryItem>;
+                  isLoadingExtra = false;
+                });
+              }
+            }).catchError((_) {
+              if (context.mounted) {
+                setDialogState(() => isLoadingExtra = false);
+              }
+            });
+          }
+
+          final booking = fullOrder.booking;
+
+          return AlertDialog(
+            title: Row(
               children: [
-                _row('Status', order.status.toUpperCase()),
-                _row('Total Amount', '₹${order.totalAmount.toStringAsFixed(2)}'),
-                _row('Platform Commission', '₹${order.commissionAmount.toStringAsFixed(2)}'),
-                const Divider(height: 16),
-                _row('Customer Name', order.customerName ?? '—'),
-                _row('Customer Phone', order.customerPhone ?? '—'),
-                const Divider(height: 16),
-                _row('Vendor Name', order.vendorName ?? '—'),
-                _row('Vendor Phone', order.vendorPhone ?? '—'),
-                const Divider(height: 16),
-                if (order.disputeReason != null) ...[
-                  _row('Dispute Reason', order.disputeReason!),
-                  if (order.disputeResolution != null)
-                    _row('Dispute Resolution', order.disputeResolution!),
-                  const Divider(height: 16),
-                ],
-                const Text('Order Specification & Line Items:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AdminTheme.surfaceAlt,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AdminTheme.border),
-                  ),
-                  child: Text(
-                    order.orderDetails.isEmpty ? 'No extra line items.' : order.orderDetails.toString(),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                  ),
+                Icon(
+                  fullOrder.orderType == 'service_booking' ? Icons.calendar_today_outlined : Icons.receipt_long,
+                  color: AdminTheme.pine700,
                 ),
+                const SizedBox(width: 8),
+                Text('Order #${fullOrder.id.length >= 8 ? fullOrder.id.substring(0, 8) : fullOrder.id}'),
+                const Spacer(),
+                AdminBadge(label: fullOrder.orderType.replaceAll('_', ' ').toUpperCase(), status: 'neutral'),
               ],
             ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 650),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _row('Order Type', fullOrder.orderType.replaceAll('_', ' ').toUpperCase()),
+                    _row('Status', fullOrder.status.toUpperCase()),
+                    _row('Total Amount', '₹${fullOrder.totalAmount.toStringAsFixed(2)}'),
+                    _row('Platform Commission', '₹${fullOrder.commissionAmount.toStringAsFixed(2)}'),
+                    const Divider(height: 16),
+                    _row('Customer Name', fullOrder.customerName ?? '—'),
+                    _row('Customer Phone', fullOrder.customerPhone ?? '—'),
+                    const Divider(height: 16),
+                    _row('Vendor Name', fullOrder.vendorName ?? '—'),
+                    _row('Vendor Phone', fullOrder.vendorPhone ?? '—'),
+                    const Divider(height: 16),
+                    if (fullOrder.disputeReason != null) ...[
+                      _row('Dispute Reason', fullOrder.disputeReason!),
+                      if (fullOrder.disputeResolution != null)
+                        _row('Dispute Resolution', fullOrder.disputeResolution!),
+                      const Divider(height: 16),
+                    ],
+
+                    // Appointment Card if this is a service booking
+                    if (booking != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AdminTheme.pine100.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AdminTheme.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.event_available, color: AdminTheme.pine800, size: 18),
+                                SizedBox(width: 6),
+                                Text('Appointment Specification', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            _row('Service Date', booking.serviceDate),
+                            _row('Time Slot', '${booking.startAt} - ${booking.endAt} (${booking.timezone})'),
+                            _row('Duration', '${booking.durationMinutes} mins'),
+                            _row('Booking Status', booking.bookingStatus.toUpperCase()),
+                            _row('Reschedule Count', '${booking.rescheduleCount} / 3'),
+                            if (booking.specialInstructions != null && booking.specialInstructions!.isNotEmpty)
+                              _row('Special Instructions', booking.specialInstructions!),
+                            _row('Service Location', booking.serviceAddress.isEmpty ? 'Not specified' : booking.serviceAddress.toString()),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    const Text('Order Details & Parameters (JSONB):',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AdminTheme.surfaceAlt,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AdminTheme.border),
+                      ),
+                      child: Text(
+                        fullOrder.orderDetails.isEmpty ? 'No extra line items.' : fullOrder.orderDetails.toString(),
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Append-Only Status History Timeline
+                    const Text('Append-Only Status Transition History:',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                    const SizedBox(height: 8),
+                    if (isLoadingExtra)
+                      const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+                    else if (history.isEmpty)
+                      const Text('No status transitions recorded yet.', style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary))
+                    else
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AdminTheme.border),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: history.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (ctx, i) {
+                            final h = history[i];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.history, size: 18, color: AdminTheme.pine700),
+                              title: Text(
+                                '${h.previousStatus == null || h.previousStatus!.isEmpty ? "NEW" : h.previousStatus!.toUpperCase()} ➔ ${h.newStatus.toUpperCase()}',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                              subtitle: Text(
+                                'Actor: ${h.actorType ?? "system"} | Reason: ${h.reason ?? "N/A"}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              trailing: Text(
+                                h.createdAt.length >= 19 ? h.createdAt.substring(0, 19).replaceAll('T', ' ') : h.createdAt,
+                                style: const TextStyle(fontSize: 10, color: AdminTheme.textSecondary),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
-        ],
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          ],
+        );
+        },
       ),
     );
   }
@@ -193,23 +308,26 @@ class _OrdersScreenState extends State<OrdersScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Bookings & Orders',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AdminTheme.textPrimary,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Track platform bookings, commissions, order states, and dispute resolution',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bookings & Orders',
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AdminTheme.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Track platform bookings, commissions, order states, and dispute resolution',
+                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               OutlinedButton.icon(
                 onPressed: _loadOrders,
                 icon: const Icon(Icons.refresh, size: 16),
@@ -305,6 +423,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
                               columns: const [
                                 DataColumn(label: Text('Order ID', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Customer', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Vendor', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Total (₹)', style: TextStyle(fontWeight: FontWeight.bold))),
@@ -318,6 +437,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   cells: [
                                     DataCell(Text(order.id.length >= 8 ? '#${order.id.substring(0, 8)}' : order.id,
                                         style: const TextStyle(fontWeight: FontWeight.w600))),
+                                    DataCell(AdminBadge(
+                                      label: order.orderType == 'service_booking' ? 'SERVICE' : (order.orderType == 'hybrid' ? 'HYBRID' : 'PRODUCT'),
+                                      status: order.orderType == 'service_booking' ? 'info' : 'neutral',
+                                    )),
                                     DataCell(Text(order.customerName ?? order.customerId)),
                                     DataCell(Text(order.vendorName ?? order.vendorId)),
                                     DataCell(Text('₹${order.totalAmount.toStringAsFixed(2)}')),

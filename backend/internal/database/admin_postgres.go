@@ -11,6 +11,7 @@ import (
 
 	"dodo-universe-backend/internal/models"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type pgAdminRepo struct {
@@ -105,11 +106,13 @@ func (r *pgAdminRepo) CreateAdmin(ctx context.Context, a *models.AdminUser) erro
 func (r *pgAdminRepo) UpdateAdmin(ctx context.Context, a *models.AdminUser) error {
 	query := `
 		UPDATE public.admin_users
-		SET email = $2, phone = $3, full_name = $4, role = $5, is_active = $6, updated_at = NOW()
+		SET email = $2, phone = $3, full_name = $4, role = $5, is_active = $6,
+		    password_hash = $7, failed_login_attempts = $8, locked_until = $9, updated_at = NOW()
 		WHERE id = $1
 	`
 	_, err := r.q().ExecContext(ctx, query,
 		a.ID, a.Email, a.Phone, a.FullName, string(a.Role), a.IsActive,
+		a.PasswordHash, a.FailedLoginAttempts, a.LockedUntil,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update admin user: %w", err)
@@ -529,11 +532,263 @@ func (r *pgAdminRepo) UpdateVendorApplication(ctx context.Context, app *models.V
 		app.ID, app.Status, app.RejectionReason, app.InfoRequestNotes,
 		app.ReviewedBy, now, now,
 	)
-	if err == nil && app.Status == "approved" {
-		// Update user role to provider if approved
-		_, _ = r.q().ExecContext(ctx, "UPDATE public.app_users SET role = 'provider', updated_at = NOW() WHERE id = $1", app.UserID)
-	}
 	return err
+}
+
+func (r *pgAdminRepo) ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error) {
+	where := ""
+	args := []interface{}{}
+	argIdx := 1
+	if status != "" {
+		where = fmt.Sprintf("WHERE gvr.status = $%d", argIdx)
+		args = append(args, status)
+		argIdx++
+	}
+
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM public.global_vendor_registrations gvr %s", where)
+	var total int64
+	err := r.q().QueryRowContext(ctx, countQuery, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count global vendor registrations: %w", err)
+	}
+
+	query := fmt.Sprintf(`
+		SELECT gvr.id, gvr.user_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''), COALESCE(u.email, ''),
+		       COALESCE(gvr.legal_name, ''), gvr.business_name, COALESCE(gvr.business_type, ''),
+		       gvr.business_address, gvr.operating_locations, COALESCE(gvr.contact_phone, ''),
+		       COALESCE(gvr.contact_email, ''), COALESCE(gvr.pan_number, ''), COALESCE(gvr.gst_number, ''),
+		       COALESCE(gvr.aadhaar_last4, ''), gvr.documents, gvr.status,
+		       COALESCE(gvr.rejection_reason, ''), COALESCE(gvr.review_notes, ''),
+		       gvr.reviewed_by, gvr.reviewed_at, gvr.submitted_at, gvr.created_at, gvr.updated_at
+		FROM public.global_vendor_registrations gvr
+		JOIN public.app_users u ON gvr.user_id = u.id
+		%s
+		ORDER BY gvr.created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, where, argIdx, argIdx+1)
+	args = append(args, limit, offset)
+
+	rows, err := r.q().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to query global vendor registrations: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*models.GlobalVendorRegistration
+	for rows.Next() {
+		reg := &models.GlobalVendorRegistration{}
+		var bAddr, docs []byte
+		var opLocs []string
+		var revBy *uuid.UUID
+		if err := rows.Scan(
+			&reg.ID, &reg.UserID, &reg.UserFullName, &reg.UserPhone, &reg.UserEmail,
+			&reg.LegalName, &reg.BusinessName, &reg.BusinessType,
+			&bAddr, pq.Array(&opLocs), &reg.ContactPhone,
+			&reg.ContactEmail, &reg.PANNumber, &reg.GSTNumber,
+			&reg.AadhaarLast4, &docs, &reg.Status,
+			&reg.RejectionReason, &reg.ReviewNotes,
+			&revBy, &reg.ReviewedAt, &reg.SubmittedAt, &reg.CreatedAt, &reg.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		reg.BusinessAddress = bAddr
+		reg.OperatingLocations = opLocs
+		reg.Documents = docs
+		reg.ReviewedBy = revBy
+		list = append(list, reg)
+	}
+	return list, total, nil
+}
+
+func (r *pgAdminRepo) GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error) {
+	query := `
+		SELECT gvr.id, gvr.user_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''), COALESCE(u.email, ''),
+		       COALESCE(gvr.legal_name, ''), gvr.business_name, COALESCE(gvr.business_type, ''),
+		       gvr.business_address, gvr.operating_locations, COALESCE(gvr.contact_phone, ''),
+		       COALESCE(gvr.contact_email, ''), COALESCE(gvr.pan_number, ''), COALESCE(gvr.gst_number, ''),
+		       COALESCE(gvr.aadhaar_last4, ''), gvr.documents, COALESCE(gvr.form_data, '{}'::jsonb), COALESCE(gvr.form_version, 1),
+		       gvr.status,
+		       COALESCE(gvr.rejection_reason, ''), COALESCE(gvr.review_notes, ''),
+		       gvr.reviewed_by, gvr.reviewed_at, gvr.submitted_at, gvr.created_at, gvr.updated_at
+		FROM public.global_vendor_registrations gvr
+		JOIN public.app_users u ON gvr.user_id = u.id
+		WHERE gvr.id = $1
+	`
+	reg := &models.GlobalVendorRegistration{}
+	var bAddr, docs, fData []byte
+	var opLocs []string
+	var revBy *uuid.UUID
+
+	err := r.q().QueryRowContext(ctx, query, id).Scan(
+		&reg.ID, &reg.UserID, &reg.UserFullName, &reg.UserPhone, &reg.UserEmail,
+		&reg.LegalName, &reg.BusinessName, &reg.BusinessType,
+		&bAddr, pq.Array(&opLocs), &reg.ContactPhone,
+		&reg.ContactEmail, &reg.PANNumber, &reg.GSTNumber,
+		&reg.AadhaarLast4, &docs, &fData, &reg.FormVersion, &reg.Status,
+		&reg.RejectionReason, &reg.ReviewNotes,
+		&revBy, &reg.ReviewedAt, &reg.SubmittedAt, &reg.CreatedAt, &reg.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get global vendor registration: %w", err)
+	}
+	reg.BusinessAddress = bAddr
+	reg.OperatingLocations = opLocs
+	reg.Documents = docs
+	reg.FormData = fData
+	reg.ReviewedBy = revBy
+	return reg, nil
+}
+
+func (r *pgAdminRepo) ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, adminID uuid.UUID) error {
+	now := time.Now().UTC()
+	var userID uuid.UUID
+	err := r.q().QueryRowContext(ctx, `
+		UPDATE public.global_vendor_registrations
+		SET status = $2, rejection_reason = $3, review_notes = $4,
+		    reviewed_by = $5, reviewed_at = $6, updated_at = $6
+		WHERE id = $1
+		RETURNING user_id
+	`, id, status, rejectionReason, reviewNotes, adminID, now).Scan(&userID)
+	if err != nil {
+		return fmt.Errorf("failed to update global registration review: %w", err)
+	}
+
+	if status == "approved" {
+		_, _ = r.q().ExecContext(ctx, "UPDATE public.app_users SET role = 'provider', updated_at = NOW() WHERE id = $1", userID)
+	} else if status == "suspended" {
+		_, _ = r.q().ExecContext(ctx, "UPDATE public.app_users SET role = 'customer', updated_at = NOW() WHERE id = $1", userID)
+	}
+	return nil
+}
+
+func (r *pgAdminRepo) ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error) {
+	where := ""
+	args := []interface{}{}
+	argIdx := 1
+	if status != "" {
+		where = fmt.Sprintf("WHERE s.status = $%d", argIdx)
+		args = append(args, status)
+		argIdx++
+	}
+
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM public.vendor_category_suggestions s %s", where)
+	var total int64
+	err := r.q().QueryRowContext(ctx, countQuery, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to count category suggestions: %w", err)
+	}
+
+	query := fmt.Sprintf(`
+		SELECT s.id, s.application_id, s.main_service_id, ms.name, s.parent_category_id,
+		       COALESCE(pc.name, 'None'), s.name, s.slug, COALESCE(s.description, ''),
+		       s.offering_type, s.status, COALESCE(s.admin_notes, ''), s.promoted_category_id,
+		       s.reviewed_by, s.reviewed_at, s.created_at, s.updated_at
+		FROM public.vendor_category_suggestions s
+		JOIN public.service_categories ms ON s.main_service_id = ms.id
+		LEFT JOIN public.service_categories pc ON s.parent_category_id = pc.id
+		%s
+		ORDER BY s.created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, where, argIdx, argIdx+1)
+	args = append(args, limit, offset)
+
+	rows, err := r.q().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to query category suggestions: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*models.VendorCategorySuggestion
+	for rows.Next() {
+		s := &models.VendorCategorySuggestion{}
+		var pID, promID, revBy *uuid.UUID
+		if err := rows.Scan(
+			&s.ID, &s.ApplicationID, &s.MainServiceID, &s.MainServiceName, &pID,
+			&s.ParentCategoryName, &s.Name, &s.Slug, &s.Description,
+			&s.OfferingType, &s.Status, &s.AdminNotes, &promID,
+			&revBy, &s.ReviewedAt, &s.CreatedAt, &s.UpdatedAt,
+		); err != nil {
+			return nil, 0, err
+		}
+		s.ParentCategoryID = pID
+		s.PromotedCategoryID = promID
+		s.ReviewedBy = revBy
+		list = append(list, s)
+	}
+	return list, total, nil
+}
+
+func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error) {
+	now := time.Now().UTC()
+	var sugg models.VendorCategorySuggestion
+	var pID *uuid.UUID
+
+	err := r.q().QueryRowContext(ctx, `
+		SELECT id, main_service_id, parent_category_id, name, slug, COALESCE(description, ''), offering_type
+		FROM public.vendor_category_suggestions WHERE id = $1
+	`, id).Scan(&sugg.ID, &sugg.MainServiceID, &pID, &sugg.Name, &sugg.Slug, &sugg.Description, &sugg.OfferingType)
+	if err != nil {
+		return nil, fmt.Errorf("suggestion not found: %w", err)
+	}
+
+	targetParent := sugg.MainServiceID
+	if pID != nil && *pID != uuid.Nil {
+		targetParent = *pID
+	}
+
+	newCatID := uuid.New()
+	allowListings := sugg.OfferingType != "container"
+	catQuery := `
+		INSERT INTO public.service_categories (
+			id, parent_id, name, slug, description, is_active, sort_order, category_type, allow_listings, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, TRUE, 0, $6, $7, $8, $8)
+		ON CONFLICT (slug) DO UPDATE SET is_active = TRUE, updated_at = $8
+		RETURNING id
+	`
+	err = r.q().QueryRowContext(ctx, catQuery,
+		newCatID, targetParent, sugg.Name, sugg.Slug, sugg.Description, sugg.OfferingType, allowListings, now,
+	).Scan(&newCatID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create promoted category: %w", err)
+	}
+
+	_, err = r.q().ExecContext(ctx, `
+		UPDATE public.vendor_category_suggestions
+		SET status = 'approved', promoted_category_id = $2, reviewed_by = $3, reviewed_at = $4, updated_at = $4
+		WHERE id = $1
+	`, id, newCatID, adminID, now)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update suggestion status: %w", err)
+	}
+
+	return &models.ServiceCategory{
+		ID:            newCatID,
+		ParentID:      &targetParent,
+		Name:          sugg.Name,
+		Slug:          sugg.Slug,
+		Description:   sugg.Description,
+		CategoryType:  sugg.OfferingType,
+		AllowListings: allowListings,
+		IsActive:      true,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}, nil
+}
+
+func (r *pgAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
+	now := time.Now().UTC()
+	_, err := r.q().ExecContext(ctx, `
+		UPDATE public.vendor_category_suggestions
+		SET status = 'rejected', admin_notes = $2, reviewed_by = $3, reviewed_at = $4, updated_at = $4
+		WHERE id = $1
+	`, id, notes, adminID, now)
+	if err != nil {
+		return fmt.Errorf("failed to reject category suggestion: %w", err)
+	}
+	return nil
 }
 
 // -----------------------------------------------------------------------------
@@ -543,7 +798,8 @@ func (r *pgAdminRepo) UpdateVendorApplication(ctx context.Context, app *models.V
 func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCategory, error) {
 	query := `
 		SELECT id, parent_id, name, slug, description, icon_url, is_active, 
-		       sort_order, category_type, allow_listings, created_at, updated_at
+		       sort_order, category_type, allow_listings, COALESCE(booking_rules, '{}'::jsonb),
+		       created_at, updated_at
 		FROM public.service_categories
 		ORDER BY sort_order ASC, name ASC
 	`
@@ -553,16 +809,18 @@ func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCate
 	}
 	defer rows.Close()
 
-	var all []*models.ServiceCategory
+	all := make([]*models.ServiceCategory, 0)
 	for rows.Next() {
 		c := &models.ServiceCategory{}
+		var bRules []byte
 		if err := rows.Scan(
 			&c.ID, &c.ParentID, &c.Name, &c.Slug, &c.Description, &c.IconURL,
-			&c.IsActive, &c.SortOrder, &c.CategoryType, &c.AllowListings,
+			&c.IsActive, &c.SortOrder, &c.CategoryType, &c.AllowListings, &bRules,
 			&c.CreatedAt, &c.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
+		c.BookingRules = bRules
 		c.Children = []*models.ServiceCategory{}
 		all = append(all, c)
 	}
@@ -573,8 +831,8 @@ func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCate
 func (r *pgAdminRepo) CreateCategory(ctx context.Context, cat *models.ServiceCategory) error {
 	query := `
 		INSERT INTO public.service_categories (
-			id, parent_id, name, slug, description, icon_url, is_active, sort_order, category_type, allow_listings, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			id, parent_id, name, slug, description, icon_url, is_active, sort_order, category_type, allow_listings, booking_rules, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 	`
 	if cat.ID == uuid.Nil {
 		cat.ID = uuid.New()
@@ -582,25 +840,34 @@ func (r *pgAdminRepo) CreateCategory(ctx context.Context, cat *models.ServiceCat
 	now := time.Now().UTC()
 	cat.CreatedAt = now
 	cat.UpdatedAt = now
+	bRules := cat.BookingRules
+	if len(bRules) == 0 {
+		bRules = []byte(`{"requires_date": false, "requires_time_slot": false, "duration_minutes": 0, "location_type": "none"}`)
+	}
 
 	_, err := r.q().ExecContext(ctx, query,
 		cat.ID, cat.ParentID, cat.Name, cat.Slug, cat.Description, cat.IconURL,
-		cat.IsActive, cat.SortOrder, cat.CategoryType, cat.AllowListings,
+		cat.IsActive, cat.SortOrder, cat.CategoryType, cat.AllowListings, bRules,
 		cat.CreatedAt, cat.UpdatedAt,
 	)
 	return err
 }
 
 func (r *pgAdminRepo) UpdateCategory(ctx context.Context, cat *models.ServiceCategory) error {
+	bRules := cat.BookingRules
+	if len(bRules) == 0 {
+		bRules = []byte(`{"requires_date": false, "requires_time_slot": false, "duration_minutes": 0, "location_type": "none"}`)
+	}
 	query := `
 		UPDATE public.service_categories
 		SET parent_id = $2, name = $3, slug = $4, description = $5, icon_url = $6,
-		    is_active = $7, sort_order = $8, category_type = $9, allow_listings = $10, updated_at = NOW()
+		    is_active = $7, sort_order = $8, category_type = $9, allow_listings = $10,
+		    booking_rules = $11, updated_at = NOW()
 		WHERE id = $1
 	`
 	_, err := r.q().ExecContext(ctx, query,
 		cat.ID, cat.ParentID, cat.Name, cat.Slug, cat.Description, cat.IconURL,
-		cat.IsActive, cat.SortOrder, cat.CategoryType, cat.AllowListings,
+		cat.IsActive, cat.SortOrder, cat.CategoryType, cat.AllowListings, bRules,
 	)
 	return err
 }
@@ -614,18 +881,33 @@ func (r *pgAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 // 6. Dynamic Form Definitions
 // -----------------------------------------------------------------------------
 
-func (r *pgAdminRepo) GetFormDefinition(ctx context.Context, categoryID uuid.UUID) (*models.FormDefinition, error) {
-	query := `
-		SELECT id, category_id, title, description, status, version, schema, created_by, created_at, updated_at
-		FROM public.form_definitions
-		WHERE category_id = $1
-		ORDER BY version DESC
-		LIMIT 1
-	`
+func (r *pgAdminRepo) GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error) {
+	var query string
+	var row *sql.Row
+	if categoryID != nil {
+		query = `
+			SELECT id, category_id, form_type, title, description, status, version, schema, created_by, created_at, updated_at
+			FROM public.form_definitions
+			WHERE category_id = $1
+			ORDER BY version DESC
+			LIMIT 1
+		`
+		row = r.q().QueryRowContext(ctx, query, *categoryID)
+	} else {
+		query = `
+			SELECT id, category_id, form_type, title, description, status, version, schema, created_by, created_at, updated_at
+			FROM public.form_definitions
+			WHERE category_id IS NULL AND form_type = 'global_vendor_registration'
+			ORDER BY version DESC
+			LIMIT 1
+		`
+		row = r.q().QueryRowContext(ctx, query)
+	}
+
 	f := &models.FormDefinition{}
 	var schemaBytes []byte
-	err := r.q().QueryRowContext(ctx, query, categoryID).Scan(
-		&f.ID, &f.CategoryID, &f.Title, &f.Description, &f.Status, &f.Version,
+	err := row.Scan(
+		&f.ID, &f.CategoryID, &f.FormType, &f.Title, &f.Description, &f.Status, &f.Version,
 		&schemaBytes, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if err != nil {
@@ -645,12 +927,36 @@ func (r *pgAdminRepo) SaveFormDefinition(ctx context.Context, form *models.FormD
 	now := time.Now().UTC()
 	form.CreatedAt = now
 	form.UpdatedAt = now
+	if form.Version <= 0 {
+		form.Version = 1
+	}
 
+	if form.CategoryID == nil {
+		form.FormType = "global_vendor_registration"
+		query := `
+			INSERT INTO public.form_definitions (
+				id, category_id, form_type, title, description, status, version, schema, created_by, created_at, updated_at
+			) VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			ON CONFLICT (form_type, version) WHERE category_id IS NULL DO UPDATE SET
+				title = EXCLUDED.title,
+				description = EXCLUDED.description,
+				status = EXCLUDED.status,
+				schema = EXCLUDED.schema,
+				updated_at = EXCLUDED.updated_at
+		`
+		_, err := r.q().ExecContext(ctx, query,
+			form.ID, form.FormType, form.Title, form.Description, form.Status,
+			form.Version, form.Schema, form.CreatedBy, form.CreatedAt, form.UpdatedAt,
+		)
+		return err
+	}
+
+	form.FormType = "service_qualification"
 	query := `
 		INSERT INTO public.form_definitions (
-			id, category_id, title, description, status, version, schema, created_by, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		ON CONFLICT (category_id, version) DO UPDATE SET
+			id, category_id, form_type, title, description, status, version, schema, created_by, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		ON CONFLICT (category_id, version) WHERE category_id IS NOT NULL DO UPDATE SET
 			title = EXCLUDED.title,
 			description = EXCLUDED.description,
 			status = EXCLUDED.status,
@@ -658,7 +964,7 @@ func (r *pgAdminRepo) SaveFormDefinition(ctx context.Context, form *models.FormD
 			updated_at = EXCLUDED.updated_at
 	`
 	_, err := r.q().ExecContext(ctx, query,
-		form.ID, form.CategoryID, form.Title, form.Description, form.Status,
+		form.ID, form.CategoryID, form.FormType, form.Title, form.Description, form.Status,
 		form.Version, form.Schema, form.CreatedBy, form.CreatedAt, form.UpdatedAt,
 	)
 	return err
@@ -778,7 +1084,7 @@ func (r *pgAdminRepo) ListOrders(ctx context.Context, status string, search stri
 	}
 
 	query := fmt.Sprintf(`
-		SELECT o.id, o.customer_id, cu.full_name, cu.phone, o.vendor_id, vu.full_name, vu.phone,
+		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, cu.phone, o.vendor_id, vu.full_name, vu.phone,
 		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount, o.commission_amount,
 		       o.order_details, o.dispute_reason, o.dispute_resolution, o.resolved_by, o.resolved_at,
 		       o.created_at, o.updated_at
@@ -804,7 +1110,7 @@ func (r *pgAdminRepo) ListOrders(ctx context.Context, status string, search stri
 		var details []byte
 		var resBy *uuid.UUID
 		if err := rows.Scan(
-			&ao.ID, &ao.CustomerID, &ao.CustomerName, &ao.CustomerPhone,
+			&ao.ID, &ao.OrderType, &ao.CustomerID, &ao.CustomerName, &ao.CustomerPhone,
 			&ao.VendorID, &ao.VendorName, &ao.VendorPhone,
 			&ao.ListingID, &ao.ListingTitle, &ao.Status, &ao.TotalAmount, &ao.CommissionAmount,
 			&details, &ao.DisputeReason, &ao.DisputeResolution, &resBy, &ao.ResolvedAt,
@@ -822,7 +1128,7 @@ func (r *pgAdminRepo) ListOrders(ctx context.Context, status string, search stri
 
 func (r *pgAdminRepo) GetOrder(ctx context.Context, id uuid.UUID) (*models.AdminOrder, error) {
 	query := `
-		SELECT o.id, o.customer_id, cu.full_name, cu.phone, o.vendor_id, vu.full_name, vu.phone,
+		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, cu.phone, o.vendor_id, vu.full_name, vu.phone,
 		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount, o.commission_amount,
 		       o.order_details, o.dispute_reason, o.dispute_resolution, o.resolved_by, o.resolved_at,
 		       o.created_at, o.updated_at
@@ -836,7 +1142,7 @@ func (r *pgAdminRepo) GetOrder(ctx context.Context, id uuid.UUID) (*models.Admin
 	var details []byte
 	var resBy *uuid.UUID
 	err := r.q().QueryRowContext(ctx, query, id).Scan(
-		&ao.ID, &ao.CustomerID, &ao.CustomerName, &ao.CustomerPhone,
+		&ao.ID, &ao.OrderType, &ao.CustomerID, &ao.CustomerName, &ao.CustomerPhone,
 		&ao.VendorID, &ao.VendorName, &ao.VendorPhone,
 		&ao.ListingID, &ao.ListingTitle, &ao.Status, &ao.TotalAmount, &ao.CommissionAmount,
 		&details, &ao.DisputeReason, &ao.DisputeResolution, &resBy, &ao.ResolvedAt,
@@ -850,6 +1156,23 @@ func (r *pgAdminRepo) GetOrder(ctx context.Context, id uuid.UUID) (*models.Admin
 	}
 	ao.OrderDetails = details
 	ao.ResolvedBy = resBy
+
+	// Populate appointment details if this order has a service booking
+	var booking models.ServiceBooking
+	bErr := r.q().QueryRowContext(ctx, `
+		SELECT id, order_id, customer_id, vendor_id, service_date, timezone, start_at, end_at, duration_minutes, service_address, booking_status, reschedule_count, COALESCE(special_instructions, ''), created_at, updated_at
+		FROM public.service_bookings
+		WHERE order_id = $1
+	`, id).Scan(
+		&booking.ID, &booking.OrderID, &booking.CustomerID, &booking.VendorID,
+		&booking.ServiceDate, &booking.Timezone, &booking.StartAt, &booking.EndAt,
+		&booking.DurationMinutes, &booking.ServiceAddress, &booking.BookingStatus,
+		&booking.RescheduleCount, &booking.SpecialInstructions, &booking.CreatedAt, &booking.UpdatedAt,
+	)
+	if bErr == nil {
+		ao.Booking = &booking
+	}
+
 	return ao, nil
 }
 

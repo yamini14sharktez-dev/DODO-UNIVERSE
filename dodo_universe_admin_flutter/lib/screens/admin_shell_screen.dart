@@ -29,6 +29,7 @@ class AdminShellScreen extends StatefulWidget {
 }
 
 class _AdminShellScreenState extends State<AdminShellScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AdminModule _currentModule = AdminModule.dashboard;
 
   String _getModuleTitle(AdminModule m) {
@@ -105,40 +106,51 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   Widget build(BuildContext context) {
     final currentAdmin = widget.authState.currentAdmin ?? AdminApiClient().currentAdmin;
 
-    return Scaffold(
-      backgroundColor: AdminTheme.background,
-      body: Row(
-        children: [
-          // Fixed Sidebar on the left
-          AdminSidebar(
-            currentModule: _currentModule,
-            userRole: currentAdmin?.role,
-            onSelectModule: (m) => setState(() => _currentModule = m),
-          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 992;
 
-          // Main Screen Area
-          Expanded(
-            child: Column(
-              children: [
-                // Top Header
-                AdminHeader(
-                  title: _getModuleTitle(_currentModule),
-                  admin: currentAdmin,
-                  onLogout: _logout,
-                ),
+        final sidebar = AdminSidebar(
+          currentModule: _currentModule,
+          userRole: currentAdmin?.role,
+          onSelectModule: (m) {
+            setState(() => _currentModule = m);
+            if (!isWide && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+              Navigator.of(context).pop();
+            }
+          },
+        );
 
-                // Active Module Content
-                Expanded(
-                  child: Container(
-                    color: AdminTheme.background,
-                    child: _buildModuleBody(_currentModule),
-                  ),
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: AdminTheme.background,
+          drawer: isWide ? null : Drawer(child: sidebar),
+          body: Row(
+            children: [
+              if (isWide) sidebar,
+              Expanded(
+                child: Column(
+                  children: [
+                    AdminHeader(
+                      title: _getModuleTitle(_currentModule),
+                      admin: currentAdmin,
+                      onLogout: _logout,
+                      showMenuButton: !isWide,
+                      onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    ),
+                    Expanded(
+                      child: Container(
+                        color: AdminTheme.background,
+                        child: _buildModuleBody(_currentModule),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

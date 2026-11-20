@@ -8,6 +8,7 @@ import (
 
 	"dodo-universe-backend/internal/models"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type memoryAdminRepo struct {
@@ -34,8 +35,25 @@ var (
 
 func (m *MemoryStore) Admin() AdminRepository {
 	globalMemAdminOnce.Do(func() {
+		hash, _ := bcrypt.GenerateFromPassword([]byte("Admin@123456!"), bcrypt.DefaultCost)
+		defaultAdminID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+		defaultAdmin := &models.AdminUser{
+			ID:           defaultAdminID,
+			Email:        "admin@dodouniverse.com",
+			Phone:        "+919999999999",
+			FullName:     "Super Administrator",
+			Role:         models.AdminRoleSuper,
+			PasswordHash: string(hash),
+			IsActive:     true,
+			CreatedAt:    time.Now().UTC(),
+			UpdatedAt:    time.Now().UTC(),
+		}
+
+		adminsMap := make(map[uuid.UUID]*models.AdminUser)
+		adminsMap[defaultAdminID] = defaultAdmin
+
 		globalMemAdmin = &memoryAdminRepo{
-			admins:        make(map[uuid.UUID]*models.AdminUser),
+			admins:        adminsMap,
 			adminSessions: make(map[uuid.UUID]*models.AdminSession),
 			auditLogs:     make([]*models.AuditLog, 0),
 			categories:    make(map[uuid.UUID]*models.ServiceCategory),
@@ -341,11 +359,14 @@ func (r *memoryAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 	return nil
 }
 
-func (r *memoryAdminRepo) GetFormDefinition(ctx context.Context, categoryID uuid.UUID) (*models.FormDefinition, error) {
+func (r *memoryAdminRepo) GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, f := range r.forms {
-		if f.CategoryID == categoryID {
+		if categoryID == nil && (f.CategoryID == nil || f.FormType == "global_vendor_registration") {
+			return f, nil
+		}
+		if categoryID != nil && f.CategoryID != nil && *f.CategoryID == *categoryID {
 			return f, nil
 		}
 	}
@@ -567,5 +588,29 @@ func (r *memoryAdminRepo) UpdateSetting(ctx context.Context, key string, val int
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.settings[key] = val
+	return nil
+}
+
+func (r *memoryAdminRepo) ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error) {
+	return []*models.GlobalVendorRegistration{}, 0, nil
+}
+
+func (r *memoryAdminRepo) GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error) {
+	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, adminID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error) {
+	return []*models.VendorCategorySuggestion{}, 0, nil
+}
+
+func (r *memoryAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error) {
+	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
 	return nil
 }

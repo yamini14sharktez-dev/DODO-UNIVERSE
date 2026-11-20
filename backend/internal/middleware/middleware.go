@@ -127,6 +127,11 @@ func Authenticate(jwtSecret string) func(http.Handler) http.Handler {
 	}
 }
 
+// WithClaims injects user claims into context (useful for testing and internal calls).
+func WithClaims(ctx context.Context, claims *models.UserClaims) context.Context {
+	return context.WithValue(ctx, claimsContextKey, claims)
+}
+
 // GetClaims retrieves claims from the request context.
 func GetClaims(r *http.Request) (*models.UserClaims, bool) {
 	claims, ok := r.Context().Value(claimsContextKey).(*models.UserClaims)

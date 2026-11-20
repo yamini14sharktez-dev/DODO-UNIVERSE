@@ -227,7 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildMetricCard(String title, String value, IconData icon, Color accentColor) {
     return Container(
-      width: 220,
+      constraints: const BoxConstraints(minWidth: 180, maxWidth: 240),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -240,14 +240,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AdminTheme.textSecondary,
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AdminTheme.textSecondary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: 8),
               Icon(icon, size: 18, color: accentColor),
             ],
           ),

@@ -75,7 +75,7 @@ class AdminApiClient {
     if (res.statusCode >= 200 && res.statusCode < 300) {
       if (res.body.isEmpty) return {};
       final parsed = jsonDecode(res.body);
-      if (parsed is Map<String, dynamic> && parsed.containsKey('data') && parsed['data'] != null) {
+      if (parsed is Map<String, dynamic> && parsed.containsKey('data')) {
         return parsed['data'];
       }
       return parsed;
@@ -144,7 +144,27 @@ class AdminApiClient {
     await patch('/people/$id/status', {'suspended': suspended});
   }
 
-  // Vendor Applications
+  // Global Vendor Registrations (Stage 1)
+  Future<List<GlobalVendorRegistrationItem>> getGlobalVendorRegistrations({String status = '', int limit = 20, int offset = 0}) async {
+    final data = await get('/vendor-registrations?status=${Uri.encodeComponent(status)}&limit=$limit&offset=$offset');
+    final items = data['items'] as List<dynamic>? ?? [];
+    return items.map((e) => GlobalVendorRegistrationItem.fromJson(e)).toList();
+  }
+
+  Future<GlobalVendorRegistrationItem> getGlobalVendorRegistrationDetails(String id) async {
+    final data = await get('/vendor-registrations/$id');
+    return GlobalVendorRegistrationItem.fromJson(data);
+  }
+
+  Future<void> reviewGlobalVendorRegistration(String id, {required String action, String notes = '', String rejectionReason = ''}) async {
+    await post('/vendor-registrations/$id/review', {
+      'action': action,
+      'notes': notes,
+      'rejection_reason': rejectionReason,
+    });
+  }
+
+  // Vendor Applications (Service Qualifications - Stage 2)
   Future<List<VendorApplicationItem>> getVendorApplications({String status = '', int limit = 20, int offset = 0}) async {
     final data = await get('/vendor-applications?status=${Uri.encodeComponent(status)}&limit=$limit&offset=$offset');
     final items = data['items'] as List<dynamic>? ?? [];
@@ -163,11 +183,31 @@ class AdminApiClient {
     await post('/vendor-applications/$id/request-info', {'notes': notes});
   }
 
+  // Vendor Category Suggestions
+  Future<List<VendorCategorySuggestionItem>> getCategorySuggestions({String status = '', int limit = 20, int offset = 0}) async {
+    final data = await get('/category-suggestions?status=${Uri.encodeComponent(status)}&limit=$limit&offset=$offset');
+    final items = data['items'] as List<dynamic>? ?? [];
+    return items.map((e) => VendorCategorySuggestionItem.fromJson(e)).toList();
+  }
+
+  Future<void> approveCategorySuggestion(String id, {String? parentId, String notes = ''}) async {
+    await post('/category-suggestions/$id/approve', {
+      if (parentId != null) 'parent_id': parentId,
+      'notes': notes,
+    });
+  }
+
+  Future<void> rejectCategorySuggestion(String id, {String notes = ''}) async {
+    await post('/category-suggestions/$id/reject', {'notes': notes});
+  }
+
   // Categories
   Future<List<ServiceCategoryItem>> getCategories() async {
     final data = await get('/categories');
-    final list = data as List<dynamic>? ?? [];
-    return list.map((e) => ServiceCategoryItem.fromJson(e)).toList();
+    if (data is List) {
+      return data.map((e) => ServiceCategoryItem.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    return [];
   }
 
   Future<void> createCategory(Map<String, dynamic> body) async {
@@ -183,12 +223,16 @@ class AdminApiClient {
   }
 
   // Form Builder
-  Future<Map<String, dynamic>> getFormDefinition(String categoryId) async {
-    return await get('/forms/$categoryId');
+  Future<Map<String, dynamic>> getFormDefinition(String target) async {
+    final data = await get('/forms/$target');
+    if (data is Map<String, dynamic>) {
+      return data;
+    }
+    return {};
   }
 
-  Future<void> saveFormDefinition(String categoryId, Map<String, dynamic> body) async {
-    await post('/forms/$categoryId', body);
+  Future<void> saveFormDefinition(String target, Map<String, dynamic> body) async {
+    await post('/forms/$target', body);
   }
 
   // Listings
@@ -213,6 +257,19 @@ class AdminApiClient {
     return items.map((e) => AdminOrderItem.fromJson(e)).toList();
   }
 
+  Future<AdminOrderItem> getOrderDetails(String id) async {
+    final data = await get('/orders/$id');
+    return AdminOrderItem.fromJson(data);
+  }
+
+  Future<List<OrderStatusHistoryItem>> getOrderStatusHistory(String orderId) async {
+    final data = await get('/orders/$orderId/history');
+    if (data is List) {
+      return data.map((e) => OrderStatusHistoryItem.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    return [];
+  }
+
   Future<void> resolveOrderDispute(String id, String resolution) async {
     await patch('/orders/$id/dispute', {'resolution': resolution});
   }
@@ -220,21 +277,23 @@ class AdminApiClient {
   // Requests
   Future<List<QuotationRequestItem>> getQuotationRequests({String status = '', int limit = 20, int offset = 0}) async {
     final data = await get('/quotes/requests?status=${Uri.encodeComponent(status)}&limit=$limit&offset=$offset');
-    final items = data['items'] as List<dynamic>? ?? [];
-    return items.map((e) => QuotationRequestItem.fromJson(e)).toList();
+    final items = (data is Map<String, dynamic> && data['items'] is List) ? data['items'] as List : [];
+    return items.map((e) => QuotationRequestItem.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   // Payments & Commission
   Future<List<PaymentRecordItem>> getPayments({String type = '', String status = '', int limit = 20, int offset = 0}) async {
     final data = await get('/finance/transactions?type=${Uri.encodeComponent(type)}&status=${Uri.encodeComponent(status)}&limit=$limit&offset=$offset');
-    final items = data['items'] as List<dynamic>? ?? [];
-    return items.map((e) => PaymentRecordItem.fromJson(e)).toList();
+    final items = (data is Map<String, dynamic> && data['items'] is List) ? data['items'] as List : [];
+    return items.map((e) => PaymentRecordItem.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   Future<List<CommissionRuleItem>> getCommissionRules() async {
     final data = await get('/finance/commissions');
-    final list = data as List<dynamic>? ?? [];
-    return list.map((e) => CommissionRuleItem.fromJson(e)).toList();
+    if (data is List) {
+      return data.map((e) => CommissionRuleItem.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    return [];
   }
 
   Future<void> setCommissionRule(Map<String, dynamic> body) async {
@@ -244,8 +303,10 @@ class AdminApiClient {
   // Admins
   Future<List<AdminUser>> getAdmins() async {
     final data = await get('/admins');
-    final list = data as List<dynamic>? ?? [];
-    return list.map((e) => AdminUser.fromJson(e)).toList();
+    if (data is List) {
+      return data.map((e) => AdminUser.fromJson(e as Map<String, dynamic>)).toList();
+    }
+    return [];
   }
 
   Future<void> createAdmin(Map<String, dynamic> body) async {
