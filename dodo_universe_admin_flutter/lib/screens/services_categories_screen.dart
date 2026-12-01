@@ -18,6 +18,11 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
   bool _isLoading = true;
   String? _error;
 
+  // Expansion and Search State
+  final Set<String> _expandedNodeIds = {};
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
@@ -35,6 +40,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
       if (mounted) {
         setState(() {
           _categories = list;
+          // Auto-expand root categories
+          for (final c in list) {
+            _expandedNodeIds.add(c.id);
+          }
           _isLoading = false;
         });
       }
@@ -48,27 +57,211 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     }
   }
 
+  void _toggleExpanded(String id) {
+    setState(() {
+      if (_expandedNodeIds.contains(id)) {
+        _expandedNodeIds.remove(id);
+      } else {
+        _expandedNodeIds.add(id);
+      }
+    });
+  }
+
+  void _expandAll() {
+    void collectAll(List<ServiceCategoryItem> items) {
+      for (final item in items) {
+        if (item.children.isNotEmpty) {
+          _expandedNodeIds.add(item.id);
+          collectAll(item.children);
+        }
+      }
+    }
+    setState(() {
+      collectAll(_categories);
+    });
+  }
+
+  void _collapseAll() {
+    setState(() {
+      _expandedNodeIds.clear();
+    });
+  }
+
+  bool _matchesSearch(ServiceCategoryItem item, String query) {
+    if (query.isEmpty) return true;
+    final q = query.toLowerCase();
+    if (item.name.toLowerCase().contains(q) || item.slug.toLowerCase().contains(q)) {
+      return true;
+    }
+    for (final child in item.children) {
+      if (_matchesSearch(child, query)) return true;
+    }
+    return false;
+  }
+
+  bool _isAncestorInactive(String? parentId) {
+    if (parentId == null || parentId.isEmpty) return false;
+    final parent = _findCategory(parentId, _categories);
+    if (parent == null) return false;
+    if (!parent.isActive) return true;
+    return _isAncestorInactive(parent.parentId);
+  }
+
+  ServiceCategoryItem? _findCategory(String id, List<ServiceCategoryItem> items) {
+    for (final item in items) {
+      if (item.id == id) return item;
+      final found = _findCategory(id, item.children);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  String? _findRootMainServiceId(String? categoryId) {
+    if (categoryId == null || categoryId.isEmpty) return null;
+    ServiceCategoryItem? current = _findCategory(categoryId, _categories);
+    if (current == null) return categoryId;
+    while (current != null && current.parentId != null && current.parentId!.isNotEmpty) {
+      final parent = _findCategory(current.parentId!, _categories);
+      if (parent == null) break;
+      current = parent;
+    }
+    return current?.id ?? categoryId;
+  }
+
   Future<void> _showCategoryDialog({ServiceCategoryItem? existing, String? parentId, String? parentName}) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final slugCtrl = TextEditingController(text: existing?.slug ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     String categoryType = existing?.categoryType ?? 'container';
-    bool allowListings = existing?.allowListings ?? false;
-    bool isActive = existing?.isActive ?? true;
+    bool allowListings = existing?.allowListings ?? (categoryType != 'container');
+    final Set<String> permittedListingTypes = {
+      ...(existing?.permittedListingTypes ?? const <String>[]),
+    };
+    List<String> defaultPermittedFor(String catType) {
+      switch (catType) {
+        case 'bookable_service':
+        case 'appointment_booking':
+          return ['appointment_booking'];
+        case 'direct_enquiry':
+          return ['direct_enquiry'];
+        case 'rental':
+          return ['rental'];
+        case 'product_installation':
+          return ['product_installation'];
+        case 'hybrid':
+          return ['product_installation', 'direct_order', 'appointment_booking'];
+        case 'direct_order':
+        case 'product_category':
+          return ['direct_order'];
+        default:
+          return [];
+      }
+    }
+    if (permittedListingTypes.isEmpty && categoryType != 'container' && categoryType != 'category_only') {
+      permittedListingTypes.addAll(defaultPermittedFor(categoryType));
+    }
+    final effectiveParentId = parentId ?? existing?.parentId;
+    final parentIsInactive = _isAncestorInactive(effectiveParentId);
+    bool isActive = parentIsInactive ? false : (existing?.isActive ?? true);
+
+    // Booking rules controllers
+    final existingRules = existing?.bookingRules ?? {};
+    final slotDurationCtrl = TextEditingController(text: (existingRules['slot_duration_minutes'] ?? 60).toString());
+    final bufferCtrl = TextEditingController(text: (existingRules['buffer_minutes'] ?? 15).toString());
+    final maxDaysCtrl = TextEditingController(text: (existingRules['max_advance_booking_days'] ?? 90).toString());
+    final minHoursCtrl = TextEditingController(text: (existingRules['min_advance_booking_hours'] ?? 1).toString());
+    final cancelHoursCtrl = TextEditingController(text: (existingRules['cancellation_lead_hours'] ?? 2).toString());
+    final rescheduleLimitCtrl = TextEditingController(text: (existingRules['reschedule_limit'] ?? 3).toString());
+
+    // Pricing & Ordering Configuration controllers
+    String pricingUnit = existingRules['pricing_unit']?.toString() ?? 'piece';
+    final regularPriceCtrl = TextEditingController(text: (existingRules['regular_price'] ?? existingRules['price'] ?? '').toString());
+    String discountType = existingRules['discount_type']?.toString() ?? 'percentage';
+    final discountValCtrl = TextEditingController(text: (existingRules['discount_value'] ?? existingRules['max_discount_percentage'] ?? '').toString());
+    final finalPriceCtrl = TextEditingController(text: (existingRules['final_price'] ?? '').toString());
+    final moqCtrl = TextEditingController(text: (existingRules['min_order_quantity'] ?? 1).toString());
+    final maxOrderQtyCtrl = TextEditingController(text: (existingRules['max_order_quantity'] ?? '').toString());
+    final imageUrlCtrl = TextEditingController(text: (existingRules['image_url'] ?? '').toString());
+
+    // Fetch mapped service components from the root Main Service
+    List<Map<String, dynamic>> mappedComponents = [];
+    final rootMainServiceId = _findRootMainServiceId(parentId ?? existing?.parentId ?? existing?.id);
+    final rootMainService = rootMainServiceId != null ? _findCategory(rootMainServiceId, _categories) : null;
+    final rootName = rootMainService?.name ?? (existing?.name ?? parentName ?? 'Main Service');
+    if (rootMainServiceId != null) {
+      try {
+        mappedComponents = await _client.getComponentsForService(rootMainServiceId);
+      } catch (_) {}
+    }
+
+    final savedServiceComponents = (existingRules['service_components'] is List)
+        ? List<Map<String, dynamic>>.from((existingRules['service_components'] as List).map((e) => Map<String, dynamic>.from(e as Map)))
+        : <Map<String, dynamic>>[];
+
+    // Component configuration state: compId -> { 'enabled': bool, 'requirement_mode': String, 'price_ctrl': TextEditingController }
+    final Map<String, Map<String, dynamic>> componentConfigs = {};
+    for (final c in mappedComponents) {
+      final compId = c['component_id']?.toString() ?? c['id']?.toString() ?? '';
+      if (compId.isEmpty) continue;
+
+      Map<String, dynamic>? match;
+      for (final s in savedServiceComponents) {
+        if (s['component_id']?.toString() == compId) {
+          match = s;
+          break;
+        }
+      }
+
+      final isEnabled = match != null ? (match['is_enabled'] != false) : true;
+      final reqMode = match != null
+          ? (match['requirement_mode']?.toString() ?? (match['is_mandatory'] == true ? 'mandatory' : 'optional'))
+          : (c['is_mandatory'] == true ? 'mandatory' : 'optional');
+      final priceVal = match != null ? (match['price'] ?? '') : (c['admin_fixed_price'] ?? '');
+      final priceStr = (priceVal.toString() == '0' || priceVal.toString() == '0.0') ? '' : priceVal.toString();
+
+      componentConfigs[compId] = {
+        'component_data': c,
+        'enabled': isEnabled,
+        'requirement_mode': reqMode,
+        'price_ctrl': TextEditingController(text: priceStr),
+      };
+    }
 
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (dialogCtx, setDialogState) {
+          void updateFinalPrice() {
+            final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+            final disc = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+            if (reg <= 0) {
+              finalPriceCtrl.text = '';
+              return;
+            }
+            double finalP = reg;
+            if (discountType == 'percentage') {
+              finalP = reg - (reg * disc / 100.0);
+            } else {
+              finalP = reg - disc;
+            }
+            if (finalP < 0) finalP = 0;
+            setDialogState(() {
+              finalPriceCtrl.text = finalP.toStringAsFixed(2);
+            });
+          }
+
+          return AlertDialog(
           title: Text(existing == null
               ? (parentName != null ? 'Add Subcategory under "$parentName"' : 'Create Root Category')
               : 'Edit Category "${existing.name}"'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
                     controller: nameCtrl,
@@ -93,41 +286,465 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
-                    initialValue: categoryType,
+                    value: categoryType,
                     decoration: const InputDecoration(labelText: 'Classification Type'),
                     items: const [
-                      DropdownMenuItem(value: 'container', child: Text('Container (Houses Subcategories)')),
-                      DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Direct Ordering)')),
+                      DropdownMenuItem(value: 'container', child: Text('Container (Grouping taxonomy only)')),
+                      DropdownMenuItem(value: 'product_category', child: Text('Product Category (Goods only, MOQ, non-bookable)')),
+                      DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Time slots, calendar booking)')),
+                      DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Goods & Onsite Services combined)')),
                     ],
                     onChanged: (val) {
                       if (val != null) {
                         setDialogState(() {
                           categoryType = val;
-                          if (categoryType == 'bookable_service') {
+                          if (categoryType != 'container' && categoryType != 'category_only') {
                             allowListings = true;
+                            if (permittedListingTypes.isEmpty) {
+                              permittedListingTypes.addAll(defaultPermittedFor(categoryType));
+                            }
+                          } else {
+                            allowListings = false;
+                            permittedListingTypes.clear();
                           }
                         });
                       }
                     },
                   ),
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    title: const Text('Allow Vendor Listings & Quotes', style: TextStyle(fontSize: 13)),
-                    subtitle: const Text('Permits vendors to attach products or services to this node', style: TextStyle(fontSize: 11)),
-                    value: allowListings,
-                    onChanged: (val) => setDialogState(() => allowListings = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
+
+                  if (categoryType != 'container' && categoryType != 'category_only') ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Permitted Vendor Listing Types',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: AdminTheme.textPrimary),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Select which listing types vendors are allowed to create under this node.',
+                      style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final opt in const [
+                          {'key': 'direct_order', 'label': 'Product'},
+                          {'key': 'appointment_booking', 'label': 'Bookable Service'},
+                          {'key': 'direct_enquiry', 'label': 'Enquiry'},
+                          {'key': 'rental', 'label': 'Rental'},
+                          {'key': 'product_installation', 'label': 'Product + Setup'},
+                        ])
+                          FilterChip(
+                            label: Text(opt['label']!, style: const TextStyle(fontSize: 12)),
+                            selected: permittedListingTypes.contains(opt['key']),
+                            selectedColor: AdminTheme.pine100,
+                            checkmarkColor: AdminTheme.pine700,
+                            onSelected: (selected) {
+                              setDialogState(() {
+                                if (selected) {
+                                  permittedListingTypes.add(opt['key']!);
+                                } else {
+                                  permittedListingTypes.remove(opt['key']!);
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+
+                  // Pricing & Ordering Configuration Card (Shown for product_category, bookable_service, hybrid)
+                  if (categoryType != 'container') ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50.withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.amber.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.payments_outlined, size: 16, color: Colors.amber),
+                              SizedBox(width: 8),
+                              Text('Pricing & Ordering Configuration', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: regularPriceCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  onChanged: (_) => updateFinalPrice(),
+                                  decoration: const InputDecoration(labelText: 'Regular Price (₹)', border: OutlineInputBorder(), isDense: true),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: DropdownButtonFormField<String>(
+                                  value: discountType,
+                                  decoration: const InputDecoration(labelText: 'Discount Type', border: OutlineInputBorder(), isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 'percentage', child: Text('% Off')),
+                                    DropdownMenuItem(value: 'fixed', child: Text('₹ Flat Off')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      discountType = val;
+                                      updateFinalPrice();
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: discountValCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  onChanged: (_) => updateFinalPrice(),
+                                  decoration: InputDecoration(
+                                    labelText: discountType == 'percentage' ? 'Disc (%)' : 'Disc (₹)',
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: finalPriceCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: const InputDecoration(labelText: 'Final Price (₹)', helperText: 'Calculated', border: OutlineInputBorder(), isDense: true),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  value: pricingUnit,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(labelText: 'Pricing Unit *', border: OutlineInputBorder(), isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 'piece', child: Text('piece (Per Piece)')),
+                                    DropdownMenuItem(value: 'bag', child: Text('bag (Per Bag)')),
+                                    DropdownMenuItem(value: 'kg', child: Text('kg (Per Kilogram)')),
+                                    DropdownMenuItem(value: 'ton', child: Text('ton (Per Metric Tonne)')),
+                                    DropdownMenuItem(value: 'visit', child: Text('visit (Per Service Visit)')),
+                                    DropdownMenuItem(value: 'hour', child: Text('hour (Per Hour)')),
+                                    DropdownMenuItem(value: 'day', child: Text('day (Per Day)')),
+                                    DropdownMenuItem(value: 'trip', child: Text('trip (Per Trip)')),
+                                    DropdownMenuItem(value: 'job', child: Text('job (Per Fixed Job)')),
+                                    DropdownMenuItem(value: 'sqft', child: Text('sqft (Per Square Foot)')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null) setDialogState(() => pricingUnit = val);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: moqCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Min Qty (MOQ)', border: OutlineInputBorder(), isDense: true),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: maxOrderQtyCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Max Qty (Opt)', border: OutlineInputBorder(), isDense: true),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: imageUrlCtrl,
+                            onChanged: (_) => setDialogState(() {}),
+                            decoration: InputDecoration(
+                              labelText: 'Service Photo / Thumbnail URL (Optional)',
+                              hintText: 'https://images.unsplash.com/...',
+                              prefixIcon: const Icon(Icons.image_outlined, size: 18),
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              suffixIcon: imageUrlCtrl.text.trim().isNotEmpty
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(4.0),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(4),
+                                        child: Image.network(
+                                          imageUrlCtrl.text.trim(),
+                                          width: 32,
+                                          height: 32,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, size: 18, color: Colors.grey),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  if (categoryType != 'container') ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AdminTheme.pine50.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AdminTheme.pine100),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.hub_outlined, size: 18, color: AdminTheme.pine700),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Service Components (${mappedComponents.length})',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800),
+                                    ),
+                                    Text(
+                                      'Inherited from Main Service: "$rootName"',
+                                      style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (mappedComponents.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.grey.shade300),
+                              ),
+                              child: Text(
+                                'No service components (Transport, Loading, etc.) are mapped to "$rootName" yet.\nTo map components to "$rootName", use the modular components option on "$rootName" in the catalog.',
+                                style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary, fontStyle: FontStyle.italic),
+                              ),
+                            )
+                          else ...[
+                            const Text(
+                              'Select which components from the Main Service apply to this bookable service and configure their rules:',
+                              style: TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
+                            ),
+                            const SizedBox(height: 10),
+                            ...mappedComponents.map((c) {
+                              final compId = c['component_id']?.toString() ?? c['id']?.toString() ?? '';
+                              final cfg = componentConfigs[compId] ?? {
+                                'enabled': true,
+                                'requirement_mode': 'optional',
+                                'price_ctrl': TextEditingController(),
+                              };
+                              final isEnabled = cfg['enabled'] == true;
+                              final compMap = (c['component'] is Map) ? (c['component'] as Map) : null;
+                              final name = compMap?['display_name'] ??
+                                  compMap?['component_key'] ??
+                                  c['component_name'] ??
+                                  c['display_name'] ??
+                                  c['name'] ??
+                                  'Component';
+                              final reqMode = cfg['requirement_mode']?.toString() ?? 'optional';
+                              final priceCtrl = cfg['price_ctrl'] as TextEditingController;
+
+                              IconData getComponentIcon(String compTitle) {
+                                final lower = compTitle.toLowerCase();
+                                if (lower.contains('transport') || lower.contains('vehicle') || lower.contains('deliver')) {
+                                  return Icons.local_shipping_outlined;
+                                } else if (lower.contains('driver') || lower.contains('chauffeur')) {
+                                  return Icons.person_pin_outlined;
+                                } else if (lower.contains('load') || lower.contains('pack')) {
+                                  return Icons.inventory_2_outlined;
+                                } else if (lower.contains('labor') || lower.contains('mechanic') || lower.contains('install')) {
+                                  return Icons.build_outlined;
+                                }
+                                return Icons.extension_outlined;
+                              }
+
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isEnabled ? Colors.white : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: isEnabled ? AdminTheme.pine700.withValues(alpha: 0.5) : Colors.grey.shade300,
+                                    width: isEnabled ? 1.5 : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Checkbox(
+                                          value: isEnabled,
+                                          activeColor: AdminTheme.pine700,
+                                          onChanged: (val) {
+                                            setDialogState(() {
+                                              cfg['enabled'] = val ?? false;
+                                            });
+                                          },
+                                        ),
+                                        Icon(getComponentIcon(name.toString()), size: 16, color: isEnabled ? AdminTheme.pine700 : Colors.grey),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            name.toString(),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12.5,
+                                              color: isEnabled ? AdminTheme.textPrimary : Colors.grey,
+                                            ),
+                                          ),
+                                        ),
+                                        if (c['is_mandatory'] == true)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.red.shade50,
+                                              borderRadius: BorderRadius.circular(4),
+                                            ),
+                                            child: const Text('Default Mandatory', style: TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.bold)),
+                                          ),
+                                      ],
+                                    ),
+                                    if (isEnabled) ...[
+                                      const SizedBox(height: 6),
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 36, right: 8, bottom: 4),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              flex: 3,
+                                              child: DropdownButtonFormField<String>(
+                                                value: reqMode,
+                                                isDense: true,
+                                                decoration: const InputDecoration(
+                                                  labelText: 'Fulfillment Mode',
+                                                  border: OutlineInputBorder(),
+                                                  contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                                ),
+                                                items: const [
+                                                  DropdownMenuItem(value: 'mandatory', child: Text('Mandatory (Vendor must provide)', style: TextStyle(fontSize: 11.5))),
+                                                  DropdownMenuItem(value: 'optional', child: Text('Optional (Customer can choose/arrange)', style: TextStyle(fontSize: 11.5))),
+                                                  DropdownMenuItem(value: 'included', child: Text('Included (Part of service price)', style: TextStyle(fontSize: 11.5))),
+                                                ],
+                                                onChanged: (newMode) {
+                                                  if (newMode != null) {
+                                                    setDialogState(() {
+                                                      cfg['requirement_mode'] = newMode;
+                                                    });
+                                                  }
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              flex: 2,
+                                              child: TextField(
+                                                controller: priceCtrl,
+                                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                                decoration: const InputDecoration(
+                                                  labelText: 'Extra Cost (₹)',
+                                                  hintText: '0.00',
+                                                  border: OutlineInputBorder(),
+                                                  isDense: true,
+                                                  contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                                ),
+                                                style: const TextStyle(fontSize: 12),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      title: const Text('Allow Vendor Listings & Component Fulfillment', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text('Permits vendors to create listings and set pricing for this service and its mapped components', style: TextStyle(fontSize: 11)),
+                      value: allowListings,
+                      onChanged: (val) => setDialogState(() => allowListings = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                  if (parentIsInactive) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      margin: const EdgeInsets.only(top: 8, bottom: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.amber.shade300),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.info_outline, size: 18, color: Colors.amber),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Parent Category is Inactive. This subcategory is locked to Inactive until the parent is activated.',
+                              style: TextStyle(fontSize: 12, color: Colors.brown, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   SwitchListTile(
                     title: const Text('Active Status', style: TextStyle(fontSize: 13)),
+                    subtitle: parentIsInactive
+                        ? const Text('Disabled: Parent category is inactive', style: TextStyle(fontSize: 11, color: Colors.red))
+                        : null,
                     value: isActive,
-                    onChanged: (val) => setDialogState(() => isActive = val),
+                    onChanged: parentIsInactive ? null : (val) => setDialogState(() => isActive = val),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ],
               ),
             ),
           ),
+        ),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
             ElevatedButton(
@@ -136,19 +753,76 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
               child: const Text('Save Category', style: TextStyle(color: Colors.white)),
             ),
           ],
-        ),
-      ),
-    );
+        );
+      },
+    ),
+  );
 
     if (result == true && nameCtrl.text.trim().isNotEmpty && slugCtrl.text.trim().isNotEmpty) {
+      final bookingRules = <String, dynamic>{};
+      if (categoryType == 'bookable_service' || categoryType == 'hybrid') {
+        bookingRules['slot_duration_minutes'] = int.tryParse(slotDurationCtrl.text) ?? 60;
+        bookingRules['buffer_minutes'] = int.tryParse(bufferCtrl.text) ?? 15;
+        bookingRules['max_advance_booking_days'] = int.tryParse(maxDaysCtrl.text) ?? 90;
+        bookingRules['min_advance_booking_hours'] = int.tryParse(minHoursCtrl.text) ?? 1;
+        bookingRules['cancellation_lead_hours'] = int.tryParse(cancelHoursCtrl.text) ?? 2;
+        bookingRules['reschedule_limit'] = int.tryParse(rescheduleLimitCtrl.text) ?? 3;
+      }
+      if (categoryType != 'container') {
+        bookingRules['pricing_unit'] = pricingUnit;
+        final regP = double.tryParse(regularPriceCtrl.text.trim());
+        if (regP != null) bookingRules['regular_price'] = regP;
+        bookingRules['discount_type'] = discountType;
+        final discV = double.tryParse(discountValCtrl.text.trim());
+        if (discV != null) bookingRules['discount_value'] = discV;
+        final finP = double.tryParse(finalPriceCtrl.text.trim());
+        if (finP != null) bookingRules['final_price'] = finP;
+        final moq = int.tryParse(moqCtrl.text.trim());
+        if (moq != null) bookingRules['min_order_quantity'] = moq;
+        final maxQ = int.tryParse(maxOrderQtyCtrl.text.trim());
+        if (maxQ != null) bookingRules['max_order_quantity'] = maxQ;
+        final imgUrl = imageUrlCtrl.text.trim();
+        if (imgUrl.isNotEmpty) bookingRules['image_url'] = imgUrl;
+
+        // Collect configured service components from Main Service
+        final List<Map<String, dynamic>> componentsToSave = [];
+        for (final entry in componentConfigs.entries) {
+          final compId = entry.key;
+          final cfg = entry.value;
+          if (cfg['enabled'] == true) {
+            final cData = (cfg['component_data'] as Map<String, dynamic>?) ?? {};
+            final compMap = (cData['component'] is Map) ? (cData['component'] as Map) : null;
+            final compName = compMap?['display_name'] ?? compMap?['component_key'] ?? cData['component_name'] ?? 'Component';
+            final pCtrl = cfg['price_ctrl'] as TextEditingController?;
+            final priceVal = double.tryParse(pCtrl?.text.trim() ?? '') ?? 0.0;
+            componentsToSave.add({
+              'component_id': compId,
+              'component_name': compName,
+              'is_enabled': true,
+              'requirement_mode': cfg['requirement_mode'] ?? 'optional',
+              'is_mandatory': cfg['requirement_mode'] == 'mandatory',
+              'price': priceVal,
+            });
+          }
+        }
+        if (componentsToSave.isNotEmpty) {
+          bookingRules['service_components'] = componentsToSave;
+        }
+      }
+
       final payload = {
         'name': nameCtrl.text.trim(),
         'slug': slugCtrl.text.trim(),
         'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
         'category_type': categoryType,
+        'permitted_listing_types': (categoryType == 'container' || categoryType == 'category_only')
+            ? <String>[]
+            : permittedListingTypes.toList(),
         'allow_listings': allowListings,
         'is_active': isActive,
         'sort_order': existing?.sortOrder ?? 0,
+        if (imageUrlCtrl.text.trim().isNotEmpty) 'icon_url': imageUrlCtrl.text.trim(),
+        if (bookingRules.isNotEmpty) 'booking_rules': bookingRules,
         if (existing == null && parentId != null) 'parent_id': parentId,
       };
 
@@ -174,12 +848,101 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     }
   }
 
+  Future<void> _toggleCategoryActive(ServiceCategoryItem cat) async {
+    final newStatus = !cat.isActive;
+
+    // 1. If activating, prevent if any ancestor is inactive
+    if (newStatus && _isAncestorInactive(cat.parentId)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cannot activate subcategory: The parent category is inactive. Please activate the parent category first.'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
+
+    // 2. If deactivating and category has children, confirm cascading deactivation
+    if (!newStatus && cat.children.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 24),
+              SizedBox(width: 8),
+              Text('Deactivate All Subcategories?'),
+            ],
+          ),
+          content: Text(
+            'Deactivating "${cat.name}" will automatically deactivate ALL ${cat.children.length} subcategories, bookable services, and listings under it.\n\nAre you sure you want to proceed?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Deactivate All'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    try {
+      final payload = {
+        'name': cat.name,
+        'slug': cat.slug,
+        'description': cat.description,
+        'category_type': cat.categoryType,
+        'allow_listings': cat.allowListings,
+        'is_active': newStatus,
+        'sort_order': cat.sortOrder,
+        if (cat.bookingRules != null && cat.bookingRules!.isNotEmpty) 'booking_rules': cat.bookingRules,
+        if (cat.parentId != null) 'parent_id': cat.parentId,
+      };
+      await _client.updateCategory(cat.id, payload);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Category "${cat.name}" and its tree is now ${newStatus ? "Active" : "Inactive"}.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      _loadCategories();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update status: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _deleteCategory(ServiceCategoryItem cat) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Category'),
-        content: Text('Are you sure you want to delete "${cat.name}"? If it has subcategories or active listings, deletion may fail.'),
+        title: Row(
+          children: [
+            const Icon(Icons.delete_forever, color: AdminTheme.error, size: 22),
+            const SizedBox(width: 8),
+            Text('Delete "${cat.name}"?'),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to permanently delete "${cat.name}"${cat.children.isNotEmpty ? " and all ${cat.children.length} subcategories under it" : ""}? '
+          'All listings and mappings under this branch will be removed.\n\nThis action cannot be undone.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           ElevatedButton(
@@ -210,34 +973,577 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     }
   }
 
+  Future<void> _updateSortOrder(ServiceCategoryItem item, int delta) async {
+    final newOrder = (item.sortOrder + delta).clamp(0, 9999);
+    try {
+      await _client.updateCategory(item.id, {
+        'name': item.name,
+        'slug': item.slug,
+        'description': item.description,
+        'category_type': item.categoryType,
+        'allow_listings': item.allowListings,
+        'is_active': item.isActive,
+        'sort_order': newOrder,
+        if (item.bookingRules != null && item.bookingRules!.isNotEmpty) 'booking_rules': item.bookingRules,
+        if (item.parentId != null) 'parent_id': item.parentId,
+      });
+      _loadCategories();
+    } catch (_) {}
+  }
+
+  Future<void> _showRulesAndPricingDialog(ServiceCategoryItem item) async {
+    final rules = Map<String, dynamic>.from(item.bookingRules ?? {});
+    final slotDurationCtrl = TextEditingController(text: (rules['slot_duration_minutes'] ?? 60).toString());
+    final bufferCtrl = TextEditingController(text: (rules['buffer_minutes'] ?? 15).toString());
+    final maxDaysCtrl = TextEditingController(text: (rules['max_advance_booking_days'] ?? 90).toString());
+    final minHoursCtrl = TextEditingController(text: (rules['min_advance_booking_hours'] ?? 1).toString());
+    final cancelHoursCtrl = TextEditingController(text: (rules['cancellation_lead_hours'] ?? 2).toString());
+    final rescheduleLimitCtrl = TextEditingController(text: (rules['reschedule_limit'] ?? 3).toString());
+
+    String pricingUnit = rules['pricing_unit']?.toString() ?? 'piece';
+    final regularPriceCtrl = TextEditingController(text: (rules['regular_price'] ?? rules['price'] ?? '').toString());
+    String discountType = rules['discount_type']?.toString() ?? 'percentage';
+    final discountValCtrl = TextEditingController(text: (rules['discount_value'] ?? rules['max_discount_percentage'] ?? '').toString());
+    final finalPriceCtrl = TextEditingController(text: (rules['final_price'] ?? '').toString());
+    final moqCtrl = TextEditingController(text: (rules['min_order_quantity'] ?? 1).toString());
+    final maxOrderQtyCtrl = TextEditingController(text: (rules['max_order_quantity'] ?? '').toString());
+    bool allowListings = item.allowListings;
+    bool isSaving = false;
+    String? dialogErr;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void updateFinalPrice() {
+            final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+            final disc = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+            if (reg <= 0) {
+              finalPriceCtrl.text = '';
+              return;
+            }
+            double finalP = reg;
+            if (discountType == 'percentage') {
+              finalP = reg - (reg * disc / 100.0);
+            } else {
+              finalP = reg - disc;
+            }
+            if (finalP < 0) finalP = 0;
+            setDialogState(() {
+              finalPriceCtrl.text = finalP.toStringAsFixed(2);
+            });
+          }
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.tune, color: AdminTheme.pine700, size: 22),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Booking & Pricing: "${item.name}"', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580, maxHeight: 600),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dialogErr != null)
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(6)),
+                        child: Text(dialogErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                      ),
+
+                    // Pricing Section
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50.withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.amber.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.payments_outlined, size: 16, color: Colors.amber),
+                              SizedBox(width: 6),
+                              Text('Pricing & Ordering Configuration', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: regularPriceCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: const InputDecoration(labelText: 'Regular Price (₹)', isDense: true),
+                                  onChanged: (_) => updateFinalPrice(),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: discountType,
+                                  decoration: const InputDecoration(labelText: 'Discount Type', isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 'percentage', child: Text('% Off')),
+                                    DropdownMenuItem(value: 'fixed', child: Text('Flat ₹ Off')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null) {
+                                      setDialogState(() => discountType = val);
+                                      updateFinalPrice();
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: discountValCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  decoration: InputDecoration(labelText: discountType == 'percentage' ? 'Disc (%)' : 'Disc (₹)', isDense: true),
+                                  onChanged: (_) => updateFinalPrice(),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: finalPriceCtrl,
+                                  readOnly: true,
+                                  decoration: const InputDecoration(labelText: 'Final Price (₹)', helperText: 'Calculated', isDense: true),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: DropdownButtonFormField<String>(
+                                  value: pricingUnit,
+                                  decoration: const InputDecoration(labelText: 'Pricing Unit *', isDense: true),
+                                  items: const [
+                                    DropdownMenuItem(value: 'piece', child: Text('piece (Per Piece)')),
+                                    DropdownMenuItem(value: 'hour', child: Text('hour (Per Hour)')),
+                                    DropdownMenuItem(value: 'visit', child: Text('visit (Per Visit)')),
+                                    DropdownMenuItem(value: 'sqft', child: Text('sqft (Square Feet)')),
+                                    DropdownMenuItem(value: 'meter', child: Text('meter (Per Meter)')),
+                                    DropdownMenuItem(value: 'trip', child: Text('trip (Per Trip)')),
+                                    DropdownMenuItem(value: 'day', child: Text('day (Per Day)')),
+                                    DropdownMenuItem(value: 'unit', child: Text('unit (Fixed Service)')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null) setDialogState(() => pricingUnit = val);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: moqCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Min Qty (MOQ)', isDense: true),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: maxOrderQtyCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(labelText: 'Max Qty (Opt)', isDense: true),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Booking Rules Section
+                    const Text('Service Booking Rules & Constraints:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine700)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: slotDurationCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Slot Duration (mins)', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: bufferCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Buffer (mins)', isDense: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: maxDaysCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Max Advance (days)', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: minHoursCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Min Notice (hrs)', isDense: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: cancelHoursCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Cancel Window (hrs)', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: rescheduleLimitCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Reschedule Limit', isDense: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      title: const Text('Allow Vendor Listings & Quotes', style: TextStyle(fontSize: 13)),
+                      subtitle: const Text('Permits qualified vendors to offer this service', style: TextStyle(fontSize: 11)),
+                      value: allowListings,
+                      onChanged: (val) => setDialogState(() => allowListings = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700, foregroundColor: Colors.white),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setDialogState(() => isSaving = true);
+                        try {
+                          final updatedRules = Map<String, dynamic>.from(item.bookingRules ?? {});
+                          updatedRules['slot_duration_minutes'] = int.tryParse(slotDurationCtrl.text.trim()) ?? 60;
+                          updatedRules['buffer_minutes'] = int.tryParse(bufferCtrl.text.trim()) ?? 15;
+                          updatedRules['max_advance_booking_days'] = int.tryParse(maxDaysCtrl.text.trim()) ?? 90;
+                          updatedRules['min_advance_booking_hours'] = int.tryParse(minHoursCtrl.text.trim()) ?? 1;
+                          updatedRules['cancellation_lead_hours'] = int.tryParse(cancelHoursCtrl.text.trim()) ?? 2;
+                          updatedRules['reschedule_limit'] = int.tryParse(rescheduleLimitCtrl.text.trim()) ?? 3;
+                          updatedRules['pricing_unit'] = pricingUnit;
+
+                          final regP = double.tryParse(regularPriceCtrl.text.trim());
+                          if (regP != null && regP > 0) {
+                            updatedRules['regular_price'] = regP;
+                            updatedRules['discount_type'] = discountType;
+                            updatedRules['discount_value'] = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+                            updatedRules['final_price'] = double.tryParse(finalPriceCtrl.text.trim()) ?? regP;
+                          }
+                          updatedRules['min_order_quantity'] = double.tryParse(moqCtrl.text.trim()) ?? 1.0;
+                          final maxQ = double.tryParse(maxOrderQtyCtrl.text.trim());
+                          if (maxQ != null) updatedRules['max_order_quantity'] = maxQ;
+
+                          await _client.updateCategory(item.id, {
+                            'name': item.name,
+                            'slug': item.slug,
+                            'description': item.description,
+                            'category_type': item.categoryType,
+                            'allow_listings': allowListings,
+                            'is_active': item.isActive,
+                            'sort_order': item.sortOrder,
+                            'booking_rules': updatedRules,
+                            if (item.parentId != null) 'parent_id': item.parentId,
+                          });
+
+                          Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Updated rules for "${item.name}"!'), backgroundColor: Colors.green),
+                            );
+                          }
+                          _loadCategories();
+                        } catch (e) {
+                          setDialogState(() {
+                            isSaving = false;
+                            dialogErr = e.toString();
+                          });
+                        }
+                      },
+                child: isSaving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save Rules'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showComponentMappingDialog(ServiceCategoryItem item) async {
+    List<Map<String, dynamic>> mapped = [];
+    List<Map<String, dynamic>> allComponents = [];
+    bool isLoading = true;
+    String? dialogErr;
+    String? selectedCompId;
+    bool isMandatory = true;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          void fetch() async {
+            try {
+              final results = await Future.wait<dynamic>([
+                _client.getComponentsForService(item.id),
+                _client.getServiceComponents(),
+              ]);
+              if (ctx.mounted) {
+                setDialogState(() {
+                  mapped = results[0];
+                  allComponents = results[1];
+                  isLoading = false;
+                });
+              }
+            } catch (e) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  dialogErr = e.toString();
+                  isLoading = false;
+                });
+              }
+            }
+          }
+
+          if (isLoading) {
+            fetch();
+          }
+
+          final mappedIds = mapped.map((m) => m['component_id']?.toString() ?? m['id']?.toString()).toSet();
+          final availableToAdd = allComponents.where((c) => !mappedIds.contains(c['id']?.toString())).toList();
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.link, color: AdminTheme.pine700, size: 22),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Modular Components: "${item.name}"', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 550, maxHeight: 520),
+              child: isLoading
+                  ? const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator(color: AdminTheme.pine700)))
+                  : SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (dialogErr != null)
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(6)),
+                              child: Text(dialogErr!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                            ),
+                          const Text(
+                            'Attach modular components (Transport, Driver, Loading/Unloading, Site Inspection) that accompany this service.',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Currently Mapped List
+                          const Text('Currently Mapped Components:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const SizedBox(height: 8),
+                          if (mapped.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(8)),
+                              child: const Text('No modular components mapped yet to this service.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: mapped.map<Widget>((m) {
+                                final compMap = (m['component'] is Map) ? (m['component'] as Map) : null;
+                                final compName = compMap?['display_name'] ??
+                                    compMap?['component_key'] ??
+                                    m['component_name'] ??
+                                    m['display_name'] ??
+                                    m['component_key'] ??
+                                    'Component';
+                                final isMand = m['is_mandatory'] == true;
+                                final compId = m['component_id']?.toString() ?? m['id']?.toString() ?? '';
+                                return Chip(
+                                  avatar: const Icon(Icons.extension_outlined, size: 14, color: AdminTheme.pine700),
+                                  label: Text('$compName ${isMand ? "(Mandatory)" : "(Optional)"}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                  backgroundColor: Colors.white,
+                                  deleteIcon: const Icon(Icons.close, size: 14, color: Colors.red),
+                                  deleteButtonTooltipMessage: 'Unlink $compName',
+                                  onDeleted: () async {
+                                    try {
+                                      await _client.removeComponentFromService(item.id, compId);
+                                      setDialogState(() => isLoading = true);
+                                    } catch (e) {
+                                      setDialogState(() => dialogErr = 'Failed to unlink: $e');
+                                    }
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                          const Divider(height: 28),
+
+                          // Add New Mapping
+                          const Text('Add / Link a Component:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const SizedBox(height: 8),
+                          if (availableToAdd.isEmpty)
+                            const Text('All available platform components are already mapped.', style: TextStyle(fontSize: 12, color: Colors.grey))
+                          else ...[
+                            DropdownButtonFormField<String>(
+                              value: selectedCompId,
+                              hint: const Text('Select Component to Link'),
+                              decoration: const InputDecoration(isDense: true),
+                              items: availableToAdd.map((c) {
+                                return DropdownMenuItem<String>(
+                                  value: c['id'].toString(),
+                                  child: Text('${c['display_name'] ?? c['component_key']} (${c['pricing_type'] ?? "unit"})'),
+                                );
+                              }).toList(),
+                              onChanged: (val) => setDialogState(() => selectedCompId = val),
+                            ),
+                            const SizedBox(height: 10),
+                            CheckboxListTile(
+                              title: const Text('Mandatory Component (Fulfillment cannot proceed without it)', style: TextStyle(fontSize: 12)),
+                              value: isMandatory,
+                              onChanged: (val) => setDialogState(() => isMandatory = val ?? true),
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                            ),
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700, foregroundColor: Colors.white),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Link to Service'),
+                                onPressed: selectedCompId == null
+                                    ? null
+                                    : () async {
+                                        try {
+                                          await _client.mapComponentToService(item.id, {
+                                            'component_id': selectedCompId,
+                                            'is_mandatory': isMandatory,
+                                            'is_default_selected': true,
+                                            'is_chargeable': true,
+                                            'price_control': 'VENDOR_CONFIGURED',
+                                            'permitted_pricing_types': ['unit_multiplier', 'distance_matrix', 'fixed_flat'],
+                                            'allow_vendor_inclusion': true,
+                                            'allow_vendor_optional': true,
+                                            'allow_customer_arranged': true,
+                                            'allow_exclusion': !isMandatory,
+                                            'dependency_rules': {},
+                                          });
+                                          selectedCompId = null;
+                                          setDialogState(() => isLoading = true);
+                                        } catch (e) {
+                                          setDialogState(() => dialogErr = 'Failed to link: $e');
+                                        }
+                                      },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filteredCategories = _searchQuery.isEmpty
+        ? _categories
+        : _categories.where((c) => _matchesSearch(c, _searchQuery)).toList();
+
+    int totalCategories = 0;
+    int activeCategories = 0;
+    void countAll(List<ServiceCategoryItem> items) {
+      for (final item in items) {
+        totalCategories++;
+        if (item.isActive && !_isAncestorInactive(item.parentId)) activeCategories++;
+        countAll(item.children);
+      }
+    }
+    countAll(_categories);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top Title & Quick Actions
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Services & Categories',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AdminTheme.textPrimary,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Recursive unlimited hierarchy: Root categories, subcategories, and bookable services',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Catalog & Services',
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AdminTheme.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Unlimited nesting · modular components · parent-child cascading inactivity',
+                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    ),
+                  ],
+                ),
               ),
-              Row(
+              const SizedBox(width: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
                     onPressed: _loadCategories,
@@ -248,7 +1554,6 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                       side: const BorderSide(color: AdminTheme.pine700),
                     ),
                   ),
-                  const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: () => _showCategoryDialog(),
                     icon: const Icon(Icons.add, size: 16),
@@ -262,7 +1567,76 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
+
+          // Search Bar & Filter Controls
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AdminTheme.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.search, size: 20, color: AdminTheme.textSecondary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _searchCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Search catalog by category name or slug...',
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                    onChanged: (val) {
+                      setState(() {
+                        _searchQuery = val.trim();
+                        if (_searchQuery.isNotEmpty) {
+                          _expandAll();
+                        }
+                      });
+                    },
+                  ),
+                ),
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _expandAll,
+                  icon: const Icon(Icons.unfold_more, size: 16),
+                  label: const Text('Expand All', style: TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(foregroundColor: AdminTheme.pine700),
+                ),
+                TextButton.icon(
+                  onPressed: _collapseAll,
+                  icon: const Icon(Icons.unfold_less, size: 16),
+                  label: const Text('Collapse All', style: TextStyle(fontSize: 12)),
+                  style: TextButton.styleFrom(foregroundColor: AdminTheme.textSecondary),
+                ),
+                const SizedBox(width: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AdminTheme.pine50,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AdminTheme.pine100),
+                  ),
+                  child: Text(
+                    '$activeCategories / $totalCategories Active',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AdminTheme.pine700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
 
           // Tree Container
           Container(
@@ -282,22 +1656,24 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                         padding: const EdgeInsets.all(32),
                         child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
                       )
-                    : _categories.isEmpty
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 48),
+                    : filteredCategories.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
-                              title: 'No categories created yet',
-                              message: 'Create your first root category to start organizing platform services.',
+                              title: _searchQuery.isNotEmpty ? 'No matches found' : 'No categories created yet',
+                              message: _searchQuery.isNotEmpty
+                                  ? 'No category or service matches "$_searchQuery". Try another keyword.'
+                                  : 'Create your first root category to start organizing platform services.',
                               icon: Icons.layers_clear_outlined,
                             ),
                           )
                         : ListView.separated(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _categories.length,
+                            itemCount: filteredCategories.length,
                             separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
                             itemBuilder: (context, index) {
-                              return _buildCategoryNode(_categories[index], 0);
+                              return _buildCategoryNode(filteredCategories[index], 0);
                             },
                           ),
           ),
@@ -306,78 +1682,245 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     );
   }
 
-  Widget _buildCategoryNode(ServiceCategoryItem item, int depth) {
+  Widget _buildCategoryNode(ServiceCategoryItem item, int depth, {bool parentIsInactive = false}) {
     final hasChildren = item.children.isNotEmpty;
+    final isEffectivelyInactive = !item.isActive || parentIsInactive;
+    final isExpanded = _expandedNodeIds.contains(item.id) || _searchQuery.isNotEmpty;
 
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsets.only(left: depth * 24.0, right: 16, top: 10, bottom: 10),
-          child: Row(
-            children: [
-              Icon(
-                hasChildren
-                    ? Icons.folder_outlined
-                    : (item.categoryType == 'bookable_service' ? Icons.handyman_outlined : Icons.insert_drive_file_outlined),
-                size: 20,
-                color: item.categoryType == 'bookable_service' ? AdminTheme.pine700 : AdminTheme.textSecondary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
+        InkWell(
+          onTap: hasChildren ? () => _toggleExpanded(item.id) : null,
+          child: Container(
+            color: isEffectivelyInactive ? Colors.grey.shade50.withValues(alpha: 0.5) : Colors.transparent,
+            padding: EdgeInsets.only(left: 12.0 + (depth * 24.0), right: 16, top: 8, bottom: 8),
+            child: Row(
+              children: [
+                // Expand / Collapse Caret Arrow
+                if (hasChildren)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => _toggleExpanded(item.id),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                        size: 20,
+                        color: AdminTheme.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 28),
+
+                // Folder / Type Icon
+                if (item.bookingRules?['image_url'] != null && item.bookingRules!['image_url'].toString().isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.network(
+                      item.bookingRules!['image_url'].toString(),
+                      width: 24,
+                      height: 24,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Icon(
+                        hasChildren
+                            ? (isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined)
+                            : (item.categoryType == 'bookable_service' ? Icons.handyman_outlined : Icons.inventory_2_outlined),
+                        size: 20,
+                        color: isEffectivelyInactive ? Colors.grey : AdminTheme.pine700,
+                      ),
+                    ),
+                  )
+                else
+                  Icon(
+                    hasChildren
+                        ? (isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined)
+                        : (item.categoryType == 'bookable_service'
+                            ? Icons.handyman_outlined
+                            : (item.categoryType == 'product_category'
+                                ? Icons.inventory_2_outlined
+                                : Icons.hub_outlined)),
+                    size: 20,
+                    color: isEffectivelyInactive ? Colors.grey : (depth == 0 ? AdminTheme.pine700 : AdminTheme.textPrimary),
+                  ),
+                const SizedBox(width: 10),
+
+                // Title, Badges & Counter
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
                           item.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: depth == 0 ? FontWeight.bold : FontWeight.w600,
+                            fontSize: depth == 0 ? 15 : 13.5,
+                            color: isEffectivelyInactive ? Colors.grey.shade600 : AdminTheme.textPrimary,
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        AdminBadge(
-                          label: item.categoryType == 'bookable_service' ? 'Service' : 'Container',
-                          status: item.categoryType == 'bookable_service' ? 'active' : 'info',
+                      ),
+                      const SizedBox(width: 8),
+
+                      // Child Count Pill (Like the 10, 6, 3 in the reference design)
+                      if (hasChildren)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Text(
+                            '${item.children.length}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isEffectivelyInactive ? Colors.grey : Colors.grey.shade800,
+                            ),
+                          ),
                         ),
-                        if (item.allowListings) ...[
-                          const SizedBox(width: 6),
-                          const AdminBadge(label: 'Listings Allowed', status: 'success'),
-                        ],
-                        if (!item.isActive) ...[
-                          const SizedBox(width: 6),
-                          const AdminBadge(label: 'Inactive', status: 'error'),
-                        ],
+                      const SizedBox(width: 8),
+
+                      // Classification Badge
+                      AdminBadge(
+                        label: item.categoryType == 'bookable_service'
+                            ? 'Bookable'
+                            : (item.categoryType == 'product_category'
+                                ? 'Product'
+                                : (item.categoryType == 'hybrid' ? 'Hybrid' : 'Container')),
+                        status: item.categoryType == 'container' ? 'info' : (isEffectivelyInactive ? 'default' : 'active'),
+                      ),
+
+                      // Active / Inactive Badge
+                      if (parentIsInactive) ...[
+                        const SizedBox(width: 6),
+                        const AdminBadge(label: 'Parent Inactive', status: 'error'),
+                      ] else if (!item.isActive) ...[
+                        const SizedBox(width: 6),
+                        const AdminBadge(label: 'Inactive', status: 'error'),
+                      ],
+                    ],
+                  ),
+                ),
+
+                // Right-Side Action Toolbar
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 1. Active / Inactive Toggle Switch
+                    IconButton(
+                      icon: Icon(
+                        parentIsInactive
+                            ? Icons.toggle_off
+                            : (item.isActive ? Icons.toggle_on : Icons.toggle_off),
+                        size: 26,
+                        color: parentIsInactive
+                            ? Colors.grey.shade400
+                            : (item.isActive ? AdminTheme.pine700 : AdminTheme.textSecondary.withValues(alpha: 0.6)),
+                      ),
+                      tooltip: parentIsInactive
+                          ? 'Parent category is inactive. Activate parent first.'
+                          : (item.isActive ? 'Active (Click to Deactivate)' : 'Inactive (Click to Activate)'),
+                      onPressed: () {
+                        if (parentIsInactive) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Cannot activate: Parent category is inactive. Please activate the parent first.'),
+                              backgroundColor: Colors.orange,
+                              duration: Duration(seconds: 3),
+                            ),
+                          );
+                          return;
+                        }
+                        _toggleCategoryActive(item);
+                      },
+                    ),
+
+                    // 2. Rules & Pricing Sliders (🎚️)
+                    IconButton(
+                      icon: const Icon(Icons.tune, size: 18),
+                      tooltip: 'Booking & Pricing Rules',
+                      color: AdminTheme.pine700,
+                      onPressed: () => _showRulesAndPricingDialog(item),
+                    ),
+
+                    // 3. Quick Add Child (⊕)
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline, size: 18),
+                      tooltip: 'Add subcategory under "${item.name}"',
+                      color: AdminTheme.pine700,
+                      onPressed: () => _showCategoryDialog(parentId: item.id, parentName: item.name),
+                    ),
+
+                    // 4. Edit Details (✏️)
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      tooltip: 'Edit details',
+                      color: AdminTheme.textSecondary,
+                      onPressed: () => _showCategoryDialog(existing: item),
+                    ),
+
+                    // 5. Modular Components Mapping (🔗) - Only on Main Service
+                    if (depth == 0 || item.parentId == null)
+                      IconButton(
+                        icon: const Icon(Icons.account_tree_outlined, size: 18),
+                        tooltip: 'Manage Modular Components (Transport, Loading, etc.) for Main Service',
+                        color: Colors.purple.shade700,
+                        onPressed: () => _showComponentMappingDialog(item),
+                      ),
+
+                    // 6. Sort Order Controls (▲ ▼)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Text(
+                            '${item.sortOrder}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              onTap: () => _updateSortOrder(item, 1),
+                              child: const Icon(Icons.arrow_drop_up, size: 16, color: Colors.grey),
+                            ),
+                            InkWell(
+                              onTap: () => _updateSortOrder(item, -1),
+                              child: const Icon(Icons.arrow_drop_down, size: 16, color: Colors.grey),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
-                    Text(
-                      'Slug: /${item.slug} ${item.description != null ? '• ${item.description}' : ''}',
-                      style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+
+                    // 7. Delete (🗑️)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      tooltip: 'Delete Category',
+                      color: AdminTheme.error,
+                      onPressed: () => _deleteCategory(item),
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.add_circle_outline, size: 18),
-                tooltip: 'Add Child Subcategory/Service',
-                color: AdminTheme.pine700,
-                onPressed: () => _showCategoryDialog(parentId: item.id, parentName: item.name),
-              ),
-              IconButton(
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: 'Edit Category',
-                color: AdminTheme.textSecondary,
-                onPressed: () => _showCategoryDialog(existing: item),
-              ),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 18),
-                tooltip: 'Delete Category',
-                color: AdminTheme.error,
-                onPressed: () => _deleteCategory(item),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        if (hasChildren)
-          ...item.children.map((child) => _buildCategoryNode(child, depth + 1)),
+
+        // Recursive Nested Children (Only rendered if expanded)
+        if (hasChildren && isExpanded)
+          ...item.children
+              .where((child) => _matchesSearch(child, _searchQuery))
+              .map((child) => _buildCategoryNode(child, depth + 1, parentIsInactive: isEffectivelyInactive)),
       ],
     );
   }

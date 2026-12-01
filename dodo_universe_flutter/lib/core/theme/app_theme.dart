@@ -11,6 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 class AppTheme {
   // Brand Colors
   static const Color primaryGreen = Color(0xFF00875A);
+  static const Color primaryColor = primaryGreen;
   static const Color primaryGreenDark = Color(0xFF006644);
   static const Color primaryGreenLight = Color(0xFFE3FCEF);
 

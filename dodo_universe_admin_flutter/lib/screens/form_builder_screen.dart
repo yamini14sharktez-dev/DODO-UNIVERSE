@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/responsive.dart';
 import '../core/theme.dart';
 import '../widgets/empty_state_view.dart';
 
@@ -13,12 +14,33 @@ class FormBuilderScreen extends StatefulWidget {
 
 class _FormBuilderScreenState extends State<FormBuilderScreen> {
   final _client = AdminApiClient();
-  List<ServiceCategoryItem> _flatCategories = [];
-  String? _selectedCategoryId;
+
+  // Mode: 'list' (Forms Management List) or 'editor' (Visual Form Editor)
+  String _currentView = 'list';
+
+  // Forms List State
+  List<FormDefinitionListItem> _formsList = [];
+  bool _isLoadingList = false;
+  String? _listError;
+  String _statusFilter = 'all';
+
+  // Available Main Services (categories with parentId == null)
+  List<ServiceCategoryItem> _mainServices = [];
+
+  // Active Editor State
+  String _selectedTarget = 'global'; // 'global' or Main Service category UUID
+  String? _selectedServiceName;
+  String _title = 'Global Vendor Registration Form';
+  String _description = 'Onboarding identity, statutory KYC, address and operating location verification';
+  String _status = 'draft';
+  int _version = 1;
   List<FormFieldItem> _fields = [];
-  bool _isLoading = false;
-  bool _isSaving = false;
-  String? _error;
+  bool _isLoadingEditor = false;
+  bool _isSavingEditor = false;
+  String? _editorError;
+
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
 
   static const _availableTypes = [
     {'type': 'text', 'label': 'Short Text', 'icon': Icons.short_text},
@@ -35,64 +57,471 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCategories();
+    _loadInitialData();
   }
 
-  Future<void> _loadCategories() async {
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitialData() async {
+    await Future.wait([
+      _loadFormsList(),
+      _loadMainServices(),
+    ]);
+  }
+
+  Future<void> _loadMainServices() async {
+    try {
+      final roots = await _client.getCategories();
+      if (mounted) {
+        setState(() {
+          // Strictly only root Main Services (parentId is null)
+          _mainServices = roots.where((c) => c.parentId == null).toList();
+        });
+      }
+    } catch (_) {
+      // Graceful fallback if categories fail to load
+    }
+  }
+
+  Future<void> _loadFormsList() async {
     setState(() {
-      _isLoading = true;
-      _error = null;
+      _isLoadingList = true;
+      _listError = null;
     });
 
     try {
-      final roots = await _client.getCategories();
-      final flat = <ServiceCategoryItem>[];
-      void flatten(List<ServiceCategoryItem> list) {
-        for (final c in list) {
-          flat.add(c);
-          if (c.children.isNotEmpty) flatten(c.children);
-        }
-      }
-      flatten(roots);
-
+      final items = await _client.listFormDefinitions();
       if (mounted) {
         setState(() {
-          _flatCategories = flat;
-          _isLoading = false;
-          if (_flatCategories.isNotEmpty) {
-            _selectedCategoryId = _flatCategories.first.id;
-            _loadFormForCategory(_selectedCategoryId!);
-          }
+          _formsList = items;
+          _isLoadingList = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
-          _isLoading = false;
+          _listError = e.toString();
+          _isLoadingList = false;
         });
       }
     }
   }
 
-  Future<void> _loadFormForCategory(String categoryId) async {
-    setState(() => _isLoading = true);
+  Future<void> _openEditorForTarget(String target, {String? serviceName}) async {
+    setState(() {
+      _currentView = 'editor';
+      _selectedTarget = target;
+      _selectedServiceName = serviceName;
+      _isLoadingEditor = true;
+      _editorError = null;
+    });
+
     try {
-      final res = await _client.getFormDefinition(categoryId);
-      final schema = (res['schema'] as Map<String, dynamic>?)?['fields'] as List<dynamic>? ?? [];
-      final loadedFields = schema.map((f) => FormFieldItem.fromJson(f as Map<String, dynamic>)).toList();
+      final res = await _client.getFormDefinition(target);
+      final rawSchema = res['schema'];
+      List<dynamic> schemaFields = [];
+      if (rawSchema is Map<String, dynamic> && rawSchema['fields'] is List) {
+        schemaFields = rawSchema['fields'] as List<dynamic>;
+      }
+
+      final loadedFields = schemaFields
+          .map((f) => FormFieldItem.fromJson(f as Map<String, dynamic>))
+          .toList();
+
+      final formTitle = res['title']?.toString() ??
+          (target == 'global'
+              ? 'Global Vendor Registration Form'
+              : (serviceName != null ? '$serviceName Verification Form' : 'Main Service Verification Form'));
+      final formDesc = res['description']?.toString() ??
+          (target == 'global'
+              ? 'Common registration form for all vendors'
+              : 'Service qualification and verification requirements');
+
+      _titleCtrl.text = formTitle;
+      _descCtrl.text = formDesc;
+
       if (mounted) {
         setState(() {
+          _title = formTitle;
+          _description = formDesc;
+          _status = res['status']?.toString() ?? 'draft';
+          _version = (res['version'] is int) ? res['version'] as int : 1;
           _fields = loadedFields;
-          _isLoading = false;
+          _isLoadingEditor = false;
+
+          // Default global fields if brand new
+          if (target == 'global' && _fields.isEmpty) {
+            _fields = _defaultGlobalFields();
+          } else if (target != 'global' && _fields.isEmpty) {
+            _fields = _defaultServiceFields(serviceName ?? 'Main Service');
+          }
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
+        final formTitle = target == 'global'
+            ? 'Global Vendor Registration Form'
+            : (serviceName != null ? '$serviceName Verification Form' : 'Main Service Verification Form');
+        final formDesc = target == 'global'
+            ? 'Common registration form for all vendors'
+            : 'Service qualification and verification requirements';
+
+        _titleCtrl.text = formTitle;
+        _descCtrl.text = formDesc;
+
         setState(() {
-          _fields = [];
-          _isLoading = false;
+          _title = formTitle;
+          _description = formDesc;
+          _status = 'draft';
+          _version = 1;
+          _fields = target == 'global' ? _defaultGlobalFields() : _defaultServiceFields(serviceName ?? 'Main Service');
+          _isLoadingEditor = false;
         });
+      }
+    }
+  }
+
+  List<FormFieldItem> _defaultGlobalFields() {
+    return [
+      FormFieldItem(
+        id: 'legal_name',
+        type: 'text',
+        label: 'Legal Entity / Person Name',
+        placeholder: 'e.g. Acme Tech Solutions LLP',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'business_name',
+        type: 'text',
+        label: 'Brand / Trade Display Name',
+        placeholder: 'e.g. Acme Express',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'business_type',
+        type: 'dropdown',
+        label: 'Business Constitution',
+        placeholder: 'Select entity type',
+        required: true,
+        options: ['Individual / Freelancer', 'Proprietorship', 'Partnership Firm', 'LLP', 'Private Limited'],
+      ),
+      FormFieldItem(
+        id: 'contact_phone',
+        type: 'text',
+        label: 'Primary Contact Mobile (+91)',
+        placeholder: '10-digit mobile number',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'contact_email',
+        type: 'text',
+        label: 'Official Business Email',
+        placeholder: 'contact@brand.com',
+        required: false,
+      ),
+      FormFieldItem(
+        id: 'pan_number',
+        type: 'text',
+        label: 'PAN Card Number',
+        placeholder: 'ABCDE1234F',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'gst_number',
+        type: 'text',
+        label: 'GSTIN (if applicable)',
+        placeholder: '22AAAAA0000A1Z5',
+        required: false,
+      ),
+      FormFieldItem(
+        id: 'operating_address',
+        type: 'textarea',
+        label: 'Operating Headquarters / Street Address',
+        placeholder: 'Building, Road, Campus, City',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'operating_locations',
+        type: 'dropdown',
+        label: 'Primary Campus / City Hub',
+        placeholder: 'Select operating region',
+        required: true,
+        options: ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi NCR', 'Chennai', 'Pune', 'Kolkata'],
+      ),
+      FormFieldItem(
+        id: 'kyc_document',
+        type: 'file_upload',
+        label: 'Business Registration / KYC Document',
+        placeholder: 'Upload Certificate of Incorporation / Trade License',
+        required: true,
+      ),
+    ];
+  }
+
+  List<FormFieldItem> _defaultServiceFields(String serviceName) {
+    return [
+      FormFieldItem(
+        id: 'vendor_operating_role',
+        type: 'radio',
+        label: 'Operational Role in $serviceName *',
+        required: true,
+        options: ['Direct Manufacturer / Producer', 'Authorized Distributor / Wholesaler', 'Independent Contractor / Service Provider'],
+      ),
+      FormFieldItem(
+        id: 'factory_license_number',
+        type: 'text',
+        label: 'Factory License / Industrial Registration Number',
+        placeholder: 'Enter factory license code',
+        required: true,
+        dependsOnFieldId: 'vendor_operating_role',
+        dependsOnValue: 'Direct Manufacturer / Producer',
+      ),
+      FormFieldItem(
+        id: 'years_of_experience',
+        type: 'number',
+        label: 'Years of Experience in this Trade *',
+        placeholder: 'e.g. 5',
+        required: true,
+      ),
+      FormFieldItem(
+        id: 'trade_certification_document',
+        type: 'file_upload',
+        label: 'Trade License / Quality Certification Document *',
+        placeholder: 'Upload trade license or ISO certificate (PDF / JPG)',
+        required: true,
+      ),
+    ];
+  }
+
+  void _showCreateFormDialog() {
+    String selectedType = 'global';
+    String? selectedMainServiceId = _mainServices.isNotEmpty ? _mainServices.first.id : null;
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              title: const Row(
+                children: [
+                  Icon(Icons.add_circle_outline, color: AdminTheme.pine700),
+                  SizedBox(width: 10),
+                  Text('Create / Configure Vendor Form', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ],
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Select the type of form to create. DODO Universe strictly maintains only two types of vendor onboarding forms:',
+                      style: TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Choice 1: Global Registration
+                    InkWell(
+                      onTap: () => setDialogState(() => selectedType = 'global'),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: selectedType == 'global' ? AdminTheme.pine50 : Colors.grey.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selectedType == 'global' ? AdminTheme.pine700 : Colors.grey.shade300,
+                            width: selectedType == 'global' ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Radio<String>(
+                              value: 'global',
+                              groupValue: selectedType,
+                              activeColor: AdminTheme.pine700,
+                              onChanged: (val) => setDialogState(() => selectedType = val!),
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '1. Global Vendor Registration Form',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'One common form completed by every vendor. Collects statutory identity, KYC, PAN, GST, and operating address. Not linked to any specific service.',
+                                    style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Choice 2: Main Service Verification
+                    InkWell(
+                      onTap: () => setDialogState(() => selectedType = 'service'),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: selectedType == 'service' ? AdminTheme.pine50 : Colors.grey.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: selectedType == 'service' ? AdminTheme.pine700 : Colors.grey.shade300,
+                            width: selectedType == 'service' ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Radio<String>(
+                                  value: 'service',
+                                  groupValue: selectedType,
+                                  activeColor: AdminTheme.pine700,
+                                  onChanged: (val) => setDialogState(() => selectedType = val!),
+                                ),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '2. Main Service Verification Form',
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                      ),
+                                      SizedBox(height: 4),
+                                      Text(
+                                        'Verification form linked to a root Main Service only. All subcategories under this Main Service automatically use this same verification form.',
+                                        style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            // Main Service Dropdown (Shown only when Choice 2 selected)
+                            if (selectedType == 'service') ...[
+                              const SizedBox(height: 12),
+                              const Divider(height: 1),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Select Target Main Service: *',
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AdminTheme.textPrimary),
+                              ),
+                              const SizedBox(height: 6),
+                              if (_mainServices.isEmpty)
+                                const Text(
+                                  'No root Main Services found. Please create a Main Service in Services & Categories first.',
+                                  style: TextStyle(color: AdminTheme.error, fontSize: 12),
+                                )
+                              else
+                                DropdownButtonFormField<String>(
+                                  value: selectedMainServiceId,
+                                  isExpanded: true,
+                                  decoration: InputDecoration(
+                                    border: const OutlineInputBorder(),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    hintText: 'Select Main Service',
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                  ),
+                                  items: _mainServices.map((ms) {
+                                    return DropdownMenuItem<String>(
+                                      value: ms.id,
+                                      child: Text(
+                                        ms.name,
+                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                      ),
+                                    );
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    setDialogState(() => selectedMainServiceId = val);
+                                  },
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.pine700,
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    if (selectedType == 'global') {
+                      _openEditorForTarget('global');
+                    } else {
+                      if (selectedMainServiceId == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please select a Main Service to configure.')),
+                        );
+                        return;
+                      }
+                      final service = _mainServices.firstWhere(
+                        (s) => s.id == selectedMainServiceId,
+                        orElse: () => _mainServices.first,
+                      );
+                      _openEditorForTarget(service.id, serviceName: service.name);
+                    }
+                  },
+                  child: const Text('Open Form Builder', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _updateStatus(String formId, String status) async {
+    try {
+      await _client.updateFormStatus(formId, status);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AdminTheme.success,
+            content: Text('Form status successfully updated to ${status.toUpperCase()}!'),
+          ),
+        );
+        _loadFormsList();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AdminTheme.error, content: Text('Failed to update status: $e')),
+        );
       }
     }
   }
@@ -103,10 +532,12 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
       _fields.add(FormFieldItem(
         id: 'field_${DateTime.now().millisecondsSinceEpoch}',
         type: type,
-        label: 'Field $count',
-        placeholder: 'Enter $type...',
+        label: 'New Question $count',
+        placeholder: 'Enter hint / guidance...',
         required: false,
-        options: (type == 'dropdown' || type == 'radio') ? ['Option 1', 'Option 2'] : null,
+        options: (type == 'dropdown' || type == 'radio' || type == 'checkbox')
+            ? ['Option 1', 'Option 2', 'Option 3']
+            : null,
       ));
     });
   }
@@ -125,49 +556,93 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
     });
   }
 
-  Future<void> _saveForm() async {
-    if (_selectedCategoryId == null) return;
+  Future<void> _saveForm({required bool publish}) async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a Form Title.')),
+      );
+      return;
+    }
 
-    setState(() => _isSaving = true);
+    setState(() => _isSavingEditor = true);
     try {
+      final newVersion = publish ? _version + 1 : _version;
       final payload = {
+        'title': title,
+        'description': _descCtrl.text.trim(),
+        'status': publish ? 'published' : 'draft',
+        'version': newVersion,
         'schema': {
           'fields': _fields.map((f) => f.toJson()).toList(),
         },
       };
 
-      await _client.saveFormDefinition(_selectedCategoryId!, payload);
+      await _client.saveFormDefinition(_selectedTarget, payload);
       if (mounted) {
+        setState(() {
+          _title = title;
+          _description = _descCtrl.text.trim();
+          _status = publish ? 'published' : 'draft';
+          if (publish) _version = newVersion;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Form definition published and versioned successfully!')),
+          SnackBar(
+            backgroundColor: AdminTheme.success,
+            content: Text(publish
+                ? 'Form published successfully as Version $_version!'
+                : 'Form draft saved successfully!'),
+          ),
         );
+        _loadFormsList();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to publish form: $e')),
+          SnackBar(
+            backgroundColor: AdminTheme.error,
+            content: Text('Failed to save form: $e'),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isSaving = false);
+      if (mounted) setState(() => _isSavingEditor = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return _currentView == 'list' ? _buildListView() : _buildEditorView();
+  }
+
+  // ==========================================
+  // VIEW 1: FORMS MANAGEMENT LIST VIEW
+  // ==========================================
+  Widget _buildListView() {
+    final isMobile = AdminResponsive.isMobile(context);
+
+    final filtered = _formsList.where((f) {
+      if (_statusFilter == 'all') return true;
+      return f.status.toLowerCase() == _statusFilter;
+    }).toList();
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // Header Bar
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 12,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Dynamic Form Builder',
+                    'Vendor Forms Management',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: AdminTheme.textPrimary,
@@ -175,165 +650,295 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Build category-specific quotation and booking forms with 9 input types',
+                    'Manage the Global Vendor Registration Form and root Main Service verification forms.',
                     style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
-              ElevatedButton.icon(
-                onPressed: _isSaving ? null : _saveForm,
-                icon: _isSaving
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.publish, size: 16),
-                label: Text(_isSaving ? 'Publishing...' : 'Publish Form Version'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AdminTheme.pine700,
-                  foregroundColor: Colors.white,
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Refresh'),
+                    onPressed: _loadInitialData,
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AdminTheme.pine700,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    ),
+                    icon: const Icon(Icons.add, color: Colors.white, size: 18),
+                    label: const Text('Create / Configure Form',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    onPressed: _showCreateFormDialog,
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 20),
 
-          // Category Selector
+          // Informational Alert Card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AdminTheme.pine50,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AdminTheme.border),
+              border: Border.all(color: AdminTheme.pine100),
             ),
             child: Row(
               children: [
-                const Icon(Icons.category_outlined, color: AdminTheme.pine700),
-                const SizedBox(width: 12),
-                const Text('Select Category: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                const SizedBox(width: 12),
+                const Icon(Icons.info_outline, color: AdminTheme.pine700, size: 24),
+                const SizedBox(width: 14),
                 Expanded(
-                  child: _flatCategories.isEmpty
-                      ? const Text('No categories available to attach forms to.')
-                      : DropdownButton<String>(
-                          value: _selectedCategoryId,
-                          isExpanded: true,
-                          underline: const SizedBox(),
-                          items: _flatCategories.map((c) {
-                            return DropdownMenuItem(
-                              value: c.id,
-                              child: Text('${c.name} (${c.categoryType})'),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _selectedCategoryId = val);
-                              _loadFormForCategory(val);
-                            }
-                          },
-                        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
+                      Text(
+                        'Strict 2-Tier Architecture',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine900),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        '1. Global Vendor Registration: Common form for all vendors upon sign-up.\n'
+                        '2. Main Service Verification: One form per Main Service (e.g. Construction, Home Services). All subcategories under a Main Service automatically inherit its verification form.',
+                        style: TextStyle(fontSize: 12, color: AdminTheme.pine800),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
-          // Main Layout: Palette on left/top, Canvas on right
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // Filter bar
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              // Field Palette
-              Container(
-                width: 260,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AdminTheme.border),
-                ),
+              _buildFilterChip('All Forms', 'all'),
+              _buildFilterChip('Published', 'published'),
+              _buildFilterChip('Drafts', 'draft'),
+              _buildFilterChip('Archived', 'archived'),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Forms Table / Cards
+          if (_isLoadingList)
+            const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+            )
+          else if (_listError != null)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Field Palette (9 Types)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text('Error loading forms: $_listError', style: const TextStyle(color: AdminTheme.error)),
                     const SizedBox(height: 12),
-                    ..._availableTypes.map((t) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: OutlinedButton.icon(
-                          onPressed: () => _addField(t['type'] as String),
-                          icon: Icon(t['icon'] as IconData, size: 16),
-                          label: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(t['label'] as String, style: const TextStyle(fontSize: 12)),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AdminTheme.textPrimary,
-                            side: const BorderSide(color: AdminTheme.border),
-                            minimumSize: const Size(double.infinity, 38),
-                          ),
-                        ),
-                      );
-                    }),
+                    ElevatedButton(onPressed: _loadFormsList, child: const Text('Retry')),
                   ],
                 ),
               ),
-              const SizedBox(width: 20),
-
-              // Canvas / Field List
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AdminTheme.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Form Canvas (${_fields.length} fields)',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          Text(
-                            _selectedCategoryId != null ? 'Category ID: $_selectedCategoryId' : '',
-                            style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 24, color: AdminTheme.border),
-                      if (_isLoading)
-                        const Padding(
-                          padding: EdgeInsets.all(48),
-                          child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
-                        )
-                      else if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
-                        )
-                      else if (_fields.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 48),
-                          child: EmptyStateView(
-                            title: 'Form canvas is empty',
-                            message: 'Click any field type on the palette to add form inputs.',
-                            icon: Icons.dynamic_form_outlined,
-                          ),
-                        )
-                      else
-                        ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _fields.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final field = _fields[index];
-                            return _buildFieldCard(field, index);
-                          },
-                        ),
-                    ],
-                  ),
+            )
+          else if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: EmptyStateView(
+                title: 'No forms found',
+                message: 'Click "Create / Configure Form" to setup a Global or Main Service form.',
+                icon: Icons.assignment_outlined,
+                action: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700),
+                  onPressed: _showCreateFormDialog,
+                  icon: const Icon(Icons.add, color: Colors.white, size: 16),
+                  label: const Text('Create Form', style: TextStyle(color: Colors.white)),
                 ),
               ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AdminTheme.border),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: filtered.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.border),
+                itemBuilder: (context, index) {
+                  final form = filtered[index];
+                  return _buildFormListRow(form);
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterChip(String label, String value) {
+    final isSelected = _statusFilter == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => setState(() => _statusFilter = value),
+      selectedColor: AdminTheme.pine100,
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+      ),
+    );
+  }
+
+  Widget _buildFormListRow(FormDefinitionListItem form) {
+    final isGlobal = form.formType == 'global_vendor_registration' || form.categoryId == null;
+    final isPublished = form.status == 'published';
+    final isArchived = form.status == 'archived';
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Icon badge
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: isGlobal ? AdminTheme.pine50 : Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              isGlobal ? Icons.public : Icons.handyman_outlined,
+              color: isGlobal ? AdminTheme.pine700 : Colors.blue.shade700,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 14),
+
+          // Main Info
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        form.title,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: Text(
+                        'v${form.version}',
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.textSecondary),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildStatusBadge(form.status),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: isGlobal ? AdminTheme.pine100 : Colors.blue.shade100,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                      child: Text(
+                        isGlobal ? 'GLOBAL REGISTRATION' : 'MAIN SERVICE VERIFICATION',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          color: isGlobal ? AdminTheme.pine900 : Colors.blue.shade900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      isGlobal ? 'Applies to all vendors' : 'Service: ${form.categoryName ?? "Main Service"} (Inherited by all subcategories)',
+                      style: const TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+                if (form.description != null && form.description!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    form.description!,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+
+          // Actions
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  side: const BorderSide(color: AdminTheme.pine700),
+                ),
+                icon: const Icon(Icons.edit, size: 14, color: AdminTheme.pine700),
+                label: const Text('Edit', style: TextStyle(fontSize: 12, color: AdminTheme.pine700)),
+                onPressed: () {
+                  _openEditorForTarget(
+                    isGlobal ? 'global' : (form.categoryId ?? 'global'),
+                    serviceName: form.categoryName,
+                  );
+                },
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                icon: const Icon(Icons.preview_outlined, size: 14),
+                label: const Text('Preview', style: TextStyle(fontSize: 12)),
+                onPressed: () => _showQuickPreview(form),
+              ),
+              if (!isPublished)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.pine700,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  icon: const Icon(Icons.publish, size: 14, color: Colors.white),
+                  label: const Text('Publish', style: TextStyle(fontSize: 12, color: Colors.white)),
+                  onPressed: () => _updateStatus(form.id, 'published'),
+                ),
+              if (!isArchived)
+                IconButton(
+                  icon: const Icon(Icons.archive_outlined, size: 18, color: Colors.grey),
+                  tooltip: 'Archive Form',
+                  onPressed: () => _updateStatus(form.id, 'archived'),
+                ),
             ],
           ),
         ],
@@ -341,7 +946,343 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
     );
   }
 
+  Widget _buildStatusBadge(String status) {
+    Color bg;
+    Color fg;
+    String label = status.toUpperCase();
+
+    switch (status) {
+      case 'published':
+        bg = AdminTheme.pine100;
+        fg = AdminTheme.pine800;
+        break;
+      case 'archived':
+        bg = Colors.grey.shade200;
+        fg = Colors.grey.shade700;
+        break;
+      case 'draft':
+      default:
+        bg = Colors.amber.shade100;
+        fg = Colors.amber.shade900;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg)),
+    );
+  }
+
+  void _showQuickPreview(FormDefinitionListItem form) async {
+    final target = (form.categoryId == null || form.formType == 'global_vendor_registration') ? 'global' : form.categoryId!;
+    try {
+      final res = await _client.getFormDefinition(target);
+      final rawSchema = res['schema'];
+      List<dynamic> schemaFields = [];
+      if (rawSchema is Map<String, dynamic> && rawSchema['fields'] is List) {
+        schemaFields = rawSchema['fields'] as List<dynamic>;
+      }
+      final previewFields = schemaFields.map((f) => FormFieldItem.fromJson(f as Map<String, dynamic>)).toList();
+
+      if (!mounted) return;
+      _showLivePreviewDialog(
+        title: form.title,
+        description: form.description ?? '',
+        fields: previewFields,
+        scopeLabel: form.categoryId == null ? 'Global Vendor Registration Form' : 'Main Service: ${form.categoryName}',
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load preview: $e')));
+      }
+    }
+  }
+
+  // ==========================================
+  // VIEW 2: VISUAL FORM BUILDER EDITOR
+  // ==========================================
+  Widget _buildEditorView() {
+    final isNarrow = MediaQuery.of(context).size.width < 900;
+    final isGlobal = _selectedTarget == 'global';
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(isNarrow ? 16 : 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top Navigation & Action Header
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 12,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                    icon: const Icon(Icons.arrow_back, size: 16),
+                    label: const Text('Back to Forms List'),
+                    onPressed: () {
+                      setState(() => _currentView = 'list');
+                      _loadFormsList();
+                    },
+                  ),
+                  const SizedBox(width: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isGlobal ? AdminTheme.pine100 : Colors.blue.shade100,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      isGlobal ? 'GLOBAL REGISTRATION' : 'MAIN SERVICE: ${_selectedServiceName ?? "SERVICE"}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isGlobal ? AdminTheme.pine900 : Colors.blue.shade900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildStatusBadge(_status),
+                  const SizedBox(width: 6),
+                  Text('v$_version', style: const TextStyle(fontWeight: FontWeight.bold, color: AdminTheme.textSecondary)),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                    icon: const Icon(Icons.preview_outlined, size: 16),
+                    label: const Text('Preview'),
+                    onPressed: _showCurrentFormPreview,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      side: const BorderSide(color: AdminTheme.pine700),
+                    ),
+                    icon: const Icon(Icons.save_outlined, size: 16, color: AdminTheme.pine700),
+                    label: Text(_isSavingEditor ? 'Saving...' : 'Save Draft',
+                        style: const TextStyle(color: AdminTheme.pine700, fontWeight: FontWeight.bold)),
+                    onPressed: _isSavingEditor ? null : () => _saveForm(publish: false),
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AdminTheme.pine700,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
+                    icon: const Icon(Icons.publish, size: 16, color: Colors.white),
+                    label: Text(_isSavingEditor ? 'Publishing...' : 'Publish Form',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    onPressed: _isSavingEditor ? null : () => _saveForm(publish: true),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // Form Metadata Box
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AdminTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(isGlobal ? Icons.public : Icons.handyman_outlined, color: AdminTheme.pine700, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      isGlobal ? 'Form Configuration: Global Vendor Registration' : 'Form Configuration: Main Service Verification',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: _titleCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Form Title *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _descCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Form Description / Guidance for Vendors',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Palette & Canvas Layout
+          if (isNarrow) ...[
+            _buildPaletteCard(horizontal: true),
+            const SizedBox(height: 16),
+            _buildCanvas(),
+          ] else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 250, child: _buildPaletteCard(horizontal: false)),
+                const SizedBox(width: 20),
+                Expanded(child: _buildCanvas()),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaletteCard({required bool horizontal}) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AdminTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.palette_outlined, size: 18, color: AdminTheme.pine700),
+              SizedBox(width: 8),
+              Text('Field Palette (9 Types)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text('Click any field type to append it to the form canvas:',
+              style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+          const Divider(height: 18),
+          if (horizontal)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _availableTypes.map((t) => _buildPaletteButton(t)).toList(),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _availableTypes.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 6),
+              itemBuilder: (context, i) => _buildPaletteButton(_availableTypes[i]),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaletteButton(Map<String, dynamic> t) {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        side: const BorderSide(color: AdminTheme.border),
+      ),
+      icon: Icon(t['icon'] as IconData, size: 16, color: AdminTheme.pine700),
+      label: Text(t['label'] as String, style: const TextStyle(fontSize: 12, color: AdminTheme.textPrimary)),
+      onPressed: () => _addField(t['type'] as String),
+    );
+  }
+
+  Widget _buildCanvas() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AdminTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Text('Form Canvas (${_fields.length} Questions)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              Text(
+                'Target: ${_selectedTarget == "global" ? "Global Vendor Registration" : (_selectedServiceName ?? _selectedTarget)}',
+                style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+              ),
+            ],
+          ),
+          const Divider(height: 24, color: AdminTheme.border),
+
+          if (_isLoadingEditor)
+            const Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+            )
+          else if (_editorError != null)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(child: Text(_editorError!, style: const TextStyle(color: AdminTheme.error))),
+            )
+          else if (_fields.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: EmptyStateView(
+                title: 'Form canvas is empty',
+                message: 'Click any field type on the palette to add questions to this form.',
+                icon: Icons.dynamic_form_outlined,
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _fields.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, index) {
+                final field = _fields[index];
+                return _buildFieldCard(field, index);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFieldCard(FormFieldItem field, int index) {
+    final hasOptions = field.type == 'dropdown' || field.type == 'radio' || field.type == 'checkbox';
+    // Available fields for conditional logic: any previous field that has options or is text/radio/dropdown
+    final previousFields = _fields.sublist(0, index);
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -352,6 +1293,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header row
           Row(
             children: [
               Container(
@@ -363,6 +1305,22 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                 child: Text(field.type.toUpperCase(),
                     style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.pine800)),
               ),
+              const SizedBox(width: 8),
+              Text('#${index + 1} (${field.id})', style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+              if (field.dependsOnFieldId != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade100,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    'CONDITIONAL (if ${field.dependsOnFieldId} == ${field.dependsOnValue})',
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                  ),
+                ),
+              ],
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.arrow_upward, size: 16),
@@ -381,13 +1339,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+
+          // Label, Placeholder, Required row
           Row(
             children: [
               Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: TextEditingController(text: field.label),
+                flex: 3,
+                child: TextFormField(
+                  initialValue: field.label,
                   onChanged: (val) {
                     _fields[index] = FormFieldItem(
                       id: field.id,
@@ -396,16 +1356,22 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                       placeholder: field.placeholder,
                       required: field.required,
                       options: field.options,
+                      dependsOnFieldId: field.dependsOnFieldId,
+                      dependsOnValue: field.dependsOnValue,
                     );
                   },
-                  decoration: const InputDecoration(labelText: 'Field Label *', isDense: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Field Label / Question *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: TextEditingController(text: field.placeholder ?? ''),
+                flex: 3,
+                child: TextFormField(
+                  initialValue: field.placeholder ?? '',
                   onChanged: (val) {
                     _fields[index] = FormFieldItem(
                       id: field.id,
@@ -414,9 +1380,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                       placeholder: val,
                       required: field.required,
                       options: field.options,
+                      dependsOnFieldId: field.dependsOnFieldId,
+                      dependsOnValue: field.dependsOnValue,
                     );
                   },
-                  decoration: const InputDecoration(labelText: 'Placeholder', isDense: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Placeholder / Hint Guidance',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -433,22 +1405,311 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                           placeholder: field.placeholder,
                           required: val ?? false,
                           options: field.options,
+                          dependsOnFieldId: field.dependsOnFieldId,
+                          dependsOnValue: field.dependsOnValue,
                         );
                       });
                     },
                   ),
-                  const Text('Required', style: TextStyle(fontSize: 12)),
+                  const Text('Mandatory *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 ],
               ),
             ],
           ),
-          if (field.type == 'dropdown' || field.type == 'radio' || field.type == 'checkbox') ...[
-            const SizedBox(height: 8),
-            Text('Options: ${(field.options ?? []).join(', ')}',
-                style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+
+          // Options editor for choice types
+          if (hasOptions) ...[
+            const SizedBox(height: 10),
+            TextFormField(
+              initialValue: (field.options ?? []).join(', '),
+              onChanged: (val) {
+                final split = val.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                _fields[index] = FormFieldItem(
+                  id: field.id,
+                  type: field.type,
+                  label: field.label,
+                  placeholder: field.placeholder,
+                  required: field.required,
+                  options: split,
+                  dependsOnFieldId: field.dependsOnFieldId,
+                  dependsOnValue: field.dependsOnValue,
+                );
+              },
+              decoration: const InputDecoration(
+                labelText: 'Choices / Options (comma-separated)',
+                hintText: 'Option A, Option B, Option C',
+                border: OutlineInputBorder(),
+                isDense: true,
+                prefixIcon: Icon(Icons.list, size: 18),
+              ),
+            ),
+          ],
+
+          // Conditional Display Configuration
+          if (previousFields.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.alt_route, size: 16, color: AdminTheme.pine700),
+                  const SizedBox(width: 8),
+                  const Text('Conditional Display:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 10),
+                  DropdownButton<String?>(
+                    value: field.dependsOnFieldId,
+                    underline: const SizedBox(),
+                    isDense: true,
+                    hint: const Text('Always Visible (No condition)', style: TextStyle(fontSize: 11)),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Always Visible (No condition)', style: TextStyle(fontSize: 11)),
+                      ),
+                      ...previousFields.map((pf) {
+                        return DropdownMenuItem<String?>(
+                          value: pf.id,
+                          child: Text('Only if "${pf.label.isNotEmpty ? pf.label : pf.id}"', style: const TextStyle(fontSize: 11)),
+                        );
+                      }),
+                    ],
+                    onChanged: (val) {
+                      setState(() {
+                        _fields[index] = FormFieldItem(
+                          id: field.id,
+                          type: field.type,
+                          label: field.label,
+                          placeholder: field.placeholder,
+                          required: field.required,
+                          options: field.options,
+                          dependsOnFieldId: val,
+                          dependsOnValue: val == null ? null : field.dependsOnValue,
+                        );
+                      });
+                    },
+                  ),
+                  if (field.dependsOnFieldId != null) ...[
+                    const SizedBox(width: 10),
+                    const Text('equals', style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 160,
+                      child: TextFormField(
+                        initialValue: field.dependsOnValue ?? '',
+                        onChanged: (v) {
+                          _fields[index] = FormFieldItem(
+                            id: field.id,
+                            type: field.type,
+                            label: field.label,
+                            placeholder: field.placeholder,
+                            required: field.required,
+                            options: field.options,
+                            dependsOnFieldId: field.dependsOnFieldId,
+                            dependsOnValue: v.trim(),
+                          );
+                        },
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. Manufacturer',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        ),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ],
       ),
+    );
+  }
+
+  void _showCurrentFormPreview() {
+    _showLivePreviewDialog(
+      title: _titleCtrl.text.isNotEmpty ? _titleCtrl.text : _title,
+      description: _descCtrl.text.isNotEmpty ? _descCtrl.text : _description,
+      fields: _fields,
+      scopeLabel: _selectedTarget == 'global'
+          ? 'Global Vendor Registration Form'
+          : 'Main Service: ${_selectedServiceName ?? "Service"}',
+    );
+  }
+
+  void _showLivePreviewDialog({
+    required String title,
+    required String description,
+    required List<FormFieldItem> fields,
+    required String scopeLabel,
+  }) {
+    // Local interactive preview state for conditional fields
+    final Map<String, dynamic> previewValues = {};
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setPreviewState) {
+            return AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.preview_outlined, color: AdminTheme.pine700),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Live Form Preview: $title',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        Text('Scope: $scopeLabel',
+                            style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 620, maxHeight: 600),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (description.isNotEmpty) ...[
+                          Text(description, style: const TextStyle(fontSize: 13, color: AdminTheme.textSecondary)),
+                          const SizedBox(height: 16),
+                        ],
+                        if (fields.isEmpty)
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Text('No questions configured yet. Add fields from the palette.'),
+                            ),
+                          )
+                        else
+                          ...fields.map((f) {
+                            // Check conditional visibility
+                            if (f.dependsOnFieldId != null && f.dependsOnFieldId!.isNotEmpty) {
+                              final parentVal = previewValues[f.dependsOnFieldId];
+                              if (parentVal != f.dependsOnValue) {
+                                return const SizedBox.shrink();
+                              }
+                            }
+
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(f.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      if (f.required) ...[
+                                        const SizedBox(width: 4),
+                                        const Text('*', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  if (f.type == 'textarea')
+                                    TextField(
+                                      maxLines: 3,
+                                      decoration: InputDecoration(
+                                        hintText: f.placeholder ?? 'Enter details...',
+                                        border: const OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                      onChanged: (v) => setPreviewState(() => previewValues[f.id] = v),
+                                    )
+                                  else if (f.type == 'dropdown')
+                                    DropdownButtonFormField<String>(
+                                      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                                      hint: Text(f.placeholder ?? 'Select option'),
+                                      value: previewValues[f.id] as String?,
+                                      items: (f.options ?? []).map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
+                                      onChanged: (val) => setPreviewState(() => previewValues[f.id] = val),
+                                    )
+                                  else if (f.type == 'radio')
+                                    Column(
+                                      children: (f.options ?? []).map((o) {
+                                        return RadioListTile<String>(
+                                          dense: true,
+                                          title: Text(o, style: const TextStyle(fontSize: 13)),
+                                          value: o,
+                                          groupValue: previewValues[f.id] as String?,
+                                          onChanged: (val) => setPreviewState(() => previewValues[f.id] = val),
+                                        );
+                                      }).toList(),
+                                    )
+                                  else if (f.type == 'checkbox')
+                                    Column(
+                                      children: (f.options ?? []).map((o) {
+                                        return CheckboxListTile(
+                                          dense: true,
+                                          title: Text(o, style: const TextStyle(fontSize: 13)),
+                                          value: false,
+                                          onChanged: (_) {},
+                                        );
+                                      }).toList(),
+                                    )
+                                  else if (f.type == 'file_upload')
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: Colors.grey.shade400),
+                                        borderRadius: BorderRadius.circular(6),
+                                        color: Colors.grey.shade50,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.upload_file, color: AdminTheme.pine700),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(f.placeholder ?? 'Choose file to upload (PDF, PNG, JPG)',
+                                                style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                                          ),
+                                          OutlinedButton(onPressed: () {}, child: const Text('Browse')),
+                                        ],
+                                      ),
+                                    )
+                                  else
+                                    TextField(
+                                      keyboardType: f.type == 'number' ? TextInputType.number : TextInputType.text,
+                                      decoration: InputDecoration(
+                                        hintText: f.placeholder ?? 'Enter ${f.label.toLowerCase()}...',
+                                        border: const OutlineInputBorder(),
+                                        isDense: true,
+                                      ),
+                                      onChanged: (v) => setPreviewState(() => previewValues[f.id] = v),
+                                    ),
+                                ],
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close Preview'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

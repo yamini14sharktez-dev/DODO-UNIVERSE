@@ -187,3 +187,66 @@ func TestAdmin_DashboardMetricsZeroFakeData(t *testing.T) {
 		t.Fatalf("Expected ActiveVendors=0, got %d", metrics.ActiveVendors)
 	}
 }
+
+func TestAdmin_ListingModerationNotificationsAndDeduplication(t *testing.T) {
+	svc, store := setupTestService(t)
+	ctx := context.Background()
+
+	vendorID := uuid.New()
+	otherVendorID := uuid.New()
+	listingID := uuid.New()
+	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
+		ID:             listingID,
+		VendorID:       vendorID,
+		CategoryID:     uuid.New(),
+		Title:          "Red Clay Bricks Premium",
+		ListingType:    "direct_order",
+		UnitPrice:      12.50,
+		PricingUnit:    "piece",
+		ApprovalStatus: "pending",
+		IsActive:       false,
+	})
+
+	claims := &models.AdminClaims{
+		AdminID:  uuid.New().String(),
+		FullName: "Test Admin",
+		Role:     "super_admin",
+	}
+
+	// 1. Request changes with review notes -> emits 1 vendor notification
+	if err := svc.UpdateListingApprovalWithNotes(ctx, listingID, "changes_requested", "Please add MOQ and clear photos", claims, "127.0.0.1"); err != nil {
+		t.Fatalf("UpdateListingApprovalWithNotes failed: %v", err)
+	}
+	notifs, _ := store.Vendor().ListVendorNotifications(ctx, vendorID)
+	if len(notifs) != 1 {
+		t.Fatalf("expected 1 notification, got %d", len(notifs))
+	}
+	if notifs[0].NotificationType != "listing_changes_requested" {
+		t.Fatalf("expected listing_changes_requested, got %s", notifs[0].NotificationType)
+	}
+	if notifs[0].UserID != vendorID {
+		t.Fatalf("expected notification for vendor %s, got %s", vendorID, notifs[0].UserID)
+	}
+
+	// 2. Repeated identical moderation call -> must NOT emit duplicate notification
+	if err := svc.UpdateListingApprovalWithNotes(ctx, listingID, "changes_requested", "Please add MOQ and clear photos", claims, "127.0.0.1"); err != nil {
+		t.Fatalf("repeated UpdateListingApprovalWithNotes failed: %v", err)
+	}
+	notifs, _ = store.Vendor().ListVendorNotifications(ctx, vendorID)
+	if len(notifs) != 1 {
+		t.Fatalf("expected still 1 notification (no duplicate), got %d", len(notifs))
+	}
+
+	// 3. Approve -> emits 2nd notification; other vendor receives 0
+	if err := svc.UpdateListingApprovalWithNotes(ctx, listingID, "approved", "", claims, "127.0.0.1"); err != nil {
+		t.Fatalf("approve failed: %v", err)
+	}
+	notifs, _ = store.Vendor().ListVendorNotifications(ctx, vendorID)
+	if len(notifs) != 2 {
+		t.Fatalf("expected 2 notifications after approval, got %d", len(notifs))
+	}
+	otherNotifs, _ := store.Vendor().ListVendorNotifications(ctx, otherVendorID)
+	if len(otherNotifs) != 0 {
+		t.Fatalf("expected 0 notifications for unrelated vendor, got %d", len(otherNotifs))
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"dodo-universe-backend/internal/auth"
 	"dodo-universe-backend/internal/config"
 	"dodo-universe-backend/internal/database"
+	"dodo-universe-backend/internal/location"
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/internal/notification"
 	"dodo-universe-backend/internal/order"
@@ -21,6 +22,7 @@ import (
 	"dodo-universe-backend/internal/provider"
 	"dodo-universe-backend/internal/requestquote"
 	"dodo-universe-backend/internal/servicemgmt"
+	"dodo-universe-backend/internal/storage"
 	"dodo-universe-backend/internal/user"
 	"dodo-universe-backend/pkg/response"
 )
@@ -68,16 +70,34 @@ func main() {
 	otpProvider := auth.NewOTPProvider(cfg.IsDevelopment(), cfg.DevOTP, store.DevTestNumbers(), nil, nil, devRecorder)
 	authMiddleware := middleware.Authenticate(cfg.JWTSecret)
 
+	// Private Document Storage (Supabase Storage in production/postgres; memory store only when USE_MEMORY_STORE)
+	var docStorage storage.DocumentStorage
+	if cfg.SupabaseURL != "" && cfg.SupabaseServiceRoleKey != "" {
+		docStorage, err = storage.NewSupabaseDocumentStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.SupabaseStorageBucket, nil)
+		if err != nil {
+			log.Fatalf("FATAL: Failed to initialize Supabase Storage client: %v", err)
+		}
+		log.Printf("Supabase private document storage initialized (bucket: %s).", cfg.SupabaseStorageBucket)
+	} else if cfg.IsProduction() {
+		log.Fatalf("FATAL: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production for document storage.")
+	} else if cfg.UseMemoryStore || cfg.StorageType == "memory" {
+		log.Println("Using in-memory document storage (explicit memory store mode).")
+		docStorage = storage.NewMemoryDocumentStorage()
+	} else {
+		log.Println("WARNING: SUPABASE_SERVICE_ROLE_KEY is not set; document uploads will return storage-not-configured error.")
+		docStorage = storage.UnconfiguredDocumentStorage{}
+	}
+
 	// Core domain services
 	authSvc := auth.NewService(store, tokenManager, otpProvider, cfg.IsDevelopment())
 	userSvc := user.NewService(store)
-	providerSvc := provider.NewService(store)
-	serviceMgmtSvc := servicemgmt.NewService()
-	orderSvc := order.NewService()
+	providerSvc := provider.NewServiceWithStorage(store, docStorage)
+	serviceMgmtSvc := servicemgmt.NewService(store)
+	orderSvc := order.NewService(store)
 	requestQuoteSvc := requestquote.NewService()
-	notificationSvc := notification.NewService()
+	notificationSvc := notification.NewService(store)
 	paymentSvc := payment.NewService()
-	adminSvc := admin.NewService(store, cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
+	adminSvc := admin.NewServiceWithStorage(store, docStorage, cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
 	adminAuthMiddleware := admin.Authenticate(cfg.JWTSecret)
 
 	// HTTP Multiplexer
@@ -108,13 +128,14 @@ func main() {
 	// 2. Register Microservice Handlers
 	auth.NewHandler(authSvc).RegisterRoutes(mux, authMiddleware)
 	user.NewHandler(userSvc).RegisterRoutes(mux, authMiddleware)
-	provider.NewHandler(providerSvc).RegisterRoutes(mux, authMiddleware)
+	provider.NewHandler(providerSvc, store).RegisterRoutes(mux, authMiddleware)
 	servicemgmt.NewHandler(serviceMgmtSvc).RegisterRoutes(mux)
-	order.NewHandler(orderSvc).RegisterRoutes(mux, authMiddleware)
+	order.NewHandler(orderSvc, store).RegisterRoutes(mux, authMiddleware)
 	requestquote.NewHandler(requestQuoteSvc).RegisterRoutes(mux, authMiddleware)
 	notification.NewHandler(notificationSvc).RegisterRoutes(mux, authMiddleware)
 	payment.NewHandler(paymentSvc).RegisterRoutes(mux, authMiddleware)
 	admin.NewHandler(adminSvc).RegisterRoutes(mux, adminAuthMiddleware)
+	location.NewHandler(location.NewService()).RegisterRoutes(mux)
 
 	// Apply Middlewares in chain: CORS -> Logger -> Recoverer -> mux
 	handler := middleware.CORS(cfg.AllowedOrigins)(mux)

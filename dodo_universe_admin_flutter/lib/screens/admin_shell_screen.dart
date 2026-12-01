@@ -15,6 +15,7 @@ import 'payments_screen.dart';
 import 'people_screen.dart';
 import 'requests_quotes_screen.dart';
 import 'reviews_reports_screen.dart';
+import 'service_components_screen.dart';
 import 'services_categories_screen.dart';
 import 'settings_screen.dart';
 import 'vendor_applications_screen.dart';
@@ -29,6 +30,7 @@ class AdminShellScreen extends StatefulWidget {
 }
 
 class _AdminShellScreenState extends State<AdminShellScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AdminModule _currentModule = AdminModule.dashboard;
 
   String _getModuleTitle(AdminModule m) {
@@ -41,6 +43,8 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
         return 'Vendor Verification & Applications';
       case AdminModule.servicesCategories:
         return 'Service Taxonomy & Categories';
+      case AdminModule.serviceComponents:
+        return 'Reusable Service Components';
       case AdminModule.formBuilder:
         return 'Dynamic Service Form Builder';
       case AdminModule.listings:
@@ -74,6 +78,8 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
         return const VendorApplicationsScreen();
       case AdminModule.servicesCategories:
         return const ServicesCategoriesScreen();
+      case AdminModule.serviceComponents:
+        return const ServiceComponentsScreen();
       case AdminModule.formBuilder:
         return const FormBuilderScreen();
       case AdminModule.listings:
@@ -85,7 +91,11 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
       case AdminModule.paymentsCommission:
         return const PaymentsScreen();
       case AdminModule.notifications:
-        return const NotificationsScreen();
+        return NotificationsScreen(
+          onNavigateToModule: (mod) {
+            setState(() => _currentModule = mod);
+          },
+        );
       case AdminModule.reviewsReports:
         return const ReviewsReportsScreen();
       case AdminModule.adminManagement:
@@ -105,40 +115,51 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   Widget build(BuildContext context) {
     final currentAdmin = widget.authState.currentAdmin ?? AdminApiClient().currentAdmin;
 
-    return Scaffold(
-      backgroundColor: AdminTheme.background,
-      body: Row(
-        children: [
-          // Fixed Sidebar on the left
-          AdminSidebar(
-            currentModule: _currentModule,
-            userRole: currentAdmin?.role,
-            onSelectModule: (m) => setState(() => _currentModule = m),
-          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 992;
 
-          // Main Screen Area
-          Expanded(
-            child: Column(
-              children: [
-                // Top Header
-                AdminHeader(
-                  title: _getModuleTitle(_currentModule),
-                  admin: currentAdmin,
-                  onLogout: _logout,
-                ),
+        final sidebar = AdminSidebar(
+          currentModule: _currentModule,
+          userRole: currentAdmin?.role,
+          onSelectModule: (m) {
+            setState(() => _currentModule = m);
+            if (!isWide && (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+              Navigator.of(context).pop();
+            }
+          },
+        );
 
-                // Active Module Content
-                Expanded(
-                  child: Container(
-                    color: AdminTheme.background,
-                    child: _buildModuleBody(_currentModule),
-                  ),
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: AdminTheme.background,
+          drawer: isWide ? null : Drawer(child: sidebar),
+          body: Row(
+            children: [
+              if (isWide) sidebar,
+              Expanded(
+                child: Column(
+                  children: [
+                    AdminHeader(
+                      title: _getModuleTitle(_currentModule),
+                      admin: currentAdmin,
+                      onLogout: _logout,
+                      showMenuButton: !isWide,
+                      onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    ),
+                    Expanded(
+                      child: Container(
+                        color: AdminTheme.background,
+                        child: _buildModuleBody(_currentModule),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -13,11 +13,13 @@ import (
 // MemoryStore provides a concurrency-safe in-memory Store implementation.
 type MemoryStore struct {
 	mu                   sync.RWMutex
+	txMu                 sync.Mutex
 	users                map[uuid.UUID]*models.User
 	pendingRegistrations map[uuid.UUID]*models.PendingRegistration
 	otpChallenges        map[uuid.UUID]*models.OTPChallenge
 	sessions             map[uuid.UUID]*models.Session
 	devTestNumbers       map[string]*models.DevTestNumber
+	addresses            map[uuid.UUID]*models.CustomerAddress
 }
 
 // NewMemoryStore initializes a new thread-safe in-memory database store.
@@ -28,6 +30,7 @@ func NewMemoryStore() *MemoryStore {
 		otpChallenges:        make(map[uuid.UUID]*models.OTPChallenge),
 		sessions:             make(map[uuid.UUID]*models.Session),
 		devTestNumbers:       make(map[string]*models.DevTestNumber),
+		addresses:            make(map[uuid.UUID]*models.CustomerAddress),
 	}
 }
 
@@ -52,9 +55,12 @@ func (m *MemoryStore) DevTestNumbers() DevTestNumberRepository {
 }
 
 // WithTx executes fn inside an isolated memory transaction.
-// It snapshots state under a read lock, executes fn without holding parent locks (preventing deadlocks),
-// and atomically commits state on success, or discards the snapshot on error.
+// It acquires txMu to serialize transactions, snapshots state under a read lock,
+// executes fn (allowing re-entrant reads on m), and commits state atomically under a write lock.
 func (m *MemoryStore) WithTx(ctx context.Context, fn func(tx Store) error) error {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+
 	m.mu.RLock()
 	txStore := &memoryTxStore{
 		parent:               m,
@@ -71,14 +77,14 @@ func (m *MemoryStore) WithTx(ctx context.Context, fn func(tx Store) error) error
 		return err
 	}
 
-	// Commit snapshot atomically under write lock
+	// Commit snapshot atomically
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.users = txStore.users
 	m.pendingRegistrations = txStore.pendingRegistrations
 	m.otpChallenges = txStore.otpChallenges
 	m.sessions = txStore.sessions
 	m.devTestNumbers = txStore.devTestNumbers
+	m.mu.Unlock()
 
 	return nil
 }
@@ -259,6 +265,101 @@ func (r *memoryUserRepo) Update(ctx context.Context, user *models.User) error {
 	return nil
 }
 
+func (r *memoryUserRepo) ListCustomerAddresses(ctx context.Context, customerID uuid.UUID) ([]*models.CustomerAddress, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	var list []*models.CustomerAddress
+	for _, a := range r.store.addresses {
+		if a.UserID == customerID {
+			list = append(list, cloneAddress(a))
+		}
+	}
+	return list, nil
+}
+
+func (r *memoryUserRepo) GetCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) (*models.CustomerAddress, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	a, ok := r.store.addresses[addressID]
+	if !ok || a.UserID != customerID {
+		return nil, ErrNotFound
+	}
+	return cloneAddress(a), nil
+}
+
+func (r *memoryUserRepo) CreateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	if addr.ID == uuid.Nil {
+		addr.ID = uuid.New()
+	}
+	now := time.Now().UTC()
+	addr.CreatedAt = now
+	addr.UpdatedAt = now
+	if addr.IsDefault {
+		for _, a := range r.store.addresses {
+			if a.UserID == addr.UserID {
+				a.IsDefault = false
+			}
+		}
+	}
+	r.store.addresses[addr.ID] = cloneAddress(addr)
+	return nil
+}
+
+func (r *memoryUserRepo) UpdateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	existing, ok := r.store.addresses[addr.ID]
+	if !ok || existing.UserID != addr.UserID {
+		return ErrNotFound
+	}
+	addr.UpdatedAt = time.Now().UTC()
+	if addr.IsDefault {
+		for _, a := range r.store.addresses {
+			if a.UserID == addr.UserID && a.ID != addr.ID {
+				a.IsDefault = false
+			}
+		}
+	}
+	r.store.addresses[addr.ID] = cloneAddress(addr)
+	return nil
+}
+
+func (r *memoryUserRepo) DeleteCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	a, ok := r.store.addresses[addressID]
+	if !ok || a.UserID != customerID {
+		return ErrNotFound
+	}
+	delete(r.store.addresses, addressID)
+	return nil
+}
+
+func (r *memoryUserRepo) SetDefaultCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	r.store.mu.Lock()
+	defer r.store.mu.Unlock()
+	found := false
+	for _, a := range r.store.addresses {
+		if a.UserID == customerID {
+			a.IsDefault = (a.ID == addressID)
+			if a.ID == addressID {
+				found = true
+			}
+		}
+	}
+	if !found {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func cloneAddress(a *models.CustomerAddress) *models.CustomerAddress {
+	c := *a
+	return &c
+}
+
 // Transactional User Repo
 type memoryTxUserRepo struct {
 	tx *memoryTxStore
@@ -373,6 +474,30 @@ func (r *memoryTxUserRepo) Update(ctx context.Context, user *models.User) error 
 
 	r.tx.users[user.ID] = cloneUser(user)
 	return nil
+}
+
+func (r *memoryTxUserRepo) ListCustomerAddresses(ctx context.Context, customerID uuid.UUID) ([]*models.CustomerAddress, error) {
+	return r.tx.parent.Users().ListCustomerAddresses(ctx, customerID)
+}
+
+func (r *memoryTxUserRepo) GetCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) (*models.CustomerAddress, error) {
+	return r.tx.parent.Users().GetCustomerAddress(ctx, customerID, addressID)
+}
+
+func (r *memoryTxUserRepo) CreateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	return r.tx.parent.Users().CreateCustomerAddress(ctx, addr)
+}
+
+func (r *memoryTxUserRepo) UpdateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	return r.tx.parent.Users().UpdateCustomerAddress(ctx, addr)
+}
+
+func (r *memoryTxUserRepo) DeleteCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	return r.tx.parent.Users().DeleteCustomerAddress(ctx, customerID, addressID)
+}
+
+func (r *memoryTxUserRepo) SetDefaultCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	return r.tx.parent.Users().SetDefaultCustomerAddress(ctx, customerID, addressID)
 }
 
 // -----------------------------------------------------------------------------

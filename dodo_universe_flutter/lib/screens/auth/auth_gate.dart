@@ -48,8 +48,9 @@ class _AuthGateState extends State<AuthGate> {
         (AppConfig.current().useGoBackend
             ? GoAuthService.create()
             : AuthService.instance);
-    _isLoading = widget.initialLoading || _auth.currentUser != null;
     _currentUser = _auth.currentUser;
+    // Always start with loading true so unverified/restoring state never flashes Welcome/Login
+    _isLoading = true;
     _initAuth();
   }
 
@@ -87,13 +88,13 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _initAuth() async {
-    // Only attempt real Supabase initialization if a custom auth service is not provided and not using Go backend
-    if (widget.authService == null &&
+    if (_auth is GoAuthService) {
+      await (_auth).restoreSession();
+      if (!mounted) return;
+      _currentUser = _auth.currentUser;
+    } else if (widget.authService == null &&
         !AppConfig.current().useGoBackend &&
         !SupabaseManager.isInitialized) {
-      setState(() {
-        _isLoading = true;
-      });
       await SupabaseManager.initialize();
       if (!mounted) return;
       _currentUser = _auth.currentUser;
@@ -117,7 +118,15 @@ class _AuthGateState extends State<AuthGate> {
       }
     });
 
-    await _verifyTrustedCompletion();
+    if (_currentUser != null) {
+      await _verifyTrustedCompletion();
+    } else {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -129,12 +138,50 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppTheme.backgroundLight,
         body: Center(
-          child: CircularProgressIndicator(
-            key: Key('auth_gate_loading_indicator'),
-            color: AppTheme.primaryGreen,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  color: AppTheme.primaryGreenLight,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.school_rounded,
+                  size: 38,
+                  color: AppTheme.primaryGreen,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'DODO Universe',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: -0.3,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Securing session & loading marketplace...',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 20),
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  key: Key('auth_gate_loading_indicator'),
+                  strokeWidth: 2.5,
+                  color: AppTheme.primaryGreen,
+                ),
+              ),
+            ],
           ),
         ),
       );

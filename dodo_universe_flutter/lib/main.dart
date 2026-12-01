@@ -14,7 +14,10 @@ void main() async {
 
   IAuthService? authService;
   if (config.useGoBackend) {
-    authService = GoAuthService.create(baseUrl: config.apiBaseUrl);
+    final goAuth = GoAuthService.create(baseUrl: config.apiBaseUrl);
+    // Pre-restore session on startup so authentication state is determined before UI mounts
+    await goAuth.restoreSession();
+    authService = goAuth;
   } else {
     await SupabaseManager.initialize();
     // In development mode, if Supabase is uninitialized or USE_DEV_AUTH is enabled,
@@ -40,6 +43,7 @@ class DodoUniverseApp extends StatelessWidget {
       title: 'DODO Universe',
       theme: AppTheme.lightTheme,
       themeMode: ThemeMode.light,
+      debugShowCheckedModeBanner: false,
       home: AuthGate(authService: authService),
     );
   }

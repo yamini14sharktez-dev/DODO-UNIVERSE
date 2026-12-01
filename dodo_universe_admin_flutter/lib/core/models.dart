@@ -48,6 +48,8 @@ class DashboardMetrics {
   final int totalPeople;
   final int activeVendors;
   final int pendingVendorApplications;
+  final int pendingCategorySuggestions;
+  final int pendingListingUpdates;
   final int totalServices;
   final int totalCategories;
   final int totalListings;
@@ -63,6 +65,8 @@ class DashboardMetrics {
     required this.totalPeople,
     required this.activeVendors,
     required this.pendingVendorApplications,
+    this.pendingCategorySuggestions = 0,
+    this.pendingListingUpdates = 0,
     required this.totalServices,
     required this.totalCategories,
     required this.totalListings,
@@ -80,6 +84,8 @@ class DashboardMetrics {
       totalPeople: json['total_people'] ?? 0,
       activeVendors: json['active_vendors'] ?? 0,
       pendingVendorApplications: json['pending_vendor_applications'] ?? 0,
+      pendingCategorySuggestions: json['pending_category_suggestions'] ?? 0,
+      pendingListingUpdates: json['pending_listing_updates'] ?? 0,
       totalServices: json['total_services'] ?? 0,
       totalCategories: json['total_categories'] ?? 0,
       totalListings: json['total_listings'] ?? 0,
@@ -135,6 +141,8 @@ class VendorApplicationItem {
   final String userFullName;
   final String userPhone;
   final String? userEmail;
+  final String? categoryId;
+  final String categoryName;
   final String businessName;
   final String? businessType;
   final String status;
@@ -150,6 +158,8 @@ class VendorApplicationItem {
     required this.userFullName,
     required this.userPhone,
     this.userEmail,
+    this.categoryId,
+    this.categoryName = '',
     required this.businessName,
     this.businessType,
     required this.status,
@@ -167,6 +177,8 @@ class VendorApplicationItem {
       userFullName: json['user_full_name'] ?? '',
       userPhone: json['user_phone'] ?? '',
       userEmail: json['user_email'],
+      categoryId: json['category_id']?.toString(),
+      categoryName: json['category_name']?.toString() ?? '',
       businessName: json['business_name'] ?? '',
       businessType: json['business_type'],
       status: json['status'] ?? 'pending',
@@ -190,7 +202,9 @@ class ServiceCategoryItem {
   final bool isActive;
   final int sortOrder;
   final String categoryType;
+  final List<String> permittedListingTypes;
   final bool allowListings;
+  final Map<String, dynamic>? bookingRules;
   final List<ServiceCategoryItem> children;
 
   ServiceCategoryItem({
@@ -202,7 +216,9 @@ class ServiceCategoryItem {
     required this.isActive,
     required this.sortOrder,
     required this.categoryType,
+    this.permittedListingTypes = const [],
     required this.allowListings,
+    this.bookingRules,
     this.children = const [],
   });
 
@@ -216,7 +232,14 @@ class ServiceCategoryItem {
       isActive: json['is_active'] ?? true,
       sortOrder: json['sort_order'] ?? 0,
       categoryType: json['category_type'] ?? 'container',
+      permittedListingTypes: (json['permitted_listing_types'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       allowListings: json['allow_listings'] ?? false,
+      bookingRules: json['booking_rules'] is Map<String, dynamic>
+          ? json['booking_rules']
+          : null,
       children: (json['children'] as List<dynamic>?)
               ?.map((e) => ServiceCategoryItem.fromJson(e))
               .toList() ??
@@ -232,6 +255,8 @@ class FormFieldItem {
   final String? placeholder;
   final bool required;
   final List<String>? options;
+  final String? dependsOnFieldId;
+  final String? dependsOnValue;
 
   FormFieldItem({
     required this.id,
@@ -240,6 +265,8 @@ class FormFieldItem {
     this.placeholder,
     this.required = false,
     this.options,
+    this.dependsOnFieldId,
+    this.dependsOnValue,
   });
 
   factory FormFieldItem.fromJson(Map<String, dynamic> json) {
@@ -250,6 +277,8 @@ class FormFieldItem {
       placeholder: json['placeholder'],
       required: json['required'] ?? false,
       options: (json['options'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      dependsOnFieldId: json['depends_on_field_id']?.toString(),
+      dependsOnValue: json['depends_on_value']?.toString(),
     );
   }
 
@@ -260,7 +289,50 @@ class FormFieldItem {
     'placeholder': placeholder,
     'required': required,
     if (options != null) 'options': options,
+    if (dependsOnFieldId != null) 'depends_on_field_id': dependsOnFieldId,
+    if (dependsOnValue != null) 'depends_on_value': dependsOnValue,
   };
+}
+
+class FormDefinitionListItem {
+  final String id;
+  final String? categoryId;
+  final String? categoryName;
+  final String formType;
+  final String title;
+  final String? description;
+  final String status;
+  final int version;
+  final String createdAt;
+  final String updatedAt;
+
+  FormDefinitionListItem({
+    required this.id,
+    this.categoryId,
+    this.categoryName,
+    required this.formType,
+    required this.title,
+    this.description,
+    required this.status,
+    required this.version,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory FormDefinitionListItem.fromJson(Map<String, dynamic> json) {
+    return FormDefinitionListItem(
+      id: json['id'] ?? '',
+      categoryId: json['category_id']?.toString(),
+      categoryName: json['category_name']?.toString(),
+      formType: json['form_type'] ?? 'service_qualification',
+      title: json['title'] ?? '',
+      description: json['description'],
+      status: json['status'] ?? 'draft',
+      version: json['version'] is int ? json['version'] as int : 1,
+      createdAt: json['created_at'] ?? '',
+      updatedAt: json['updated_at'] ?? '',
+    );
+  }
 }
 
 class ProductListingItem {
@@ -273,12 +345,23 @@ class ProductListingItem {
   final String? description;
   final String listingType;
   final double unitPrice;
+  final double? regularPrice;
+  final String? discountType;
+  final double? discountValue;
+  final double? finalPrice;
   final String pricingUnit;
   final double minOrderQuantity;
+  final double? maxOrderQuantity;
+  final double? minOrderValue;
+  final double? availableStock;
   final bool hasTransportation;
   final double transportationFee;
   final bool isActive;
   final String approvalStatus;
+  final String? reviewNotes;
+  final Map<String, dynamic>? serviceRules;
+  final List<String> images;
+  final String? deletedAt;
 
   ProductListingItem({
     required this.id,
@@ -290,15 +373,40 @@ class ProductListingItem {
     this.description,
     required this.listingType,
     required this.unitPrice,
+    this.regularPrice,
+    this.discountType,
+    this.discountValue,
+    this.finalPrice,
     required this.pricingUnit,
     required this.minOrderQuantity,
+    this.maxOrderQuantity,
+    this.minOrderValue,
+    this.availableStock,
     required this.hasTransportation,
     required this.transportationFee,
     required this.isActive,
     required this.approvalStatus,
+    this.reviewNotes,
+    this.serviceRules,
+    this.images = const [],
+    this.deletedAt,
   });
 
   factory ProductListingItem.fromJson(Map<String, dynamic> json) {
+    final uPrice = (json['unit_price'] as num?)?.toDouble() ?? 0.0;
+    final rPrice = (json['regular_price'] as num?)?.toDouble();
+    final fPrice = (json['final_price'] as num?)?.toDouble();
+    Map<String, dynamic>? sRules;
+    if (json['service_rules'] is Map) {
+      sRules = Map<String, dynamic>.from(json['service_rules']);
+    }
+
+    final rawImages = json['images'];
+    List<String> parsedImages = [];
+    if (rawImages is List) {
+      parsedImages = rawImages.map((e) => e.toString()).toList();
+    }
+
     return ProductListingItem(
       id: json['id'] ?? '',
       vendorId: json['vendor_id'] ?? '',
@@ -307,20 +415,118 @@ class ProductListingItem {
       categoryName: json['category_name'],
       title: json['title'] ?? '',
       description: json['description'],
-      listingType: json['listing_type'] ?? 'product_only',
-      unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0.0,
+      listingType: json['listing_type'] ?? 'direct_order',
+      unitPrice: fPrice ?? (rPrice ?? uPrice),
+      regularPrice: rPrice,
+      discountType: json['discount_type']?.toString(),
+      discountValue: (json['discount_value'] as num?)?.toDouble(),
+      finalPrice: fPrice,
       pricingUnit: json['pricing_unit'] ?? 'piece',
       minOrderQuantity: (json['min_order_quantity'] as num?)?.toDouble() ?? 1.0,
+      maxOrderQuantity: (json['max_order_quantity'] as num?)?.toDouble(),
+      minOrderValue: (json['min_order_value'] as num?)?.toDouble(),
+      availableStock: (json['available_stock'] as num?)?.toDouble(),
       hasTransportation: json['has_transportation'] ?? false,
       transportationFee: (json['transportation_fee'] as num?)?.toDouble() ?? 0.0,
       isActive: json['is_active'] ?? true,
       approvalStatus: json['approval_status'] ?? 'pending',
+      reviewNotes: json['review_notes']?.toString(),
+      serviceRules: sRules,
+      images: parsedImages,
+      deletedAt: json['deleted_at']?.toString(),
+    );
+  }
+}
+
+class ListingUpdateRequestItem {
+  final String id;
+  final String listingId;
+  final String vendorId;
+  final String? vendorName;
+  final String? listingTitle;
+  final Map<String, dynamic> oldValues;
+  final Map<String, dynamic> proposedValues;
+  final String status;
+  final String? adminNotes;
+  final String? reviewedBy;
+  final String? reviewedAt;
+  final String createdAt;
+
+  ListingUpdateRequestItem({
+    required this.id,
+    required this.listingId,
+    required this.vendorId,
+    this.vendorName,
+    this.listingTitle,
+    required this.oldValues,
+    required this.proposedValues,
+    required this.status,
+    this.adminNotes,
+    this.reviewedBy,
+    this.reviewedAt,
+    required this.createdAt,
+  });
+
+  factory ListingUpdateRequestItem.fromJson(Map<String, dynamic> json) {
+    return ListingUpdateRequestItem(
+      id: json['id'] ?? '',
+      listingId: json['listing_id'] ?? '',
+      vendorId: json['vendor_id'] ?? '',
+      vendorName: json['vendor_name'],
+      listingTitle: json['listing_title'],
+      oldValues: json['old_values'] is Map<String, dynamic>
+          ? json['old_values'] as Map<String, dynamic>
+          : {},
+      proposedValues: json['proposed_values'] is Map<String, dynamic>
+          ? json['proposed_values'] as Map<String, dynamic>
+          : {},
+      status: json['status'] ?? 'pending',
+      adminNotes: json['admin_notes'],
+      reviewedBy: json['reviewed_by'],
+      reviewedAt: json['reviewed_at'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class AdminNotificationItem {
+  final String id;
+  final String title;
+  final String message;
+  final String notificationType;
+  final String? referenceType;
+  final String? referenceId;
+  final bool isRead;
+  final String createdAt;
+
+  AdminNotificationItem({
+    required this.id,
+    required this.title,
+    required this.message,
+    required this.notificationType,
+    this.referenceType,
+    this.referenceId,
+    required this.isRead,
+    required this.createdAt,
+  });
+
+  factory AdminNotificationItem.fromJson(Map<String, dynamic> json) {
+    return AdminNotificationItem(
+      id: json['id'] ?? '',
+      title: json['title'] ?? '',
+      message: json['message'] ?? '',
+      notificationType: json['notification_type'] ?? 'info',
+      referenceType: json['reference_type'],
+      referenceId: json['reference_id'],
+      isRead: json['is_read'] ?? false,
+      createdAt: json['created_at'] ?? '',
     );
   }
 }
 
 class AdminOrderItem {
   final String id;
+  final String orderType;
   final String customerId;
   final String? customerName;
   final String? customerPhone;
@@ -331,12 +537,16 @@ class AdminOrderItem {
   final double totalAmount;
   final double commissionAmount;
   final Map<String, dynamic> orderDetails;
+  final ServiceBookingItem? booking;
   final String? disputeReason;
   final String? disputeResolution;
+  final String? masterOrderId;
+  final Map<String, dynamic>? configurationSnapshot;
   final String createdAt;
 
   AdminOrderItem({
     required this.id,
+    this.orderType = 'product_order',
     required this.customerId,
     this.customerName,
     this.customerPhone,
@@ -347,14 +557,18 @@ class AdminOrderItem {
     required this.totalAmount,
     required this.commissionAmount,
     required this.orderDetails,
+    this.booking,
     this.disputeReason,
     this.disputeResolution,
+    this.masterOrderId,
+    this.configurationSnapshot,
     required this.createdAt,
   });
 
   factory AdminOrderItem.fromJson(Map<String, dynamic> json) {
     return AdminOrderItem(
       id: json['id'] ?? '',
+      orderType: json['order_type'] ?? 'product_order',
       customerId: json['customer_id'] ?? '',
       customerName: json['customer_name'],
       customerPhone: json['customer_phone'],
@@ -367,8 +581,15 @@ class AdminOrderItem {
       orderDetails: json['order_details'] is Map<String, dynamic>
           ? json['order_details']
           : {},
+      booking: json['booking'] != null && json['booking'] is Map<String, dynamic>
+          ? ServiceBookingItem.fromJson(json['booking'])
+          : null,
       disputeReason: json['dispute_reason'],
       disputeResolution: json['dispute_resolution'],
+      masterOrderId: json['master_order_id']?.toString(),
+      configurationSnapshot: json['configuration_snapshot'] is Map<String, dynamic>
+          ? json['configuration_snapshot']
+          : null,
       createdAt: json['created_at'] ?? '',
     );
   }
@@ -512,6 +733,362 @@ class AuditLogItem {
       oldValues: json['old_values'],
       newValues: json['new_values'],
       ipAddress: json['ip_address'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class GlobalVendorRegistrationItem {
+  final String id;
+  final String userId;
+  final String? userFullName;
+  final String? userPhone;
+  final String? userEmail;
+  final String legalName;
+  final String businessName;
+  final String businessType;
+  final Map<String, dynamic> businessAddress;
+  final List<String> operatingLocations;
+  final String contactPhone;
+  final String? contactEmail;
+  final String? panNumber;
+  final String? gstNumber;
+  final String? aadhaarLast4;
+  final List<dynamic> documents;
+  final Map<String, dynamic> formData;
+  final int formVersion;
+  final String status;
+  final String? rejectionReason;
+  final String? reviewNotes;
+  final String? submittedAt;
+  final String? suspendedAt;
+  final String? unsuspendedAt;
+  final String? reverifiedAt;
+  final String? correctionNotes;
+  final int lastApprovedFormVersion;
+  final String createdAt;
+
+  GlobalVendorRegistrationItem({
+    required this.id,
+    required this.userId,
+    this.userFullName,
+    this.userPhone,
+    this.userEmail,
+    required this.legalName,
+    required this.businessName,
+    required this.businessType,
+    required this.businessAddress,
+    required this.operatingLocations,
+    required this.contactPhone,
+    this.contactEmail,
+    this.panNumber,
+    this.gstNumber,
+    this.aadhaarLast4,
+    required this.documents,
+    this.formData = const {},
+    this.formVersion = 1,
+    required this.status,
+    this.rejectionReason,
+    this.reviewNotes,
+    this.submittedAt,
+    this.suspendedAt,
+    this.unsuspendedAt,
+    this.reverifiedAt,
+    this.correctionNotes,
+    this.lastApprovedFormVersion = 1,
+    required this.createdAt,
+  });
+
+  factory GlobalVendorRegistrationItem.fromJson(Map<String, dynamic> json) {
+    return GlobalVendorRegistrationItem(
+      id: json['id'] ?? '',
+      userId: json['user_id'] ?? '',
+      userFullName: json['user_full_name'],
+      userPhone: json['user_phone'],
+      userEmail: json['user_email'],
+      legalName: json['legal_name'] ?? json['legal_business_name'] ?? '',
+      businessName: json['business_name'] ?? '',
+      businessType: json['business_type'] ?? 'individual',
+      businessAddress: json['business_address'] is Map<String, dynamic>
+          ? json['business_address']
+          : {},
+      operatingLocations: (json['operating_locations'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      contactPhone: json['contact_phone'] ?? '',
+      contactEmail: json['contact_email'],
+      panNumber: json['pan_number'],
+      gstNumber: json['gst_number'],
+      aadhaarLast4: json['aadhaar_last4'],
+      documents: json['documents'] is List ? json['documents'] : [],
+      formData: json['form_data'] is Map<String, dynamic>
+          ? json['form_data']
+          : {},
+      formVersion: json['form_version'] is int ? json['form_version'] : 1,
+      status: json['status'] ?? 'pending_review',
+      rejectionReason: json['rejection_reason'],
+      reviewNotes: json['review_notes'],
+      submittedAt: json['submitted_at'],
+      suspendedAt: json['suspended_at'],
+      unsuspendedAt: json['unsuspended_at'],
+      reverifiedAt: json['reverified_at'],
+      correctionNotes: json['correction_notes'],
+      lastApprovedFormVersion: json['last_approved_form_version'] is int
+          ? json['last_approved_form_version']
+          : 1,
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class GlobalVendorRegistrationHistoryItem {
+  final String id;
+  final String registrationId;
+  final String userId;
+  final String action;
+  final String? previousStatus;
+  final String newStatus;
+  final String? reason;
+  final String? notes;
+  final int formVersion;
+  final Map<String, dynamic> formDataSnapshot;
+  final dynamic changedFields;
+  final String actorType;
+  final String? actorName;
+  final String createdAt;
+
+  GlobalVendorRegistrationHistoryItem({
+    required this.id,
+    required this.registrationId,
+    required this.userId,
+    required this.action,
+    this.previousStatus,
+    required this.newStatus,
+    this.reason,
+    this.notes,
+    required this.formVersion,
+    required this.formDataSnapshot,
+    this.changedFields,
+    required this.actorType,
+    this.actorName,
+    required this.createdAt,
+  });
+
+  factory GlobalVendorRegistrationHistoryItem.fromJson(Map<String, dynamic> json) {
+    return GlobalVendorRegistrationHistoryItem(
+      id: json['id'] ?? '',
+      registrationId: json['registration_id'] ?? '',
+      userId: json['user_id'] ?? '',
+      action: json['action'] ?? '',
+      previousStatus: json['previous_status'],
+      newStatus: json['new_status'] ?? '',
+      reason: json['reason'],
+      notes: json['notes'],
+      formVersion: json['form_version'] is int ? json['form_version'] : 1,
+      formDataSnapshot: json['form_data_snapshot'] is Map<String, dynamic> ? json['form_data_snapshot'] : {},
+      changedFields: json['changed_fields'],
+      actorType: json['actor_type'] ?? 'system',
+      actorName: json['actor_name'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class GlobalVendorCorrectionRequestItem {
+  final String id;
+  final String registrationId;
+  final String userId;
+  final String adminId;
+  final String fieldId;
+  final String fieldLabel;
+  final String reason;
+  final String status;
+  final dynamic previousValue;
+  final dynamic proposedValue;
+  final String? reviewedAt;
+  final String createdAt;
+  final String updatedAt;
+
+  GlobalVendorCorrectionRequestItem({
+    required this.id,
+    required this.registrationId,
+    required this.userId,
+    required this.adminId,
+    required this.fieldId,
+    required this.fieldLabel,
+    required this.reason,
+    required this.status,
+    this.previousValue,
+    this.proposedValue,
+    this.reviewedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory GlobalVendorCorrectionRequestItem.fromJson(Map<String, dynamic> json) {
+    return GlobalVendorCorrectionRequestItem(
+      id: json['id'] ?? '',
+      registrationId: json['registration_id'] ?? '',
+      userId: json['user_id'] ?? '',
+      adminId: json['admin_id'] ?? '',
+      fieldId: json['field_id'] ?? '',
+      fieldLabel: json['field_label'] ?? '',
+      reason: json['reason'] ?? '',
+      status: json['status'] ?? 'pending',
+      previousValue: json['previous_value'],
+      proposedValue: json['proposed_value'],
+      reviewedAt: json['reviewed_at'],
+      createdAt: json['created_at'] ?? '',
+      updatedAt: json['updated_at'] ?? '',
+    );
+  }
+}
+
+class VendorCategorySuggestionItem {
+  final String id;
+  final String applicationId;
+  final String mainServiceId;
+  final String? mainServiceName;
+  final String? parentCategoryId;
+  final String? parentCategoryName;
+  final String name;
+  final String slug;
+  final String? description;
+  final String offeringType;
+  final String status;
+  final String? adminNotes;
+  final String? promotedCategoryId;
+  final String createdAt;
+
+  VendorCategorySuggestionItem({
+    required this.id,
+    required this.applicationId,
+    required this.mainServiceId,
+    this.mainServiceName,
+    this.parentCategoryId,
+    this.parentCategoryName,
+    required this.name,
+    required this.slug,
+    this.description,
+    required this.offeringType,
+    required this.status,
+    this.adminNotes,
+    this.promotedCategoryId,
+    required this.createdAt,
+  });
+
+  factory VendorCategorySuggestionItem.fromJson(Map<String, dynamic> json) {
+    return VendorCategorySuggestionItem(
+      id: json['id'] ?? '',
+      applicationId: json['application_id'] ?? '',
+      mainServiceId: json['main_service_id'] ?? '',
+      mainServiceName: json['main_service_name'],
+      parentCategoryId: json['parent_category_id'],
+      parentCategoryName: json['parent_category_name'],
+      name: json['name'] ?? '',
+      slug: json['slug'] ?? '',
+      description: json['description'],
+      offeringType: json['offering_type'] ?? 'container',
+      status: json['status'] ?? 'pending',
+      adminNotes: json['admin_notes'],
+      promotedCategoryId: json['promoted_category_id'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class ServiceBookingItem {
+  final String id;
+  final String orderId;
+  final String vendorId;
+  final String listingId;
+  final String serviceDate;
+  final String timezone;
+  final String startAt;
+  final String endAt;
+  final int durationMinutes;
+  final Map<String, dynamic> serviceAddress;
+  final String bookingStatus;
+  final int rescheduleCount;
+  final String? specialInstructions;
+  final String createdAt;
+
+  ServiceBookingItem({
+    required this.id,
+    required this.orderId,
+    required this.vendorId,
+    required this.listingId,
+    required this.serviceDate,
+    required this.timezone,
+    required this.startAt,
+    required this.endAt,
+    required this.durationMinutes,
+    required this.serviceAddress,
+    required this.bookingStatus,
+    required this.rescheduleCount,
+    this.specialInstructions,
+    required this.createdAt,
+  });
+
+  factory ServiceBookingItem.fromJson(Map<String, dynamic> json) {
+    return ServiceBookingItem(
+      id: json['id'] ?? '',
+      orderId: json['order_id'] ?? '',
+      vendorId: json['vendor_id'] ?? '',
+      listingId: json['listing_id'] ?? '',
+      serviceDate: json['service_date'] ?? '',
+      timezone: json['timezone'] ?? 'Asia/Kolkata',
+      startAt: json['start_at'] ?? '',
+      endAt: json['end_at'] ?? '',
+      durationMinutes: json['duration_minutes'] ?? 0,
+      serviceAddress: json['service_address'] is Map<String, dynamic>
+          ? json['service_address']
+          : {},
+      bookingStatus: json['booking_status'] ?? 'confirmed',
+      rescheduleCount: json['reschedule_count'] ?? 0,
+      specialInstructions: json['special_instructions'],
+      createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class OrderStatusHistoryItem {
+  final String id;
+  final String orderId;
+  final String? bookingId;
+  final String entityType;
+  final String? previousStatus;
+  final String newStatus;
+  final String? changedByUserId;
+  final String? actorType;
+  final String? reason;
+  final String createdAt;
+
+  OrderStatusHistoryItem({
+    required this.id,
+    required this.orderId,
+    this.bookingId,
+    required this.entityType,
+    this.previousStatus,
+    required this.newStatus,
+    this.changedByUserId,
+    this.actorType,
+    this.reason,
+    required this.createdAt,
+  });
+
+  factory OrderStatusHistoryItem.fromJson(Map<String, dynamic> json) {
+    return OrderStatusHistoryItem(
+      id: json['id'] ?? '',
+      orderId: json['order_id'] ?? '',
+      bookingId: json['booking_id'],
+      entityType: json['entity_type'] ?? 'order',
+      previousStatus: json['previous_status'],
+      newStatus: json['new_status'] ?? '',
+      changedByUserId: json['changed_by_user_id'],
+      actorType: json['actor_type'],
+      reason: json['reason'],
       createdAt: json['created_at'] ?? '',
     );
   }

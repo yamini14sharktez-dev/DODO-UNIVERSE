@@ -2,10 +2,16 @@ package admin
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
+	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/models"
+	"dodo-universe-backend/internal/storage"
 	"dodo-universe-backend/pkg/response"
 	"github.com/google/uuid"
 )
@@ -38,12 +44,34 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("GET /api/v1/admin/people/{id}", adminAuth(http.HandlerFunc(h.HandleGetPersonDetails)))
 	mux.Handle("PATCH /api/v1/admin/people/{id}/status", adminAuth(http.HandlerFunc(h.HandleSetPersonStatus)))
 
-	// Vendor Applications
+	// Vendor Applications (Service Qualifications)
 	mux.Handle("GET /api/v1/admin/vendor-applications", adminAuth(http.HandlerFunc(h.HandleListVendorApplications)))
 	mux.Handle("GET /api/v1/admin/vendor-applications/{id}", adminAuth(http.HandlerFunc(h.HandleGetVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/approve", adminAuth(http.HandlerFunc(h.HandleApproveVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/reject", adminAuth(http.HandlerFunc(h.HandleRejectVendorApplication)))
 	mux.Handle("POST /api/v1/admin/vendor-applications/{id}/request-info", adminAuth(http.HandlerFunc(h.HandleRequestInfoVendorApplication)))
+	mux.Handle("DELETE /api/v1/admin/vendor-applications/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteVendorApplication)))
+
+	// Global Vendor Registrations (Stage 1)
+	mux.Handle("GET /api/v1/admin/vendor-registrations", adminAuth(http.HandlerFunc(h.HandleListGlobalVendorRegistrations)))
+	mux.Handle("GET /api/v1/admin/vendor-registrations/{id}", adminAuth(http.HandlerFunc(h.HandleGetGlobalVendorRegistration)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/review", adminAuth(http.HandlerFunc(h.HandleReviewGlobalVendorRegistration)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/suspend", adminAuth(http.HandlerFunc(h.HandleSuspendGlobalVendorRegistration)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/unsuspend", adminAuth(http.HandlerFunc(h.HandleUnsuspendGlobalVendorRegistration)))
+	mux.Handle("GET /api/v1/admin/vendor-registrations/{id}/history", adminAuth(http.HandlerFunc(h.HandleListGlobalVendorHistory)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/correction-request", adminAuth(http.HandlerFunc(h.HandleRequestGlobalVendorCorrection)))
+	mux.Handle("GET /api/v1/admin/vendor-registrations/{id}/corrections", adminAuth(http.HandlerFunc(h.HandleListGlobalVendorCorrections)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/corrections/{corrId}/review", adminAuth(http.HandlerFunc(h.HandleReviewGlobalVendorCorrection)))
+	mux.Handle("POST /api/v1/admin/vendor-registrations/{id}/direct-edit", adminAuth(http.HandlerFunc(h.HandleDirectEditGlobalVendorRegistration)))
+	mux.Handle("POST /api/v1/admin/vendor-forms/global/trigger-reverification", adminAuth(http.HandlerFunc(h.HandleTriggerGlobalFormReverification)))
+
+	// Vendor Category Suggestions
+	mux.Handle("GET /api/v1/admin/category-suggestions", adminAuth(http.HandlerFunc(h.HandleListCategorySuggestions)))
+	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/approve", adminAuth(http.HandlerFunc(h.HandleApproveCategorySuggestion)))
+	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/reject", adminAuth(http.HandlerFunc(h.HandleRejectCategorySuggestion)))
+
+	// Private Vendor Document Preview / Signed URL
+	mux.Handle("GET /api/v1/admin/documents/signed-url", adminAuth(http.HandlerFunc(h.HandleGetDocumentSignedURL)))
 
 	// Services & Categories
 	mux.Handle("GET /api/v1/admin/categories", adminAuth(http.HandlerFunc(h.HandleListCategories)))
@@ -51,18 +79,36 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("PUT /api/v1/admin/categories/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateCategory)))
 	mux.Handle("DELETE /api/v1/admin/categories/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteCategory)))
 
-	// Dynamic Form Builder
+	// Dynamic Form Builder (Global Registration + Main Service Verification + Component Requirements)
+	mux.Handle("GET /api/v1/admin/forms", adminAuth(http.HandlerFunc(h.HandleListFormDefinitions)))
+	mux.Handle("GET /api/v1/admin/forms/components/{componentId}", adminAuth(http.HandlerFunc(h.HandleGetComponentFormDefinition)))
+	mux.Handle("POST /api/v1/admin/forms/components/{componentId}", adminAuth(http.HandlerFunc(h.HandleSaveComponentFormDefinition)))
+	mux.Handle("GET /api/v1/components/{componentId}/form", http.HandlerFunc(h.HandleGetComponentFormDefinition))
 	mux.Handle("GET /api/v1/admin/forms/{categoryId}", adminAuth(http.HandlerFunc(h.HandleGetFormDefinition)))
 	mux.Handle("POST /api/v1/admin/forms/{categoryId}", adminAuth(http.HandlerFunc(h.HandleSaveFormDefinition)))
+	mux.Handle("PATCH /api/v1/admin/forms/{id}/status", adminAuth(http.HandlerFunc(h.HandleUpdateFormStatus)))
+
+	// Incident Support Services (Roadside & On-Site Assistance)
+	mux.Handle("GET /api/v1/incident-services", http.HandlerFunc(h.HandleListIncidentServices))
+	mux.Handle("GET /api/v1/services/{serviceId}/incident-services", http.HandlerFunc(h.HandleGetIncidentServicesForService))
+	mux.Handle("POST /api/v1/admin/services/{serviceId}/incident-services", adminAuth(http.HandlerFunc(h.HandleMapIncidentServiceToService)))
+	mux.Handle("DELETE /api/v1/admin/services/{serviceId}/incident-services/{incidentId}", adminAuth(http.HandlerFunc(h.HandleRemoveIncidentServiceFromService)))
 
 	// Products & Listings
 	mux.Handle("GET /api/v1/admin/listings", adminAuth(http.HandlerFunc(h.HandleListListings)))
+	mux.Handle("GET /api/v1/admin/listings/{id}", adminAuth(http.HandlerFunc(h.HandleGetListing)))
+	mux.Handle("POST /api/v1/admin/listings", adminAuth(http.HandlerFunc(h.HandleCreateListing)))
+	mux.Handle("PUT /api/v1/admin/listings/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateListing)))
+	mux.Handle("DELETE /api/v1/admin/listings/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteListing)))
 	mux.Handle("PATCH /api/v1/admin/listings/{id}/approval", adminAuth(http.HandlerFunc(h.HandleUpdateListingApproval)))
 	mux.Handle("PATCH /api/v1/admin/listings/{id}/status", adminAuth(http.HandlerFunc(h.HandleUpdateListingStatus)))
+	mux.Handle("POST /api/v1/admin/listings/{id}/images", adminAuth(http.HandlerFunc(h.HandleAddListingImage)))
+	mux.Handle("DELETE /api/v1/admin/listings/{id}/images", adminAuth(http.HandlerFunc(h.HandleRemoveListingImage)))
 
 	// Bookings & Orders
 	mux.Handle("GET /api/v1/admin/orders", adminAuth(http.HandlerFunc(h.HandleListOrders)))
 	mux.Handle("GET /api/v1/admin/orders/{id}", adminAuth(http.HandlerFunc(h.HandleGetOrder)))
+	mux.Handle("GET /api/v1/admin/orders/{id}/history", adminAuth(http.HandlerFunc(h.HandleGetOrderStatusHistory)))
 	mux.Handle("PATCH /api/v1/admin/orders/{id}/dispute", adminAuth(http.HandlerFunc(h.HandleResolveOrderDispute)))
 
 	// Requests & Quotations
@@ -85,6 +131,34 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	// Settings
 	mux.Handle("GET /api/v1/admin/settings", adminAuth(http.HandlerFunc(h.HandleGetSettings)))
 	mux.Handle("PUT /api/v1/admin/settings", adminAuth(http.HandlerFunc(h.HandleUpdateSetting)))
+
+	// Notifications & Real-Time Alerts
+	mux.Handle("GET /api/v1/admin/notifications", adminAuth(http.HandlerFunc(h.HandleListNotifications)))
+	mux.Handle("POST /api/v1/admin/notifications", adminAuth(http.HandlerFunc(h.HandleCreateNotification)))
+	mux.Handle("PATCH /api/v1/admin/notifications/{id}/read", adminAuth(http.HandlerFunc(h.HandleMarkNotificationRead)))
+
+	// Listing & Price Change Requests
+	mux.Handle("GET /api/v1/admin/listing-update-requests", adminAuth(http.HandlerFunc(h.HandleListListingUpdateRequests)))
+	mux.Handle("GET /api/v1/admin/listing-update-requests/{id}", adminAuth(http.HandlerFunc(h.HandleGetListingUpdateRequest)))
+	mux.Handle("PATCH /api/v1/admin/listing-update-requests/{id}/review", adminAuth(http.HandlerFunc(h.HandleReviewListingUpdateRequest)))
+
+	// Dynamic Service Components & Requirements (Phase 2)
+	mux.Handle("GET /api/v1/admin/components", adminAuth(http.HandlerFunc(h.HandleListServiceComponents)))
+	mux.Handle("GET /api/v1/admin/components/{id}", adminAuth(http.HandlerFunc(h.HandleGetServiceComponent)))
+	mux.Handle("POST /api/v1/admin/components", adminAuth(http.HandlerFunc(h.HandleCreateServiceComponent)))
+	mux.Handle("PUT /api/v1/admin/components/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateServiceComponent)))
+	mux.Handle("DELETE /api/v1/admin/components/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteServiceComponent)))
+	mux.Handle("GET /api/v1/admin/components/{id}/services", adminAuth(http.HandlerFunc(h.HandleListServicesForComponent)))
+
+	mux.Handle("GET /api/v1/admin/services/{id}/components", adminAuth(http.HandlerFunc(h.HandleListComponentsForService)))
+	mux.Handle("POST /api/v1/admin/services/{id}/components", adminAuth(http.HandlerFunc(h.HandleMapComponentToService)))
+	mux.Handle("DELETE /api/v1/admin/services/{id}/components/{component_id}", adminAuth(http.HandlerFunc(h.HandleRemoveComponentFromService)))
+
+	mux.Handle("GET /api/v1/admin/components/{id}/requirements", adminAuth(http.HandlerFunc(h.HandleListRequirementFields)))
+	mux.Handle("POST /api/v1/admin/components/{id}/requirements", adminAuth(http.HandlerFunc(h.HandleCreateRequirementField)))
+	mux.Handle("PUT /api/v1/admin/components/{id}/requirements/reorder", adminAuth(http.HandlerFunc(h.HandleReorderRequirementFields)))
+	mux.Handle("PUT /api/v1/admin/components/requirements/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateRequirementField)))
+	mux.Handle("DELETE /api/v1/admin/components/requirements/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteRequirementField)))
 }
 
 // -----------------------------------------------------------------------------
@@ -326,6 +400,20 @@ func (h *Handler) HandleRequestInfoVendorApplication(w http.ResponseWriter, r *h
 	response.OK(w, map[string]string{"message": "Information requested successfully"})
 }
 
+func (h *Handler) HandleDeleteVendorApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.DeleteVendorApplication(r.Context(), id, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Vendor application deleted successfully"})
+}
+
 // -----------------------------------------------------------------------------
 // Categories Handlers
 // -----------------------------------------------------------------------------
@@ -390,35 +478,93 @@ func (h *Handler) HandleDeleteCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 // -----------------------------------------------------------------------------
-// Dynamic Form Handlers
+// Dynamic Form Handlers (Global Registration + Main Service Verification Only)
 // -----------------------------------------------------------------------------
 
-func (h *Handler) HandleGetFormDefinition(w http.ResponseWriter, r *http.Request) {
-	catID, err := uuid.Parse(r.PathValue("categoryId"))
+func (h *Handler) HandleListFormDefinitions(w http.ResponseWriter, r *http.Request) {
+	forms, err := h.service.ListFormDefinitions(r.Context())
 	if err != nil {
-		response.BadRequest(w, "Invalid category UUID")
+		response.InternalServerError(w, err.Error())
 		return
 	}
+	response.OK(w, forms)
+}
+
+func (h *Handler) HandleGetFormDefinition(w http.ResponseWriter, r *http.Request) {
+	target := r.PathValue("categoryId")
+	var catID *uuid.UUID
+	if target != "global" && target != "00000000-0000-0000-0000-000000000000" {
+		parsed, err := uuid.Parse(target)
+		if err != nil {
+			response.BadRequest(w, "Invalid category UUID or target 'global'")
+			return
+		}
+		catID = &parsed
+	}
+
 	form, err := h.service.GetFormDefinition(r.Context(), catID)
 	if err != nil {
-		response.NotFound(w, "No form definition found for category")
+		if errors.Is(err, database.ErrNotFound) {
+			defaultTitle := "Global Vendor Registration Form"
+			formType := "global_vendor_registration"
+			if catID != nil {
+				defaultTitle = "Service Qualification Form"
+				formType = "service_qualification"
+			}
+			response.OK(w, models.FormDefinition{
+				ID:         uuid.Nil,
+				CategoryID: catID,
+				FormType:   formType,
+				Title:      defaultTitle,
+				Status:     "draft",
+				Version:    1,
+				Schema:     json.RawMessage(`{"fields":[]}`),
+			})
+			return
+		}
+		response.InternalServerError(w, err.Error())
 		return
 	}
 	response.OK(w, form)
 }
 
 func (h *Handler) HandleSaveFormDefinition(w http.ResponseWriter, r *http.Request) {
-	catID, err := uuid.Parse(r.PathValue("categoryId"))
-	if err != nil {
-		response.BadRequest(w, "Invalid category UUID")
-		return
+	target := r.PathValue("categoryId")
+	var catID *uuid.UUID
+	formType := "service_qualification"
+	if target == "global" || target == "00000000-0000-0000-0000-000000000000" {
+		formType = "global_vendor_registration"
+	} else {
+		parsed, err := uuid.Parse(target)
+		if err != nil {
+			response.BadRequest(w, "Invalid category UUID or target 'global'")
+			return
+		}
+		catID = &parsed
 	}
+
 	var form models.FormDefinition
 	if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
 		response.BadRequest(w, "Invalid JSON payload")
 		return
 	}
+
 	form.CategoryID = catID
+	form.FormType = formType
+	if form.Status == "" {
+		form.Status = "published"
+	}
+	if form.Version <= 0 {
+		form.Version = 1
+	}
+	if form.Title == "" {
+		if formType == "global_vendor_registration" {
+			form.Title = "Global Vendor Registration Form"
+		} else {
+			form.Title = "Service Qualification Form"
+		}
+	}
+
 	claims, _ := GetAdminClaims(r)
 	res, err := h.service.SaveFormDefinition(r.Context(), &form, claims, r.RemoteAddr)
 	if err != nil {
@@ -426,6 +572,30 @@ func (h *Handler) HandleSaveFormDefinition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	response.OK(w, res)
+}
+
+type updateFormStatusReq struct {
+	Status string `json:"status"`
+}
+
+func (h *Handler) HandleUpdateFormStatus(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid form ID")
+		return
+	}
+	var req updateFormStatusReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.UpdateFormStatus(r.Context(), id, req.Status, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Form status updated successfully"})
 }
 
 // -----------------------------------------------------------------------------
@@ -449,7 +619,8 @@ func (h *Handler) HandleListListings(w http.ResponseWriter, r *http.Request) {
 }
 
 type approvalReq struct {
-	Approval string `json:"approval"`
+	Approval    string `json:"approval"`
+	ReviewNotes string `json:"review_notes"`
 }
 
 func (h *Handler) HandleUpdateListingApproval(w http.ResponseWriter, r *http.Request) {
@@ -464,8 +635,8 @@ func (h *Handler) HandleUpdateListingApproval(w http.ResponseWriter, r *http.Req
 		return
 	}
 	claims, _ := GetAdminClaims(r)
-	if err := h.service.UpdateListingApproval(r.Context(), id, req.Approval, claims, r.RemoteAddr); err != nil {
-		response.InternalServerError(w, err.Error())
+	if err := h.service.UpdateListingApprovalWithNotes(r.Context(), id, req.Approval, req.ReviewNotes, claims, r.RemoteAddr); err != nil {
+		response.BadRequest(w, err.Error())
 		return
 	}
 	response.OK(w, map[string]string{"message": "Listing approval updated"})
@@ -492,6 +663,144 @@ func (h *Handler) HandleUpdateListingStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	response.OK(w, map[string]string{"message": "Listing active status updated"})
+}
+
+func (h *Handler) HandleGetListing(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	listing, err := h.service.GetListing(r.Context(), id)
+	if err != nil {
+		response.NotFound(w, "Listing not found")
+		return
+	}
+	response.OK(w, listing)
+}
+
+func (h *Handler) HandleCreateListing(w http.ResponseWriter, r *http.Request) {
+	var listing models.ProductListing
+	if err := json.NewDecoder(r.Body).Decode(&listing); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	created, err := h.service.CreateListing(r.Context(), &listing, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.Created(w, created)
+}
+
+func (h *Handler) HandleUpdateListing(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	var listing models.ProductListing
+	if err := json.NewDecoder(r.Body).Decode(&listing); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	updated, err := h.service.UpdateListing(r.Context(), id, &listing, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, updated)
+}
+
+func (h *Handler) HandleDeleteListing(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.DeleteListing(r.Context(), id, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Listing archived successfully"})
+}
+
+type listingImageReq struct {
+	ImageURL string `json:"image_url"`
+}
+
+func (h *Handler) HandleAddListingImage(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	var req listingImageReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.ImageURL) == "" {
+		response.BadRequest(w, "image_url is required")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.AddListingImage(r.Context(), id, strings.TrimSpace(req.ImageURL), claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Listing image added successfully"})
+}
+
+func (h *Handler) HandleRemoveListingImage(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	imageURL := r.URL.Query().Get("url")
+	if imageURL == "" {
+		var req listingImageReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+			imageURL = req.ImageURL
+		}
+	}
+	if strings.TrimSpace(imageURL) == "" {
+		response.BadRequest(w, "image_url is required")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RemoveListingImage(r.Context(), id, strings.TrimSpace(imageURL), claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Listing image removed successfully"})
+}
+
+func (h *Handler) HandleDeleteServiceComponent(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	isHardDeleted, err := h.service.DeleteServiceComponent(r.Context(), id, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	status := "archived"
+	if isHardDeleted {
+		status = "deleted"
+	}
+	response.OK(w, map[string]interface{}{
+		"message":      fmt.Sprintf("Service component %s successfully", status),
+		"status":       status,
+		"hard_deleted": isHardDeleted,
+	})
 }
 
 // -----------------------------------------------------------------------------
@@ -527,6 +836,20 @@ func (h *Handler) HandleGetOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.OK(w, order)
+}
+
+func (h *Handler) HandleGetOrderStatusHistory(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	history, err := h.service.GetOrderStatusHistory(r.Context(), id)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, history)
 }
 
 type disputeReq struct {
@@ -749,3 +1072,902 @@ func (h *Handler) HandleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	response.OK(w, map[string]string{"message": "Setting updated successfully"})
 }
+
+// -----------------------------------------------------------------------------
+// Global Vendor Registration Handlers (Stage 1)
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListGlobalVendorRegistrations(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 20
+	}
+
+	list, total, err := h.service.ListGlobalVendorRegistrations(r.Context(), status, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+func (h *Handler) HandleGetGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	reg, err := h.service.GetGlobalVendorRegistration(r.Context(), id)
+	if err != nil {
+		response.NotFound(w, "Global vendor registration not found")
+		return
+	}
+	response.OK(w, reg)
+}
+
+type reviewGlobalReq struct {
+	Action          string `json:"action"`
+	Status          string `json:"status"` // approved, rejected, additional_info_required, suspended
+	RejectionReason string `json:"rejection_reason"`
+	ReviewNotes     string `json:"review_notes"`
+	Notes           string `json:"notes"`
+}
+
+func (h *Handler) HandleReviewGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req reviewGlobalReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+
+	targetStatus := strings.ToLower(strings.TrimSpace(req.Status))
+	if targetStatus == "" {
+		targetStatus = strings.ToLower(strings.TrimSpace(req.Action))
+	}
+
+	switch targetStatus {
+	case "approve", "approved":
+		targetStatus = "approved"
+	case "reject", "rejected":
+		targetStatus = "rejected"
+		if strings.TrimSpace(req.RejectionReason) == "" {
+			response.BadRequest(w, "Reason for Rejection is mandatory", "REJECTION_REASON_REQUIRED")
+			return
+		}
+	case "request_info", "additional_info_required", "info_requested":
+		targetStatus = "additional_info_required"
+	case "suspend", "suspended":
+		targetStatus = "suspended"
+		if strings.TrimSpace(req.RejectionReason) == "" {
+			response.BadRequest(w, "Reason for Suspension is mandatory", "SUSPENSION_REASON_REQUIRED")
+			return
+		}
+	case "unsuspend", "unsuspended":
+		targetStatus = "approved"
+	case "under_review":
+		targetStatus = "under_review"
+	default:
+		response.BadRequest(w, fmt.Sprintf("Invalid review status or action: '%s'. Valid values: approved, rejected, additional_info_required, suspended, unsuspend", targetStatus))
+		return
+	}
+
+	notes := req.ReviewNotes
+	if notes == "" {
+		notes = req.Notes
+	}
+
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ReviewGlobalVendorRegistration(r.Context(), id, targetStatus, req.RejectionReason, notes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{
+		"message": "Global vendor registration reviewed successfully",
+		"status":  targetStatus,
+	})
+}
+
+type suspendGlobalReq struct {
+	Reason string `json:"reason"`
+}
+
+func (h *Handler) HandleSuspendGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req suspendGlobalReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.BadRequest(w, "Reason for Suspension is mandatory", "SUSPENSION_REASON_REQUIRED")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.SuspendGlobalVendorRegistration(r.Context(), id, req.Reason, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{
+		"message": "Vendor suspended successfully",
+		"status":  "suspended",
+	})
+}
+
+type unsuspendGlobalReq struct {
+	Notes string `json:"notes"`
+}
+
+func (h *Handler) HandleUnsuspendGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req unsuspendGlobalReq
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.UnsuspendGlobalVendorRegistration(r.Context(), id, req.Notes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{
+		"message": "Vendor unsuspended successfully",
+		"status":  "approved",
+	})
+}
+
+func (h *Handler) HandleListGlobalVendorHistory(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	history, err := h.service.ListGlobalVendorHistory(r.Context(), id)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, history)
+}
+
+type requestCorrectionReq struct {
+	FieldID    string `json:"field_id"`
+	FieldLabel string `json:"field_label"`
+	Reason     string `json:"reason"`
+}
+
+func (h *Handler) HandleRequestGlobalVendorCorrection(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req requestCorrectionReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.BadRequest(w, "Correction explanation reason is mandatory", "CORRECTION_REASON_REQUIRED")
+		return
+	}
+	if strings.TrimSpace(req.FieldID) == "" {
+		response.BadRequest(w, "Field ID is required", "FIELD_ID_REQUIRED")
+		return
+	}
+	flabel := req.FieldLabel
+	if flabel == "" {
+		flabel = req.FieldID
+	}
+	corrReq := &models.GlobalVendorCorrectionRequest{
+		RegistrationID: id,
+		FieldID:        req.FieldID,
+		FieldLabel:     flabel,
+		Reason:         req.Reason,
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RequestGlobalVendorCorrection(r.Context(), corrReq, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, corrReq)
+}
+
+func (h *Handler) HandleListGlobalVendorCorrections(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	list, err := h.service.ListGlobalVendorCorrections(r.Context(), id)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, list)
+}
+
+type reviewCorrectionReq struct {
+	Confirmed bool `json:"confirmed"`
+}
+
+func (h *Handler) HandleReviewGlobalVendorCorrection(w http.ResponseWriter, r *http.Request) {
+	corrIdStr := r.PathValue("corrId")
+	corrID, err := uuid.Parse(corrIdStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid correction ID")
+		return
+	}
+	var req reviewCorrectionReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ReviewGlobalVendorCorrection(r.Context(), corrID, req.Confirmed, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"message":   "Correction review recorded",
+		"confirmed": req.Confirmed,
+	})
+}
+
+type directEditReq struct {
+	Reason  string                 `json:"reason"`
+	Changes map[string]interface{} `json:"changes"`
+}
+
+func (h *Handler) HandleDirectEditGlobalVendorRegistration(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid global registration ID")
+		return
+	}
+	var req directEditReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.BadRequest(w, "Direct edit reason is mandatory", "DIRECT_EDIT_REASON_REQUIRED")
+		return
+	}
+	if len(req.Changes) == 0 {
+		response.BadRequest(w, "Changes map cannot be empty", "EMPTY_CHANGES")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.DirectEditGlobalVendorRegistration(r.Context(), id, req.Reason, req.Changes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{
+		"message": "Global registration updated successfully by admin",
+	})
+}
+
+type triggerReverificationReq struct {
+	FormVersion int        `json:"form_version"`
+	Deadline    *time.Time `json:"deadline,omitempty"`
+	Reason      string     `json:"reason"`
+}
+
+func (h *Handler) HandleTriggerGlobalFormReverification(w http.ResponseWriter, r *http.Request) {
+	var req triggerReverificationReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if req.FormVersion <= 0 {
+		response.BadRequest(w, "form_version must be greater than 0")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	count, err := h.service.TriggerGlobalFormReverification(r.Context(), req.FormVersion, req.Deadline, req.Reason, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"message":          "Reverification triggered for affected vendors",
+		"affected_vendors": count,
+		"form_version":     req.FormVersion,
+	})
+}
+
+// -----------------------------------------------------------------------------
+// Vendor Category Suggestions Handlers
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListCategorySuggestions(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 20
+	}
+
+	list, total, err := h.service.ListCategorySuggestions(r.Context(), status, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+func (h *Handler) HandleApproveCategorySuggestion(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid suggestion ID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	cat, err := h.service.ApproveCategorySuggestion(r.Context(), id, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, cat)
+}
+
+type rejectSuggReq struct {
+	Notes string `json:"notes"`
+}
+
+func (h *Handler) HandleRejectCategorySuggestion(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid suggestion ID")
+		return
+	}
+	var req rejectSuggReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RejectCategorySuggestion(r.Context(), id, req.Notes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Category suggestion rejected"})
+}
+
+// -----------------------------------------------------------------------------
+// Notification Handlers
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListNotifications(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 50
+	}
+	list, total, err := h.service.ListNotifications(r.Context(), limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+type createNotificationReq struct {
+	Title         string `json:"title"`
+	Message       string `json:"message"`
+	TargetRole    string `json:"target_role"`
+	IsBroadcast   bool   `json:"is_broadcast"`
+	ReferenceType string `json:"reference_type,omitempty"`
+}
+
+func (h *Handler) HandleCreateNotification(w http.ResponseWriter, r *http.Request) {
+	var req createNotificationReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Message) == "" {
+		response.BadRequest(w, "Title and message are required")
+		return
+	}
+	if req.TargetRole == "" {
+		req.TargetRole = "all"
+	}
+	claims, _ := GetAdminClaims(r)
+	notif := &models.AdminNotification{
+		Title:         req.Title,
+		Message:       req.Message,
+		TargetRole:    req.TargetRole,
+		IsBroadcast:   req.IsBroadcast,
+		ReferenceType: req.ReferenceType,
+	}
+	if err := h.service.CreateNotification(r.Context(), notif, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.Created(w, notif)
+}
+
+func (h *Handler) HandleMarkNotificationRead(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid notification ID")
+		return
+	}
+	if err := h.service.MarkNotificationRead(r.Context(), id); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Notification marked as read"})
+}
+
+// -----------------------------------------------------------------------------
+// Listing & Price Change Request Handlers
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListListingUpdateRequests(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if limit <= 0 {
+		limit = 50
+	}
+	list, total, err := h.service.ListListingUpdateRequests(r.Context(), status, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":  list,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+func (h *Handler) HandleGetListingUpdateRequest(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid update request ID")
+		return
+	}
+	req, err := h.service.GetListingUpdateRequest(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			response.NotFound(w, "Listing update request not found")
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, req)
+}
+
+type reviewListingUpdateReq struct {
+	Status     string `json:"status"` // approved, rejected
+	AdminNotes string `json:"admin_notes,omitempty"`
+}
+
+func (h *Handler) HandleReviewListingUpdateRequest(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid update request ID")
+		return
+	}
+	var req reviewListingUpdateReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if req.Status != "approved" && req.Status != "rejected" {
+		response.BadRequest(w, "Status must be 'approved' or 'rejected'")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ReviewListingUpdateRequest(r.Context(), id, req.Status, req.AdminNotes, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": fmt.Sprintf("Listing update request %s", req.Status)})
+}
+
+// -----------------------------------------------------------------------------
+// Dynamic Service Components & Requirements (Phase 2 Handlers)
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleListServiceComponents(w http.ResponseWriter, r *http.Request) {
+	onlyActive := r.URL.Query().Get("active_only") == "true"
+	comps, err := h.service.ListServiceComponents(r.Context(), onlyActive)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": comps})
+}
+
+func (h *Handler) HandleGetServiceComponent(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	comp, err := h.service.GetServiceComponent(r.Context(), id)
+	if err != nil {
+		response.NotFound(w, "Component not found")
+		return
+	}
+	response.OK(w, comp)
+}
+
+func (h *Handler) HandleCreateServiceComponent(w http.ResponseWriter, r *http.Request) {
+	var req models.CreateServiceComponentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	comp, err := h.service.CreateServiceComponent(r.Context(), &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.Created(w, comp)
+}
+
+func (h *Handler) HandleUpdateServiceComponent(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	var req models.UpdateServiceComponentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	comp, err := h.service.UpdateServiceComponent(r.Context(), id, &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, comp)
+}
+
+func (h *Handler) HandleListComponentsForService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID")
+		return
+	}
+	mappings, err := h.service.ListComponentsForService(r.Context(), serviceID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": mappings})
+}
+
+func (h *Handler) HandleListServicesForComponent(w http.ResponseWriter, r *http.Request) {
+	componentID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	mappings, err := h.service.ListServicesForComponent(r.Context(), componentID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": mappings})
+}
+
+func (h *Handler) HandleMapComponentToService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID")
+		return
+	}
+	var req models.MapComponentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.MapComponentToService(r.Context(), serviceID, &req, claims, r.RemoteAddr); err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Component mapped to service successfully"})
+}
+
+func (h *Handler) HandleRemoveComponentFromService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID")
+		return
+	}
+	componentID, err := uuid.Parse(r.PathValue("component_id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RemoveComponentFromService(r.Context(), serviceID, componentID, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Component mapping removed successfully"})
+}
+
+func (h *Handler) HandleListRequirementFields(w http.ResponseWriter, r *http.Request) {
+	componentID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	fields, err := h.service.ListRequirementFields(r.Context(), componentID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": fields})
+}
+
+func (h *Handler) HandleCreateRequirementField(w http.ResponseWriter, r *http.Request) {
+	componentID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	var req models.CreateRequirementFieldRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	field, err := h.service.CreateRequirementField(r.Context(), componentID, &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.Created(w, field)
+}
+
+func (h *Handler) HandleUpdateRequirementField(w http.ResponseWriter, r *http.Request) {
+	fieldID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid field ID")
+		return
+	}
+	var req models.CreateRequirementFieldRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	field, err := h.service.UpdateRequirementField(r.Context(), fieldID, &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, field)
+}
+
+func (h *Handler) HandleReorderRequirementFields(w http.ResponseWriter, r *http.Request) {
+	componentID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID")
+		return
+	}
+	var req models.ReorderRequirementFieldsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ReorderRequirementFields(r.Context(), componentID, req.FieldIDs, claims, r.RemoteAddr); err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Requirement fields reordered successfully"})
+}
+
+func (h *Handler) HandleDeleteRequirementField(w http.ResponseWriter, r *http.Request) {
+	fieldID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid field ID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.DeleteRequirementField(r.Context(), fieldID, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Requirement field deleted successfully"})
+}
+
+func (h *Handler) HandleGetComponentFormDefinition(w http.ResponseWriter, r *http.Request) {
+	compID, err := uuid.Parse(r.PathValue("componentId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component UUID")
+		return
+	}
+	form, err := h.service.GetComponentFormDefinition(r.Context(), compID)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			response.OK(w, models.FormDefinition{
+				ID:          uuid.Nil,
+				ComponentID: &compID,
+				FormType:    "component_requirement",
+				Title:       "Component Requirement Form",
+				Status:      "draft",
+				Version:     1,
+				Schema:      json.RawMessage(`{"fields":[]}`),
+			})
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, form)
+}
+
+func (h *Handler) HandleSaveComponentFormDefinition(w http.ResponseWriter, r *http.Request) {
+	compID, err := uuid.Parse(r.PathValue("componentId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component UUID")
+		return
+	}
+	var form models.FormDefinition
+	if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	form.ComponentID = &compID
+	form.CategoryID = nil
+	form.FormType = "component_requirement"
+	if form.Status == "" {
+		form.Status = "published"
+	}
+	if form.Version <= 0 {
+		form.Version = 1
+	}
+	if form.Title == "" {
+		form.Title = "Component Requirement Form"
+	}
+	claims, _ := GetAdminClaims(r)
+	res, err := h.service.SaveFormDefinition(r.Context(), &form, claims, r.RemoteAddr)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, res)
+}
+
+func (h *Handler) HandleListIncidentServices(w http.ResponseWriter, r *http.Request) {
+	onlyActive := r.URL.Query().Get("active_only") != "false"
+	services, err := h.service.ListIncidentSupportServices(r.Context(), onlyActive)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, services)
+}
+
+func (h *Handler) HandleGetIncidentServicesForService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("serviceId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service UUID")
+		return
+	}
+	mappings, err := h.service.GetIncidentSupportServicesForService(r.Context(), serviceID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, mappings)
+}
+
+func (h *Handler) HandleMapIncidentServiceToService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("serviceId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service UUID")
+		return
+	}
+	var mapping models.MainServiceIncidentMapping
+	if err := json.NewDecoder(r.Body).Decode(&mapping); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	mapping.MainServiceID = serviceID
+	if mapping.SuggestionTrigger == "" {
+		mapping.SuggestionTrigger = "CHECKOUT"
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.MapIncidentServiceToMainService(r.Context(), &mapping, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Incident service mapped successfully"})
+}
+
+func (h *Handler) HandleRemoveIncidentServiceFromService(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("serviceId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service UUID")
+		return
+	}
+	incidentID, err := uuid.Parse(r.PathValue("incidentId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid incident service UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RemoveIncidentServiceFromMainService(r.Context(), serviceID, incidentID, claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Incident service mapping removed successfully"})
+}
+
+func (h *Handler) HandleGetDocumentSignedURL(w http.ResponseWriter, r *http.Request) {
+	vaultPath := r.URL.Query().Get("path")
+	signedURL, err := h.service.GetDocumentSignedURL(r.Context(), vaultPath)
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrDocumentNotFound):
+			response.NotFound(w, err.Error())
+		case errors.Is(err, storage.ErrStorageNotConfigured):
+			response.InternalServerError(w, "Document storage service is not configured")
+		default:
+			response.BadRequest(w, err.Error())
+		}
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"signed_url": signedURL,
+		"expires_in": 120,
+	})
+}
+

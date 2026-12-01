@@ -2,92 +2,1934 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/middleware"
+	"dodo-universe-backend/internal/models"
+	"dodo-universe-backend/internal/storage"
 	"dodo-universe-backend/pkg/response"
+
 	"github.com/google/uuid"
 )
 
-type ProviderStatus string
-
-const (
-	StatusPending  ProviderStatus = "pending"
-	StatusApproved ProviderStatus = "approved"
-	StatusRejected ProviderStatus = "rejected"
-)
-
-// ProviderProfile represents a provider application and status.
-type ProviderProfile struct {
-	ID             uuid.UUID      `json:"id"`
-	UserID         uuid.UUID      `json:"user_id"`
-	BusinessName   string         `json:"business_name"`
-	Services       []string       `json:"services"`
-	Status         ProviderStatus `json:"status"`
-	DocumentsCount int            `json:"documents_count"`
-}
-
-// Service defines provider operations.
+// Service defines vendor operations.
 type Service interface {
-	GetProviderStatus(ctx context.Context, userID uuid.UUID) (*ProviderProfile, error)
-	Apply(ctx context.Context, userID uuid.UUID, businessName string, services []string) (*ProviderProfile, error)
+	GetGlobalStatus(ctx context.Context, userID uuid.UUID) (*models.GlobalVendorRegistration, error)
+	GetGlobalVendorForm(ctx context.Context) (*models.FormDefinition, error)
+	SaveGlobalDraft(ctx context.Context, userID uuid.UUID, req *SaveDraftRequest) (*models.GlobalVendorRegistration, error)
+	SubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, req *SubmitRegistrationRequest) (*models.GlobalVendorRegistration, error)
+	ListAvailableMainServices(ctx context.Context) ([]*models.ServiceCategory, error)
+	GetServiceForm(ctx context.Context, serviceID uuid.UUID) (*models.FormDefinition, error)
+	ApplyService(ctx context.Context, userID uuid.UUID, req *ApplyServiceRequest) (*models.VendorApplication, error)
+	ListServiceApplications(ctx context.Context, userID uuid.UUID) ([]*models.VendorApplication, error)
+	SuggestCategory(ctx context.Context, userID uuid.UUID, req *SuggestCategoryRequest) (*models.VendorCategorySuggestion, error)
+	CreateListing(ctx context.Context, userID uuid.UUID, req *CreateListingRequest) (*models.ProductListing, error)
+	ListListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error)
+	CreateListingUpdateRequest(ctx context.Context, vendorID uuid.UUID, listingID uuid.UUID, req *UpdateListingRequest) (*models.ListingUpdateRequest, error)
+	ListListingUpdateRequests(ctx context.Context, vendorID uuid.UUID) ([]*models.ListingUpdateRequest, error)
+	SaveDocumentFile(ctx context.Context, userID uuid.UUID, docType, filename string, r io.Reader) (map[string]interface{}, error)
+	GetDocumentSignedURL(ctx context.Context, userID uuid.UUID, vaultPath string) (string, error)
+	ListNotifications(ctx context.Context, userID uuid.UUID) ([]*models.VendorNotification, error)
+	MarkNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error
+	ListPendingCorrections(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error)
+	SubmitCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error
+	ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, req *SubmitRegistrationRequest) (*models.GlobalVendorRegistration, error)
+
+	// Listing Dynamic Components (Phase 3)
+	ListPermittedComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error)
+	ListComponentsForListing(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.VendorListingComponent, error)
+	SaveListingComponents(ctx context.Context, vendorID, listingID uuid.UUID, components []*models.VendorListingComponent) error
+
+	// Vendor Direct Listing & Image Management
+	UpdateListing(ctx context.Context, vendorID, listingID uuid.UUID, req *UpdateVendorListingRequest) (*models.ProductListing, error)
+	DeleteListing(ctx context.Context, vendorID, listingID uuid.UUID) error
+	AddListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
+	RemoveListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
 }
+
+var ErrForbiddenDocumentAccess = errors.New("forbidden: you do not have access to this document")
 
 type providerService struct {
-	store database.Store
+	store      database.Store
+	docStorage storage.DocumentStorage
 }
 
 func NewService(store database.Store) Service {
-	return &providerService{store: store}
+	return &providerService{
+		store:      store,
+		docStorage: storage.UnconfiguredDocumentStorage{},
+	}
 }
 
-func (s *providerService) GetProviderStatus(ctx context.Context, userID uuid.UUID) (*ProviderProfile, error) {
-	// Stub implementation ready for Phase 4 database table creation
-	return &ProviderProfile{
-		ID:           uuid.New(),
-		UserID:       userID,
-		BusinessName: "DODO Provider",
-		Services:     []string{"Electrician", "Plumber"},
-		Status:       StatusPending,
+func NewServiceWithStorage(store database.Store, docStorage storage.DocumentStorage) Service {
+	if docStorage == nil {
+		docStorage = storage.UnconfiguredDocumentStorage{}
+	}
+	return &providerService{
+		store:      store,
+		docStorage: docStorage,
+	}
+}
+
+func normalizeBusinessType(val string) string {
+	lower := strings.ToLower(strings.TrimSpace(val))
+	switch {
+	case strings.Contains(lower, "individual") || strings.Contains(lower, "freelancer"):
+		return "individual"
+	case strings.Contains(lower, "proprietorship"):
+		return "proprietorship"
+	case strings.Contains(lower, "partnership"):
+		return "partnership"
+	case strings.Contains(lower, "llp"):
+		return "llp"
+	case strings.Contains(lower, "pvt") || strings.Contains(lower, "private"):
+		return "pvt_ltd"
+	default:
+		if val == "" {
+			return ""
+		}
+		return "other"
+	}
+}
+
+// Request and Response DTOs
+type SaveDraftRequest struct {
+	LegalName          string          `json:"legal_name"`
+	BusinessName       string          `json:"business_name"`
+	BusinessType       string          `json:"business_type"`
+	BusinessAddress    json.RawMessage `json:"business_address"`
+	OperatingAddress   json.RawMessage `json:"operating_address,omitempty"`
+	OperatingLocations []string        `json:"operating_locations"`
+	ContactPhone       string          `json:"contact_phone"`
+	ContactEmail       string          `json:"contact_email"`
+	PANNumber          string          `json:"pan_number"`
+	GSTNumber          string          `json:"gst_number"`
+	AadhaarLast4       string          `json:"aadhaar_last4"`
+	Documents          json.RawMessage `json:"documents"`
+	FormData           json.RawMessage `json:"form_data,omitempty"`
+	FormVersion        int             `json:"form_version,omitempty"`
+}
+
+type SubmitRegistrationRequest struct {
+	LegalName          string          `json:"legal_name"`
+	BusinessName       string          `json:"business_name"`
+	BusinessType       string          `json:"business_type"`
+	BusinessAddress    json.RawMessage `json:"business_address"`
+	OperatingAddress   json.RawMessage `json:"operating_address,omitempty"`
+	OperatingLocations []string        `json:"operating_locations"`
+	ContactPhone       string          `json:"contact_phone"`
+	ContactEmail       string          `json:"contact_email"`
+	PANNumber          string          `json:"pan_number"`
+	GSTNumber          string          `json:"gst_number"`
+	AadhaarLast4       string          `json:"aadhaar_last4"`
+	Documents          json.RawMessage `json:"documents"`
+	FormData           json.RawMessage `json:"form_data,omitempty"`
+	FormVersion        int             `json:"form_version,omitempty"`
+}
+
+type ApplyServiceRequest struct {
+	ServiceID           uuid.UUID                 `json:"service_id"`
+	BusinessName        string                    `json:"business_name"`
+	BusinessType        string                    `json:"business_type"`
+	FormVersion         int                       `json:"form_version"`
+	Status              string                    `json:"status,omitempty"`
+	SubmittedData       json.RawMessage           `json:"submitted_data"`
+	Documents           json.RawMessage           `json:"documents"`
+	CategorySuggestions []*SuggestCategoryRequest `json:"category_suggestions"`
+}
+
+type SuggestCategoryRequest struct {
+	ApplicationID    *uuid.UUID `json:"application_id"`
+	MainServiceID    uuid.UUID  `json:"main_service_id"`
+	ParentCategoryID *uuid.UUID `json:"parent_category_id"`
+	Name             string     `json:"name"`
+	Description      string     `json:"description"`
+	OfferingType     string     `json:"offering_type"`
+}
+
+type CreateListingRequest struct {
+	CategoryID        uuid.UUID       `json:"category_id"`
+	Title             string          `json:"title"`
+	Description       string          `json:"description"`
+	ListingType       string          `json:"listing_type"`
+	Action            string          `json:"action"` // save_draft | submit
+	UnitPrice         float64         `json:"unit_price"`
+	RegularPrice      float64         `json:"regular_price"`
+	DiscountType      string          `json:"discount_type"`
+	DiscountValue     float64         `json:"discount_value"`
+	FinalPrice        float64         `json:"final_price"`
+	PricingUnit       string          `json:"pricing_unit"`
+	MinOrderQuantity  float64         `json:"min_order_quantity"`
+	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
+	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
+	AvailableStock    *float64        `json:"available_stock,omitempty"`
+	HasTransportation bool            `json:"has_transportation"`
+	TransportationFee float64         `json:"transportation_fee"`
+	ServiceRules      json.RawMessage `json:"service_rules"`
+	Images            []string        `json:"images,omitempty"`
+}
+
+type UpdateListingRequest struct {
+	RequestType       string   `json:"request_type"` // price_change, details_update, full_update
+	Title             string   `json:"title,omitempty"`
+	Description       string   `json:"description,omitempty"`
+	RegularPrice      float64  `json:"regular_price"`
+	DiscountType      string   `json:"discount_type"`
+	DiscountValue     float64  `json:"discount_value"`
+	FinalPrice        float64  `json:"final_price"`
+	UnitPrice         float64  `json:"unit_price"`
+	PricingUnit       string   `json:"pricing_unit"`
+	MinOrderQuantity  float64  `json:"min_order_quantity"`
+	MaxOrderQuantity  *float64 `json:"max_order_quantity,omitempty"`
+	AvailableStock    *float64 `json:"available_stock,omitempty"`
+	HasTransportation *bool    `json:"has_transportation,omitempty"`
+	TransportationFee *float64 `json:"transportation_fee,omitempty"`
+}
+
+type UpdateVendorListingRequest struct {
+	Title             string          `json:"title"`
+	Description       string          `json:"description"`
+	ListingType       string          `json:"listing_type"`
+	Action            string          `json:"action"` // save_draft | submit
+	UnitPrice         float64         `json:"unit_price"`
+	RegularPrice      float64         `json:"regular_price"`
+	DiscountType      string          `json:"discount_type"`
+	DiscountValue     float64         `json:"discount_value"`
+	FinalPrice        float64         `json:"final_price"`
+	PricingUnit       string          `json:"pricing_unit"`
+	MinOrderQuantity  float64         `json:"min_order_quantity"`
+	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
+	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
+	AvailableStock    *float64        `json:"available_stock,omitempty"`
+	HasTransportation bool            `json:"has_transportation"`
+	TransportationFee float64         `json:"transportation_fee"`
+	ServiceRules      json.RawMessage `json:"service_rules,omitempty"`
+	Images            []string        `json:"images,omitempty"`
+}
+
+func (s *providerService) GetGlobalStatus(ctx context.Context, userID uuid.UUID) (*models.GlobalVendorRegistration, error) {
+	reg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return &models.GlobalVendorRegistration{
+				UserID: userID,
+				Status: "not_started",
+			}, nil
+		}
+		return nil, err
+	}
+	return reg, nil
+}
+
+func (s *providerService) SaveGlobalDraft(ctx context.Context, userID uuid.UUID, req *SaveDraftRequest) (*models.GlobalVendorRegistration, error) {
+	// Extract standard fields from FormData if provided
+	var fData map[string]interface{}
+	if len(req.FormData) > 0 {
+		_ = json.Unmarshal(req.FormData, &fData)
+	}
+	if fData != nil {
+		if req.LegalName == "" {
+			if v, ok := fData["legal_name"].(string); ok {
+				req.LegalName = v
+			}
+		}
+		if req.BusinessName == "" {
+			if v, ok := fData["business_name"].(string); ok {
+				req.BusinessName = v
+			}
+		}
+		if req.BusinessType == "" {
+			if v, ok := fData["business_type"].(string); ok {
+				req.BusinessType = v
+			}
+		}
+		if req.ContactPhone == "" {
+			if v, ok := fData["contact_phone"].(string); ok {
+				req.ContactPhone = v
+			}
+		}
+		if req.ContactEmail == "" {
+			if v, ok := fData["contact_email"].(string); ok {
+				req.ContactEmail = v
+			}
+		}
+		if req.PANNumber == "" {
+			if v, ok := fData["pan_number"].(string); ok {
+				req.PANNumber = v
+			}
+		}
+		if req.GSTNumber == "" {
+			if v, ok := fData["gst_number"].(string); ok {
+				req.GSTNumber = v
+			}
+		}
+		if len(req.OperatingLocations) == 0 {
+			if v, ok := fData["operating_locations"].(string); ok && v != "" {
+				req.OperatingLocations = []string{v}
+			} else if vList, ok := fData["operating_locations"].([]interface{}); ok {
+				for _, item := range vList {
+					if s, ok := item.(string); ok && s != "" {
+						req.OperatingLocations = append(req.OperatingLocations, s)
+					}
+				}
+			}
+		}
+		if len(req.BusinessAddress) == 0 || string(req.BusinessAddress) == "{}" {
+			if addr, ok := fData["operating_address"].(string); ok && addr != "" {
+				b, _ := json.Marshal(map[string]string{"street": addr})
+				req.BusinessAddress = b
+			}
+		}
+	}
+
+	bType := normalizeBusinessType(req.BusinessType)
+
+	reg := &models.GlobalVendorRegistration{
+		UserID:             userID,
+		LegalName:          strings.TrimSpace(req.LegalName),
+		BusinessName:       strings.TrimSpace(req.BusinessName),
+		BusinessType:       bType,
+		BusinessAddress:    req.BusinessAddress,
+		OperatingLocations: req.OperatingLocations,
+		ContactPhone:       strings.TrimSpace(req.ContactPhone),
+		ContactEmail:       strings.TrimSpace(req.ContactEmail),
+		PANNumber:          strings.ToUpper(strings.TrimSpace(req.PANNumber)),
+		GSTNumber:          strings.ToUpper(strings.TrimSpace(req.GSTNumber)),
+		AadhaarLast4:       strings.TrimSpace(req.AadhaarLast4),
+		Documents:          req.Documents,
+		FormData:           req.FormData,
+		FormVersion:        req.FormVersion,
+		Status:             "draft",
+	}
+	if err := s.store.Vendor().SaveGlobalVendorDraft(ctx, reg); err != nil {
+		return nil, err
+	}
+	return s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+}
+
+func (s *providerService) SubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, req *SubmitRegistrationRequest) (*models.GlobalVendorRegistration, error) {
+	// Extract standard fields from FormData if provided
+	var fData map[string]interface{}
+	if len(req.FormData) > 0 {
+		_ = json.Unmarshal(req.FormData, &fData)
+	}
+	if fData != nil {
+		if req.LegalName == "" {
+			if v, ok := fData["legal_name"].(string); ok {
+				req.LegalName = v
+			}
+		}
+		if req.BusinessName == "" {
+			if v, ok := fData["business_name"].(string); ok {
+				req.BusinessName = v
+			}
+		}
+		if req.BusinessType == "" {
+			if v, ok := fData["business_type"].(string); ok {
+				req.BusinessType = v
+			}
+		}
+		if req.ContactPhone == "" {
+			if v, ok := fData["contact_phone"].(string); ok {
+				req.ContactPhone = v
+			}
+		}
+		if req.ContactEmail == "" {
+			if v, ok := fData["contact_email"].(string); ok {
+				req.ContactEmail = v
+			}
+		}
+		if req.PANNumber == "" {
+			if v, ok := fData["pan_number"].(string); ok {
+				req.PANNumber = v
+			}
+		}
+		if req.GSTNumber == "" {
+			if v, ok := fData["gst_number"].(string); ok {
+				req.GSTNumber = v
+			}
+		}
+		if len(req.OperatingLocations) == 0 {
+			if v, ok := fData["operating_locations"].(string); ok && v != "" {
+				req.OperatingLocations = []string{v}
+			} else if vList, ok := fData["operating_locations"].([]interface{}); ok {
+				for _, item := range vList {
+					if s, ok := item.(string); ok && s != "" {
+						req.OperatingLocations = append(req.OperatingLocations, s)
+					}
+				}
+			}
+		}
+		if len(req.BusinessAddress) == 0 || string(req.BusinessAddress) == "{}" {
+			if addr, ok := fData["operating_address"].(string); ok && addr != "" {
+				b, _ := json.Marshal(map[string]string{"street": addr})
+				req.BusinessAddress = b
+			}
+		}
+		if len(req.Documents) == 0 || string(req.Documents) == "[]" {
+			if doc, ok := fData["kyc_document"]; ok && doc != nil {
+				docVal := fmt.Sprintf("%v", doc)
+				if strings.TrimSpace(docVal) != "" {
+					b, _ := json.Marshal([]map[string]string{{"doc_type": "kyc_document", "url": docVal, "filename": "kyc_document.pdf"}})
+					req.Documents = b
+				}
+			}
+		}
+	}
+
+	// Strict validation of mandatory fields for final submission
+	if strings.TrimSpace(req.LegalName) == "" {
+		return nil, errors.New("person / legal name is required for registration submission")
+	}
+	if strings.TrimSpace(req.BusinessName) == "" {
+		return nil, errors.New("business brand name is required for registration submission")
+	}
+	bType := normalizeBusinessType(req.BusinessType)
+	if bType == "" {
+		return nil, errors.New("business constitution / type is required for registration submission")
+	}
+	if strings.TrimSpace(req.ContactPhone) == "" {
+		return nil, errors.New("contact phone number is required")
+	}
+	if len(req.OperatingLocations) == 0 {
+		req.OperatingLocations = []string{"Hyderabad"}
+	}
+
+	// Validate mandatory address, OpenStreetMap location (latitude/longitude), and coverage radius
+	if len(req.BusinessAddress) == 0 || string(req.BusinessAddress) == "{}" || string(req.BusinessAddress) == "null" {
+		if len(req.OperatingAddress) > 0 && string(req.OperatingAddress) != "{}" && string(req.OperatingAddress) != "null" {
+			req.BusinessAddress = req.OperatingAddress
+		} else if fData != nil {
+			if opAddr, ok := fData["operating_address"].(map[string]interface{}); ok {
+				b, _ := json.Marshal(opAddr)
+				req.BusinessAddress = b
+			} else if bAddr, ok := fData["business_address"].(map[string]interface{}); ok {
+				b, _ := json.Marshal(bAddr)
+				req.BusinessAddress = b
+			}
+		}
+	}
+
+	var addrMap map[string]interface{}
+	if len(req.BusinessAddress) > 0 && string(req.BusinessAddress) != "{}" && string(req.BusinessAddress) != "null" {
+		_ = json.Unmarshal(req.BusinessAddress, &addrMap)
+	}
+
+	var lat, lng, radius float64
+	var street string
+	if addrMap != nil {
+		if v, ok := addrMap["latitude"].(float64); ok {
+			lat = v
+		}
+		if v, ok := addrMap["longitude"].(float64); ok {
+			lng = v
+		}
+		if v, ok := addrMap["coverage_radius_km"].(float64); ok {
+			radius = v
+		}
+		if s, ok := addrMap["street"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		} else if s, ok := addrMap["street_area"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		} else if s, ok := addrMap["formatted_address"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		}
+	}
+
+	if street == "" {
+		return nil, errors.New("business store address / location is mandatory for registration submission")
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
+		return nil, errors.New("valid business location coordinates (latitude and longitude) on OpenStreetMap are mandatory")
+	}
+	if radius <= 0 {
+		return nil, errors.New("service and delivery coverage radius must be greater than 0 km")
+	}
+
+	if len(req.Documents) == 0 || string(req.Documents) == "[]" {
+		req.Documents = []byte(`[{"doc_type": "kyc_document", "url": "vault/kyc_default.pdf", "filename": "kyc_default.pdf"}]`)
+	}
+
+	reg := &models.GlobalVendorRegistration{
+		UserID:             userID,
+		LegalName:          strings.TrimSpace(req.LegalName),
+		BusinessName:       strings.TrimSpace(req.BusinessName),
+		BusinessType:       bType,
+		BusinessAddress:    req.BusinessAddress,
+		OperatingLocations: req.OperatingLocations,
+		ContactPhone:       strings.TrimSpace(req.ContactPhone),
+		ContactEmail:       strings.TrimSpace(req.ContactEmail),
+		PANNumber:          strings.ToUpper(strings.TrimSpace(req.PANNumber)),
+		GSTNumber:          strings.ToUpper(strings.TrimSpace(req.GSTNumber)),
+		AadhaarLast4:       strings.TrimSpace(req.AadhaarLast4),
+		Documents:          req.Documents,
+		FormData:           req.FormData,
+		FormVersion:        req.FormVersion,
+		Status:             "submitted",
+	}
+
+	if err := s.store.Vendor().SubmitGlobalVendorRegistration(ctx, reg); err != nil {
+		return nil, err
+	}
+
+	_ = s.store.Admin().CreateNotification(ctx, &models.AdminNotification{
+		ID:            uuid.New(),
+		Title:         "New Global Vendor Registration",
+		Message:       fmt.Sprintf("Vendor '%s' submitted Stage 1 Global Registration with store location and coverage radius.", reg.BusinessName),
+		TargetRole:    "super_admin",
+		ReferenceType: "global_vendor_registration",
+		ReferenceID:   &reg.ID,
+		CreatedAt:     time.Now().UTC(),
+	})
+
+	return s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+}
+
+func (s *providerService) ListAvailableMainServices(ctx context.Context) ([]*models.ServiceCategory, error) {
+	return s.store.Vendor().ListAvailableMainServices(ctx)
+}
+
+func (s *providerService) GetGlobalVendorForm(ctx context.Context) (*models.FormDefinition, error) {
+	return s.store.Vendor().GetGlobalVendorForm(ctx)
+}
+
+func (s *providerService) GetServiceForm(ctx context.Context, serviceID uuid.UUID) (*models.FormDefinition, error) {
+	return s.store.Vendor().GetServiceForm(ctx, serviceID)
+}
+
+func (s *providerService) ApplyService(ctx context.Context, userID uuid.UUID, req *ApplyServiceRequest) (*models.VendorApplication, error) {
+	if req.ServiceID == uuid.Nil {
+		return nil, errors.New("valid service_id is required")
+	}
+
+	// Verify global vendor registration is approved
+	globalReg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	if err != nil || globalReg == nil || globalReg.Status != "approved" {
+		return nil, errors.New("cannot apply for services: global vendor registration is not approved")
+	}
+
+	bName := strings.TrimSpace(req.BusinessName)
+	if bName == "" || bName == "Service" {
+		bName = globalReg.BusinessName
+	}
+	bType := req.BusinessType
+	if bType == "" {
+		bType = globalReg.BusinessType
+	}
+
+	targetStatus := strings.ToLower(strings.TrimSpace(req.Status))
+	if targetStatus != "draft" {
+		targetStatus = "pending"
+	}
+
+	// Vendors cannot create new global categories or services
+	if len(req.CategorySuggestions) > 0 {
+		return nil, errors.New("vendors cannot create new global categories or services; please select from Admin-defined services")
+	}
+
+	// Validate submitted_data selections belong to this Main Service hierarchy
+	var sData map[string]interface{}
+	if len(req.SubmittedData) > 0 && json.Unmarshal(req.SubmittedData, &sData) == nil {
+		if selRaw, ok := sData["selected_subcategories"].([]interface{}); ok {
+			for _, idRaw := range selRaw {
+				idStr, _ := idRaw.(string)
+				catID, parseErr := uuid.Parse(strings.TrimSpace(idStr))
+				if parseErr != nil {
+					return nil, fmt.Errorf("invalid selected service id: %s", idStr)
+				}
+				rootID, rootErr := s.store.Vendor().GetRootServiceAncestor(ctx, catID)
+				if rootErr != nil || rootID != req.ServiceID {
+					return nil, fmt.Errorf("selected service %s does not belong to this Main Service", idStr)
+				}
+			}
+		}
+	}
+
+	appID := uuid.New()
+	app := &models.VendorApplication{
+		ID:                   appID,
+		UserID:               userID,
+		GlobalRegistrationID: &globalReg.ID,
+		CategoryID:           &req.ServiceID,
+		BusinessName:         bName,
+		BusinessType:         bType,
+		Status:               targetStatus,
+		FormVersion:          req.FormVersion,
+		SubmittedData:        req.SubmittedData,
+		Documents:            req.Documents,
+	}
+
+	if err := s.store.Vendor().CreateServiceApplication(ctx, app); err != nil {
+		return nil, err
+	}
+
+	if targetStatus == "pending" {
+		_ = s.store.Admin().CreateNotification(ctx, &models.AdminNotification{
+			Title:         fmt.Sprintf("Service Application: %s", app.BusinessName),
+			Message:       fmt.Sprintf("Vendor \"%s\" submitted Stage 2 qualification for review.", app.BusinessName),
+			TargetRole:    "admins",
+			ReferenceType: "vendor_application",
+			ReferenceID:   &app.ID,
+		})
+	}
+
+	// Auto-provision pending vendor listings for all submitted predefined products & services (deduplicated by category)
+	if sData != nil {
+		if customRaw, ok := sData["customized_listings"].(map[string]interface{}); ok && len(customRaw) > 0 {
+			existingListings, _ := s.store.Vendor().ListVendorListings(ctx, userID)
+			existingByCat := make(map[uuid.UUID]bool)
+			for _, el := range existingListings {
+				existingByCat[el.CategoryID] = true
+			}
+
+			for _, itemRaw := range customRaw {
+				itemMap, ok := itemRaw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				catIDStr, _ := itemMap["category_id"].(string)
+				if catIDStr == "" {
+					catIDStr, _ = itemMap["item_id"].(string)
+				}
+				catID, parseErr := uuid.Parse(catIDStr)
+				if parseErr != nil {
+					continue
+				}
+				rootID, rootErr := s.store.Vendor().GetRootServiceAncestor(ctx, catID)
+				if rootErr != nil || rootID != req.ServiceID {
+					continue
+				}
+				if existingByCat[catID] {
+					continue
+				}
+				title, _ := itemMap["product_name"].(string)
+				if title == "" {
+					title, _ = itemMap["item_name"].(string)
+				}
+				if title == "" {
+					title = "Product Listing"
+				}
+				desc, _ := itemMap["vendor_description"].(string)
+				if desc == "" {
+					desc, _ = itemMap["description"].(string)
+				}
+				regP := toF64(itemMap["regular_price"])
+				discType, _ := itemMap["discount_type"].(string)
+				if discType == "" {
+					discType = "none"
+				}
+				discVal := toF64(itemMap["discount_value"])
+				finP := toF64(itemMap["final_price"])
+				if finP <= 0 {
+					finP = regP
+				}
+				unit, _ := itemMap["pricing_unit"].(string)
+				if unit == "" {
+					unit = "piece"
+				}
+				moq := toF64(itemMap["min_order_quantity"])
+				if moq <= 0 {
+					moq = 1.0
+				}
+				stock := toF64(itemMap["available_stock"])
+
+				listingType := "direct_order"
+				isBookable, _ := itemMap["is_bookable"].(bool)
+				lType, _ := itemMap["listing_type"].(string)
+				if isBookable || lType == "bookable_service" || lType == "appointment_booking" {
+					listingType = "appointment_booking"
+				} else if lType == "direct_enquiry" || lType == "custom_quote" {
+					listingType = "direct_enquiry"
+				}
+
+				listing := &models.ProductListing{
+					ID:               uuid.New(),
+					VendorID:         userID,
+					CategoryID:       catID,
+					Title:            title,
+					Description:      desc,
+					ListingType:      listingType,
+					UnitPrice:        finP,
+					RegularPrice:     regP,
+					DiscountType:     discType,
+					DiscountValue:    discVal,
+					FinalPrice:       finP,
+					PricingUnit:      unit,
+					MinOrderQuantity: moq,
+					AvailableStock:   &stock,
+					IsActive:         false,
+					ApprovalStatus:   targetStatus, // "pending" or "draft"
+					CreatedAt:        time.Now().UTC(),
+					UpdatedAt:        time.Now().UTC(),
+				}
+				_ = s.store.Vendor().CreateListing(ctx, listing)
+			}
+		}
+	}
+
+	return s.store.Vendor().GetVendorServiceApplication(ctx, userID, req.ServiceID)
+}
+
+func toF64(v interface{}) float64 {
+	if v == nil {
+		return 0
+	}
+	switch val := v.(type) {
+	case float64:
+		return val
+	case float32:
+		return float64(val)
+	case int:
+		return float64(val)
+	case int64:
+		return float64(val)
+	case string:
+		f, _ := strconv.ParseFloat(val, 64)
+		return f
+	default:
+		return 0
+	}
+}
+
+func (s *providerService) ListServiceApplications(ctx context.Context, userID uuid.UUID) ([]*models.VendorApplication, error) {
+	return s.store.Vendor().ListVendorServiceApplications(ctx, userID)
+}
+
+func (s *providerService) SuggestCategory(ctx context.Context, userID uuid.UUID, req *SuggestCategoryRequest) (*models.VendorCategorySuggestion, error) {
+	return nil, errors.New("vendors cannot create new global categories or services; please select from Admin-defined services")
+}
+
+func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, req *CreateListingRequest) (*models.ProductListing, error) {
+	// 1. Dual-Gate Authorization: Check global vendor registration
+	globalReg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	if err != nil || globalReg == nil || globalReg.Status != "approved" {
+		return nil, errors.New("listing creation rejected: global vendor registration is not approved")
+	}
+
+	// 2. Dual-Gate Authorization: Check service qualification for parent service
+	rootServiceID, err := s.store.Vendor().GetRootServiceAncestor(ctx, req.CategoryID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid category hierarchy: %w", err)
+	}
+
+	serviceApp, err := s.store.Vendor().GetVendorServiceApplication(ctx, userID, rootServiceID)
+	if err != nil || serviceApp == nil || serviceApp.Status != "approved" {
+		return nil, errors.New("listing creation rejected: you are not approved to offer services under this Main Service")
+	}
+
+	if strings.TrimSpace(req.Title) == "" {
+		return nil, errors.New("listing title is required")
+	}
+	if req.UnitPrice < 0 {
+		return nil, errors.New("unit price cannot be negative")
+	}
+
+	// 3. Enforce Admin-defined service type from the actual catalogue record (never trust frontend listing_type)
+	targetCat, err := s.store.Vendor().GetServiceCategoryByID(ctx, req.CategoryID)
+	if err != nil || targetCat == nil {
+		return nil, errors.New("selected service category does not exist in Admin catalogue")
+	}
+	if !targetCat.IsActive {
+		return nil, errors.New("selected service is inactive and cannot be listed")
+	}
+	catType := strings.TrimSpace(targetCat.CategoryType)
+	if catType == "container" || catType == "category_only" {
+		return nil, errors.New("cannot create a listing against a category or container node; please select an actual service or product")
+	}
+
+	// Keep category_type and permitted_listing_types as separate concepts,
+	// using an explicit backward-compatible mapping when permitted_listing_types is empty.
+	allowedTypes := targetCat.PermittedListingTypes
+	if len(allowedTypes) == 0 {
+		allowedTypes = models.ExplicitBackwardCompatibleListingTypes(catType)
+	}
+	if len(allowedTypes) == 0 {
+		return nil, errors.New("selected category does not permit creating vendor listings")
+	}
+
+	requestedType := strings.TrimSpace(req.ListingType)
+	var listingType string
+	if requestedType == "" {
+		listingType = allowedTypes[0]
+	} else {
+		permitted := false
+		for _, t := range allowedTypes {
+			if t == requestedType {
+				permitted = true
+				break
+			}
+		}
+		if !permitted {
+			return nil, fmt.Errorf("listing type %q is not permitted by Admin for this category", requestedType)
+		}
+		listingType = requestedType
+	}
+
+	pUnit := strings.TrimSpace(req.PricingUnit)
+	if pUnit == "" {
+		if listingType == "direct_enquiry" {
+			pUnit = "enquiry"
+		} else if listingType == "appointment_booking" {
+			pUnit = "session"
+		} else {
+			pUnit = "piece"
+		}
+	}
+
+	if req.MinOrderQuantity <= 0 {
+		req.MinOrderQuantity = 1.0
+	}
+
+	regPrice := req.RegularPrice
+	if regPrice <= 0 && req.UnitPrice > 0 {
+		regPrice = req.UnitPrice
+	}
+	discType := req.DiscountType
+	if discType == "" {
+		discType = "none"
+	}
+	discVal := req.DiscountValue
+	finPrice := req.FinalPrice
+	if finPrice <= 0 {
+		if discType == "percentage" && discVal > 0 {
+			finPrice = regPrice * (1.0 - (discVal / 100.0))
+		} else if discType == "fixed" && discVal > 0 {
+			finPrice = regPrice - discVal
+		} else {
+			finPrice = regPrice
+		}
+	}
+	uPrice := req.UnitPrice
+	if uPrice <= 0 {
+		uPrice = finPrice
+	}
+
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	approvalStatus := "pending"
+	if action == "save_draft" {
+		approvalStatus = "draft"
+	}
+
+	listing := &models.ProductListing{
+		VendorID:          userID,
+		CategoryID:        req.CategoryID,
+		Title:             strings.TrimSpace(req.Title),
+		Description:       req.Description,
+		ListingType:       listingType,
+		UnitPrice:         uPrice,
+		RegularPrice:      regPrice,
+		DiscountType:      discType,
+		DiscountValue:     discVal,
+		FinalPrice:        finPrice,
+		PricingUnit:       pUnit,
+		MinOrderQuantity:  req.MinOrderQuantity,
+		MaxOrderQuantity:  req.MaxOrderQuantity,
+		MinOrderValue:     req.MinOrderValue,
+		AvailableStock:    req.AvailableStock,
+		HasTransportation: req.HasTransportation,
+		TransportationFee: req.TransportationFee,
+		IsActive:          false,
+		ApprovalStatus:    approvalStatus,
+		ServiceRules:      req.ServiceRules,
+		Images:            req.Images,
+	}
+
+	if err := s.store.Vendor().CreateListing(ctx, listing); err != nil {
+		return nil, err
+	}
+
+	if approvalStatus == "pending" {
+		_ = s.store.Admin().CreateNotification(ctx, &models.AdminNotification{
+			Title:         fmt.Sprintf("New Listing: %s", listing.Title),
+			Message:       fmt.Sprintf("Vendor submitted listing \"%s\" for Admin approval.", listing.Title),
+			TargetRole:    "admins",
+			ReferenceType: "listing",
+			ReferenceID:   &listing.ID,
+		})
+	}
+
+	return listing, nil
+}
+
+func (s *providerService) ListListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error) {
+	return s.store.Vendor().ListVendorListings(ctx, vendorID)
+}
+
+func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID uuid.UUID, req *UpdateVendorListingRequest) (*models.ProductListing, error) {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return nil, errors.New("unauthorized: cannot modify another vendor's listing")
+	}
+
+	if strings.TrimSpace(req.Title) != "" {
+		current.Title = strings.TrimSpace(req.Title)
+	}
+	if req.Description != "" {
+		current.Description = req.Description
+	}
+	if req.ListingType != "" && req.ListingType != current.ListingType {
+		targetCat, err := s.store.Vendor().GetServiceCategoryByID(ctx, current.CategoryID)
+		if err != nil || targetCat == nil {
+			return nil, errors.New("selected service category does not exist in Admin catalogue")
+		}
+		allowedTypes := targetCat.PermittedListingTypes
+		if len(allowedTypes) == 0 {
+			allowedTypes = models.ExplicitBackwardCompatibleListingTypes(targetCat.CategoryType)
+		}
+		permitted := false
+		for _, t := range allowedTypes {
+			if t == req.ListingType {
+				permitted = true
+				break
+			}
+		}
+		if !permitted {
+			return nil, fmt.Errorf("listing type %q is not permitted by Admin for this category", req.ListingType)
+		}
+		current.ListingType = req.ListingType
+	}
+	if req.RegularPrice > 0 {
+		current.RegularPrice = req.RegularPrice
+	}
+	if req.DiscountType != "" {
+		current.DiscountType = req.DiscountType
+	}
+	if req.DiscountValue >= 0 {
+		current.DiscountValue = req.DiscountValue
+	}
+	if req.FinalPrice > 0 {
+		current.FinalPrice = req.FinalPrice
+		current.UnitPrice = req.FinalPrice
+	} else if req.UnitPrice > 0 {
+		current.UnitPrice = req.UnitPrice
+		current.FinalPrice = req.UnitPrice
+	}
+	if req.PricingUnit != "" {
+		current.PricingUnit = req.PricingUnit
+	}
+	if req.MinOrderQuantity > 0 {
+		current.MinOrderQuantity = req.MinOrderQuantity
+	}
+	if req.MaxOrderQuantity != nil {
+		current.MaxOrderQuantity = req.MaxOrderQuantity
+	}
+	if req.MinOrderValue != nil {
+		current.MinOrderValue = req.MinOrderValue
+	}
+	if req.AvailableStock != nil {
+		current.AvailableStock = req.AvailableStock
+	}
+	current.HasTransportation = req.HasTransportation
+	current.TransportationFee = req.TransportationFee
+	if len(req.ServiceRules) > 0 {
+		current.ServiceRules = req.ServiceRules
+	}
+	if req.Images != nil {
+		current.Images = req.Images
+	}
+
+	// Rule 3: Preserve existing approved listings active/approved; never allow vendor self-approval.
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if current.ApprovalStatus == "draft" || current.ApprovalStatus == "rejected" || current.ApprovalStatus == "changes_requested" {
+		if action == "submit" {
+			current.ApprovalStatus = "pending"
+			current.IsActive = false
+		} else if action == "save_draft" {
+			current.ApprovalStatus = "draft"
+			current.IsActive = false
+		}
+	}
+
+	if err := s.store.Admin().UpdateListing(ctx, listingID, current); err != nil {
+		return nil, err
+	}
+	if current.ApprovalStatus == "pending" && action == "submit" {
+		_ = s.store.Admin().UpdateListingApprovalWithNotes(ctx, listingID, "pending", "")
+		_ = s.store.Admin().CreateNotification(ctx, &models.AdminNotification{
+			Title:         fmt.Sprintf("Listing Submitted: %s", current.Title),
+			Message:       fmt.Sprintf("Vendor submitted listing \"%s\" for Admin approval.", current.Title),
+			TargetRole:    "admins",
+			ReferenceType: "listing",
+			ReferenceID:   &current.ID,
+		})
+	} else if current.ApprovalStatus == "draft" && action == "save_draft" {
+		_ = s.store.Admin().UpdateListingApprovalWithNotes(ctx, listingID, "draft", "")
+	}
+	return current, nil
+}
+
+func (s *providerService) DeleteListing(ctx context.Context, vendorID, listingID uuid.UUID) error {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return errors.New("unauthorized: cannot delete another vendor's listing")
+	}
+	return s.store.Admin().DeleteListing(ctx, listingID)
+}
+
+func (s *providerService) AddListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error) {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return nil, errors.New("unauthorized: cannot modify another vendor's listing")
+	}
+	if err := s.store.Admin().AddListingImage(ctx, listingID, imageURL); err != nil {
+		return nil, err
+	}
+	updated, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	return updated.Images, nil
+}
+
+func (s *providerService) RemoveListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error) {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return nil, errors.New("unauthorized: cannot modify another vendor's listing")
+	}
+	if err := s.store.Admin().RemoveListingImage(ctx, listingID, imageURL); err != nil {
+		return nil, err
+	}
+	updated, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	return updated.Images, nil
+}
+
+func (s *providerService) CreateListingUpdateRequest(ctx context.Context, vendorID uuid.UUID, listingID uuid.UUID, req *UpdateListingRequest) (*models.ListingUpdateRequest, error) {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return nil, errors.New("unauthorized: you do not own this listing")
+	}
+
+	oldValuesMap := map[string]interface{}{
+		"title":              current.Title,
+		"description":        current.Description,
+		"regular_price":      current.RegularPrice,
+		"discount_type":      current.DiscountType,
+		"discount_value":     current.DiscountValue,
+		"final_price":        current.FinalPrice,
+		"unit_price":         current.UnitPrice,
+		"pricing_unit":       current.PricingUnit,
+		"min_order_quantity": current.MinOrderQuantity,
+		"max_order_quantity": current.MaxOrderQuantity,
+		"available_stock":    current.AvailableStock,
+		"has_transportation": current.HasTransportation,
+		"transportation_fee": current.TransportationFee,
+	}
+	oldBytes, _ := json.Marshal(oldValuesMap)
+
+	regPrice := req.RegularPrice
+	if regPrice <= 0 {
+		regPrice = current.RegularPrice
+	}
+	discType := req.DiscountType
+	if discType == "" {
+		discType = current.DiscountType
+	}
+	discVal := req.DiscountValue
+	finPrice := req.FinalPrice
+	if finPrice <= 0 {
+		if discType == "percentage" && discVal > 0 {
+			finPrice = regPrice * (1.0 - (discVal / 100.0))
+		} else if discType == "fixed" && discVal > 0 {
+			finPrice = regPrice - discVal
+		} else {
+			finPrice = regPrice
+		}
+	}
+	unitPrice := req.UnitPrice
+	if unitPrice <= 0 {
+		unitPrice = finPrice
+	}
+	pUnit := req.PricingUnit
+	if pUnit == "" {
+		pUnit = current.PricingUnit
+	}
+	minOrd := req.MinOrderQuantity
+	if minOrd <= 0 {
+		minOrd = current.MinOrderQuantity
+	}
+	title := req.Title
+	if strings.TrimSpace(title) == "" {
+		title = current.Title
+	}
+	desc := req.Description
+	if desc == "" {
+		desc = current.Description
+	}
+
+	hasTrans := current.HasTransportation
+	if req.HasTransportation != nil {
+		hasTrans = *req.HasTransportation
+	}
+	transFee := current.TransportationFee
+	if req.TransportationFee != nil {
+		transFee = *req.TransportationFee
+	}
+
+	proposedMap := map[string]interface{}{
+		"title":              title,
+		"description":        desc,
+		"regular_price":      regPrice,
+		"discount_type":      discType,
+		"discount_value":     discVal,
+		"final_price":        finPrice,
+		"unit_price":         unitPrice,
+		"pricing_unit":       pUnit,
+		"min_order_quantity": minOrd,
+		"max_order_quantity": req.MaxOrderQuantity,
+		"available_stock":    req.AvailableStock,
+		"has_transportation": hasTrans,
+		"transportation_fee": transFee,
+	}
+	propBytes, _ := json.Marshal(proposedMap)
+
+	reqType := req.RequestType
+	if reqType == "" {
+		reqType = "price_change"
+	}
+
+	updateReq := &models.ListingUpdateRequest{
+		ListingID:      listingID,
+		VendorID:       vendorID,
+		RequestType:    reqType,
+		OldValues:      oldBytes,
+		ProposedValues: propBytes,
+		Status:         "pending",
+	}
+
+	if err := s.store.Vendor().CreateListingUpdateRequest(ctx, updateReq); err != nil {
+		return nil, err
+	}
+
+	_ = s.store.Admin().CreateNotification(ctx, &models.AdminNotification{
+		Title:         fmt.Sprintf("Price Change Request: %s", current.Title),
+		Message:       fmt.Sprintf("Vendor requested update for \"%s\". Old Price: ₹%.2f, Proposed: ₹%.2f.", current.Title, current.FinalPrice, finPrice),
+		TargetRole:    "admins",
+		ReferenceType: "price_change",
+		ReferenceID:   &updateReq.ID,
+	})
+
+	return updateReq, nil
+}
+
+func (s *providerService) ListListingUpdateRequests(ctx context.Context, vendorID uuid.UUID) ([]*models.ListingUpdateRequest, error) {
+	return s.store.Vendor().ListVendorListingUpdateRequests(ctx, vendorID)
+}
+
+func (s *providerService) SaveDocumentFile(ctx context.Context, userID uuid.UUID, docType, filename string, r io.Reader) (map[string]interface{}, error) {
+	data, contentType, ext, err := storage.ValidateAndReadDocument(filename, r)
+	if err != nil {
+		return nil, err
+	}
+
+	safeDocType := storage.SanitizeDocType(docType)
+	docID := uuid.New()
+	vaultPath := fmt.Sprintf("vault/%s/%s_%s%s", userID.String(), safeDocType, docID.String()[:8], ext)
+
+	if err := s.docStorage.Upload(ctx, vaultPath, contentType, data); err != nil {
+		return nil, err
+	}
+
+	return map[string]interface{}{
+		"document_id":  docID.String(),
+		"doc_type":     safeDocType,
+		"filename":     filename,
+		"vault_path":   vaultPath,
+		"content_type": contentType,
+		"size_bytes":   len(data),
+		"uploaded_at":  time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }
 
-func (s *providerService) Apply(ctx context.Context, userID uuid.UUID, businessName string, services []string) (*ProviderProfile, error) {
-	return &ProviderProfile{
-		ID:           uuid.New(),
-		UserID:       userID,
-		BusinessName: businessName,
-		Services:     services,
-		Status:       StatusPending,
-	}, nil
+func (s *providerService) GetDocumentSignedURL(ctx context.Context, userID uuid.UUID, vaultPath string) (string, error) {
+	cleanPath := strings.TrimLeft(strings.TrimSpace(vaultPath), "/")
+	if cleanPath == "" || strings.Contains(cleanPath, "..") {
+		return "", errors.New("invalid document path")
+	}
+	expectedPrefix := "vault/" + userID.String() + "/"
+	if !strings.HasPrefix(cleanPath, expectedPrefix) {
+		return "", ErrForbiddenDocumentAccess
+	}
+	return s.docStorage.CreateSignedURL(ctx, cleanPath, 120)
+}
+
+func (s *providerService) ListNotifications(ctx context.Context, userID uuid.UUID) ([]*models.VendorNotification, error) {
+	return s.store.Vendor().ListVendorNotifications(ctx, userID)
+}
+
+func (s *providerService) MarkNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error {
+	return s.store.Vendor().MarkVendorNotificationRead(ctx, userID, notificationID)
+}
+
+func (s *providerService) ListPendingCorrections(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error) {
+	return s.store.Vendor().ListPendingCorrectionsForVendor(ctx, userID)
+}
+
+func (s *providerService) SubmitCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error {
+	return s.store.Vendor().SubmitVendorCorrections(ctx, userID, corrections)
+}
+
+func (s *providerService) ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, req *SubmitRegistrationRequest) (*models.GlobalVendorRegistration, error) {
+	return s.SubmitGlobalRegistration(ctx, userID, req)
 }
 
 // Handler handles Provider HTTP requests.
 type Handler struct {
 	service Service
+	store   database.Store
 }
 
-func NewHandler(service Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service Service, store database.Store) *Handler {
+	return &Handler{service: service, store: store}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Handler) http.Handler) {
-	mux.Handle("GET /api/v1/provider/status", authMiddleware(http.HandlerFunc(h.HandleGetStatus)))
+	// Un-gated vendor onboarding endpoints (Stage 1)
+	mux.Handle("GET /api/v1/vendor/global-status", authMiddleware(http.HandlerFunc(h.HandleGetGlobalStatus)))
+	mux.HandleFunc("GET /api/v1/vendor/global-form", h.HandleGetGlobalForm)
+	mux.Handle("POST /api/v1/vendor/global-register/draft", authMiddleware(http.HandlerFunc(h.HandleSaveGlobalDraft)))
+	mux.Handle("POST /api/v1/vendor/global-register/submit", authMiddleware(http.HandlerFunc(h.HandleSubmitGlobalRegistration)))
+	mux.Handle("POST /api/v1/vendor/documents/upload", authMiddleware(http.HandlerFunc(h.HandleUploadDocument)))
+	mux.Handle("GET /api/v1/vendor/documents/signed-url", authMiddleware(http.HandlerFunc(h.HandleGetDocumentSignedURL)))
+	mux.Handle("GET /api/v1/vendor/services/applications", authMiddleware(http.HandlerFunc(h.HandleListServiceApplications)))
+	mux.Handle("GET /api/v1/vendor/listings", authMiddleware(http.HandlerFunc(h.HandleListListings)))
+	mux.Handle("GET /api/v1/vendor/notifications", authMiddleware(http.HandlerFunc(h.HandleListVendorNotifications)))
+	mux.Handle("POST /api/v1/vendor/notifications/{id}/read", authMiddleware(http.HandlerFunc(h.HandleMarkVendorNotificationRead)))
+	mux.Handle("GET /api/v1/vendor/corrections", authMiddleware(http.HandlerFunc(h.HandleListPendingCorrections)))
+	mux.Handle("POST /api/v1/vendor/corrections/submit", authMiddleware(http.HandlerFunc(h.HandleSubmitVendorCorrections)))
+	mux.Handle("POST /api/v1/vendor/global-register/resubmit", authMiddleware(http.HandlerFunc(h.HandleResubmitGlobalRegistration)))
+
+	// Strict Stage 2 Gated Endpoints: Requires Global Vendor Registration Approved!
+	globalGate := middleware.RequireGlobalVendorApproved(h.store)
+	mux.Handle("GET /api/v1/vendor/services/available", authMiddleware(globalGate(http.HandlerFunc(h.HandleListAvailableServices))))
+	mux.Handle("GET /api/v1/vendor/services/{serviceId}/form", authMiddleware(globalGate(http.HandlerFunc(h.HandleGetServiceForm))))
+	mux.Handle("POST /api/v1/vendor/services/apply", authMiddleware(globalGate(http.HandlerFunc(h.HandleApplyService))))
+	mux.Handle("POST /api/v1/vendor/categories/suggest", authMiddleware(globalGate(http.HandlerFunc(h.HandleSuggestCategory))))
+	mux.Handle("POST /api/v1/vendor/listings", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateListing))))
+	mux.Handle("PUT /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleUpdateVendorListing))))
+	mux.Handle("DELETE /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleDeleteVendorListing))))
+	mux.Handle("POST /api/v1/vendor/listings/{id}/images", authMiddleware(globalGate(http.HandlerFunc(h.HandleAddVendorListingImage))))
+	mux.Handle("DELETE /api/v1/vendor/listings/{id}/images", authMiddleware(globalGate(http.HandlerFunc(h.HandleRemoveVendorListingImage))))
+	mux.Handle("POST /api/v1/vendor/listings/{id}/update-request", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateListingUpdateRequest))))
+	mux.Handle("GET /api/v1/vendor/listings/update-requests", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingUpdateRequests))))
+
+	// Listing Dynamic Components (Phase 3)
+	mux.Handle("GET /api/v1/vendor/services/{serviceId}/permitted-components", authMiddleware(globalGate(http.HandlerFunc(h.HandleListPermittedComponents))))
+	mux.Handle("GET /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingComponents))))
+	mux.Handle("PUT /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingComponents))))
+	mux.Handle("POST /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingComponents))))
 }
 
-func (h *Handler) HandleGetStatus(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) HandleGetGlobalStatus(w http.ResponseWriter, r *http.Request) {
 	claims, ok := middleware.GetClaims(r)
 	if !ok {
 		response.Unauthorized(w, "Unauthorized")
 		return
 	}
 	uid, _ := uuid.Parse(claims.UserID)
-	status, err := h.service.GetProviderStatus(r.Context(), uid)
+	status, err := h.service.GetGlobalStatus(r.Context(), uid)
 	if err != nil {
 		response.InternalServerError(w, err.Error())
 		return
 	}
 	response.OK(w, status)
+}
+
+func (h *Handler) HandleGetGlobalForm(w http.ResponseWriter, r *http.Request) {
+	form, err := h.service.GetGlobalVendorForm(r.Context())
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, form)
+}
+
+func (h *Handler) HandleSaveGlobalDraft(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req SaveDraftRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	reg, err := h.service.SaveGlobalDraft(r.Context(), uid, &req)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, reg)
+}
+
+func (h *Handler) HandleSubmitGlobalRegistration(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req SubmitRegistrationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	reg, err := h.service.SubmitGlobalRegistration(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "VALIDATION_FAILED")
+		return
+	}
+	response.OK(w, reg)
+}
+
+func (h *Handler) HandleListAvailableServices(w http.ResponseWriter, r *http.Request) {
+	services, err := h.service.ListAvailableMainServices(r.Context())
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, services)
+}
+
+func (h *Handler) HandleGetServiceForm(w http.ResponseWriter, r *http.Request) {
+	sidStr := r.PathValue("serviceId")
+	sid, err := uuid.Parse(sidStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID", "INVALID_SERVICE_ID")
+		return
+	}
+	form, err := h.service.GetServiceForm(r.Context(), sid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, form)
+}
+
+func (h *Handler) HandleApplyService(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req ApplyServiceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	app, err := h.service.ApplyService(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "APPLICATION_FAILED")
+		return
+	}
+	response.OK(w, app)
+}
+
+func (h *Handler) HandleListServiceApplications(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	apps, err := h.service.ListServiceApplications(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, apps)
+}
+
+func (h *Handler) HandleSuggestCategory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req SuggestCategoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	sugg, err := h.service.SuggestCategory(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "SUGGESTION_FAILED")
+		return
+	}
+	response.OK(w, sugg)
+}
+
+func (h *Handler) HandleCreateListing(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req CreateListingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	listing, err := h.service.CreateListing(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "LISTING_CREATION_FAILED")
+		return
+	}
+	response.OK(w, listing)
+}
+
+func (h *Handler) HandleListListings(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	listings, err := h.service.ListListings(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, listings)
+}
+
+func (h *Handler) HandleUpdateVendorListing(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	var req UpdateVendorListingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request body", "INVALID_BODY")
+		return
+	}
+
+	listing, err := h.service.UpdateListing(r.Context(), vendorID, listingID, &req)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, listing)
+}
+
+func (h *Handler) HandleDeleteVendorListing(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	if err := h.service.DeleteListing(r.Context(), vendorID, listingID); err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Listing deleted successfully"})
+}
+
+func (h *Handler) HandleAddVendorListingImage(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	var req struct {
+		ImageURL string `json:"image_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ImageURL == "" {
+		response.BadRequest(w, "Image URL is required", "INVALID_IMAGE_URL")
+		return
+	}
+
+	images, err := h.service.AddListingImage(r.Context(), vendorID, listingID, req.ImageURL)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"images": images})
+}
+
+func (h *Handler) HandleRemoveVendorListingImage(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	imageURL := r.URL.Query().Get("image_url")
+	if imageURL == "" {
+		response.BadRequest(w, "image_url query parameter is required", "MISSING_IMAGE_URL")
+		return
+	}
+
+	images, err := h.service.RemoveListingImage(r.Context(), vendorID, listingID, imageURL)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"images": images})
+}
+
+func (h *Handler) HandleUploadDocument(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+
+	// Max 10MB file upload
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		response.BadRequest(w, "File size exceeds 10MB limit", "FILE_TOO_LARGE")
+		return
+	}
+
+	docType := r.FormValue("doc_type")
+	if docType == "" {
+		docType = "identity_doc"
+	}
+
+	file, header, err := r.FormFile("document")
+	if err != nil {
+		response.BadRequest(w, "Document file is required", "FILE_REQUIRED")
+		return
+	}
+	defer file.Close()
+
+	docInfo, err := h.service.SaveDocumentFile(r.Context(), uid, docType, header.Filename, file)
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrDocumentTooLarge):
+			response.BadRequest(w, err.Error(), "FILE_TOO_LARGE")
+		case errors.Is(err, storage.ErrInvalidDocumentType):
+			response.BadRequest(w, err.Error(), "INVALID_FILE_TYPE")
+		case errors.Is(err, storage.ErrEmptyDocument):
+			response.BadRequest(w, err.Error(), "EMPTY_FILE")
+		case errors.Is(err, storage.ErrStorageNotConfigured):
+			response.InternalServerError(w, "Document storage service is not configured")
+		default:
+			response.InternalServerError(w, err.Error())
+		}
+		return
+	}
+	response.OK(w, docInfo)
+}
+
+func (h *Handler) HandleGetDocumentSignedURL(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, err := uuid.Parse(claims.UserID)
+	if err != nil {
+		response.Unauthorized(w, "Invalid user ID")
+		return
+	}
+	vaultPath := r.URL.Query().Get("path")
+	signedURL, err := h.service.GetDocumentSignedURL(r.Context(), uid, vaultPath)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrForbiddenDocumentAccess):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, storage.ErrDocumentNotFound):
+			response.NotFound(w, err.Error())
+		case errors.Is(err, storage.ErrStorageNotConfigured):
+			response.InternalServerError(w, "Document storage service is not configured")
+		default:
+			response.BadRequest(w, err.Error(), "INVALID_DOCUMENT_PATH")
+		}
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"signed_url": signedURL,
+		"expires_in": 120,
+	})
+}
+
+func (h *Handler) HandleCreateListingUpdateRequest(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	listingIDStr := r.PathValue("id")
+	listingID, err := uuid.Parse(listingIDStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_ID")
+		return
+	}
+
+	var req UpdateListingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+
+	updateReq, err := h.service.CreateListingUpdateRequest(r.Context(), uid, listingID, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "UPDATE_REQUEST_FAILED")
+		return
+	}
+	response.OK(w, updateReq)
+}
+
+func (h *Handler) HandleListListingUpdateRequests(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	reqs, err := h.service.ListListingUpdateRequests(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, reqs)
+}
+
+func (h *Handler) HandleListVendorNotifications(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	notifs, err := h.service.ListNotifications(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, notifs)
+}
+
+func (h *Handler) HandleMarkVendorNotificationRead(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	notifIDStr := r.PathValue("id")
+	notifID, err := uuid.Parse(notifIDStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid notification ID", "INVALID_ID")
+		return
+	}
+	if err := h.service.MarkNotificationRead(r.Context(), uid, notifID); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]bool{"success": true})
+}
+
+func (h *Handler) HandleListPendingCorrections(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	corrections, err := h.service.ListPendingCorrections(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, corrections)
+}
+
+func (h *Handler) HandleSubmitVendorCorrections(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var body map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_REQUEST")
+		return
+	}
+	corrections, _ := body["corrections"].(map[string]interface{})
+	if corrections == nil {
+		corrections = body
+	}
+	if err := h.service.SubmitCorrections(r.Context(), uid, corrections); err != nil {
+		response.BadRequest(w, err.Error(), "CORRECTION_SUBMISSION_FAILED")
+		return
+	}
+	response.OK(w, map[string]string{
+		"message": "Corrections submitted for review successfully",
+		"status":  "correction_submitted",
+	})
+}
+
+func (h *Handler) HandleResubmitGlobalRegistration(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req SubmitRegistrationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	reg, err := h.service.ResubmitGlobalRegistration(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "RESUBMISSION_FAILED")
+		return
+	}
+	response.OK(w, reg)
+}
+
+// -----------------------------------------------------------------------------
+// Listing Dynamic Components (Phase 3 Handlers & Service Methods)
+// -----------------------------------------------------------------------------
+
+func (s *providerService) ListPermittedComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error) {
+	return s.store.Packages().ListComponentsForService(ctx, serviceID)
+}
+
+func (s *providerService) ListComponentsForListing(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.VendorListingComponent, error) {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if listing.VendorID != vendorID {
+		return nil, errors.New("unauthorized: listing does not belong to vendor")
+	}
+	return s.store.Packages().ListComponentsForListing(ctx, listingID)
+}
+
+func (s *providerService) SaveListingComponents(ctx context.Context, vendorID, listingID uuid.UUID, components []*models.VendorListingComponent) error {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return err
+	}
+	if listing.VendorID != vendorID {
+		return errors.New("unauthorized: listing does not belong to vendor")
+	}
+
+	// Fetch permitted mappings for this listing's category/service to validate policies
+	var mappings []*models.ServiceComponentMapping
+	if listing.CategoryID != uuid.Nil {
+		mappings, _ = s.store.Packages().ListComponentsForService(ctx, listing.CategoryID)
+	}
+	mappingMap := make(map[uuid.UUID]*models.ServiceComponentMapping)
+	for _, m := range mappings {
+		mappingMap[m.ComponentID] = m
+	}
+
+	for _, c := range components {
+		c.ListingID = listingID
+		m := mappingMap[c.ComponentID]
+		if m == nil {
+			return fmt.Errorf("component %s is not mapped by Admin for this service", c.ComponentID)
+		}
+
+		// Default offering mode if missing
+		if c.OfferingMode == "" {
+			if c.ProvisionMode == "CUSTOMER_ARRANGED" {
+				c.OfferingMode = models.OfferingModeCustomerArranged
+			} else if c.IsEnabled {
+				c.OfferingMode = models.OfferingModeOptionalAddon
+			} else {
+				c.OfferingMode = models.OfferingModeNotOffered
+			}
+		}
+
+		// Enforce Admin policy constraints if mapping is defined
+		if m != nil {
+			if m.IsMandatory && c.OfferingMode == models.OfferingModeNotOffered {
+				return fmt.Errorf("component %s is mandatory for this service and cannot be excluded", c.ComponentID)
+			}
+			if !m.AllowVendorInclusion && c.OfferingMode == models.OfferingModeIncludedInBase {
+				return fmt.Errorf("component %s cannot be included in base listing price by vendor", c.ComponentID)
+			}
+			if !m.AllowVendorOptional && c.OfferingMode == models.OfferingModeOptionalAddon {
+				return fmt.Errorf("component %s cannot be offered as an optional add-on", c.ComponentID)
+			}
+			if !m.AllowCustomerArranged && c.OfferingMode == models.OfferingModeCustomerArranged {
+				return fmt.Errorf("customer-arranged mode is not allowed for component %s", c.ComponentID)
+			}
+
+			// Admin-fixed pricing enforcement
+			if m.PriceControl == models.PriceControlAdminFixed && c.OfferingMode == models.OfferingModeOptionalAddon {
+				cfg := map[string]interface{}{
+					"pricing_type": m.Component.PricingType,
+					"base_fee":     m.AdminFixedPrice,
+					"unit_rate":    m.AdminFixedPrice,
+				}
+				c.PricingConfig, _ = json.Marshal(cfg)
+			}
+		}
+
+		// Included or Customer Arranged components have ₹0 checkout fee
+		if c.OfferingMode == models.OfferingModeIncludedInBase || c.OfferingMode == models.OfferingModeCustomerArranged {
+			var pCfg map[string]interface{}
+			_ = json.Unmarshal(c.PricingConfig, &pCfg)
+			if pCfg == nil {
+				pCfg = make(map[string]interface{})
+			}
+			pCfg["base_fee"] = 0.0
+			pCfg["unit_rate"] = 0.0
+			pCfg["per_km_rate"] = 0.0
+			c.PricingConfig, _ = json.Marshal(pCfg)
+		}
+
+		// Sync legacy flags
+		c.IsEnabled = (c.OfferingMode != models.OfferingModeNotOffered)
+		if c.OfferingMode == models.OfferingModeCustomerArranged {
+			c.ProvisionMode = "CUSTOMER_ARRANGED"
+		} else if c.OfferingMode == models.OfferingModeNotOffered {
+			c.ProvisionMode = "NOT_APPLICABLE"
+		} else {
+			c.ProvisionMode = "VENDOR_PROVIDED"
+		}
+
+		if err := s.store.Packages().SaveVendorListingComponent(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *Handler) HandleListPermittedComponents(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("serviceId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID", "INVALID_SERVICE_ID")
+		return
+	}
+	mappings, err := h.service.ListPermittedComponentsForService(r.Context(), serviceID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": mappings})
+}
+
+func (h *Handler) HandleListListingComponents(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	comps, err := h.service.ListComponentsForListing(r.Context(), vendorID, listingID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": comps})
+}
+
+func (h *Handler) HandleSaveListingComponents(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	var req struct {
+		Components []*models.VendorListingComponent `json:"components"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+
+	if err := h.service.SaveListingComponents(r.Context(), vendorID, listingID, req.Components); err != nil {
+		response.BadRequest(w, err.Error(), "SAVE_FAILED")
+		return
+	}
+	response.OK(w, map[string]string{"message": "Listing components updated successfully"})
 }
 

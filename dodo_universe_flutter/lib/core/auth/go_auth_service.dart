@@ -30,17 +30,24 @@ class GoAuthService implements IAuthService {
 
   GoAuthService({
     required this.apiClient,
-  });
+  }) {
+    _instance = this;
+  }
 
   static GoAuthService? _instance;
   static GoAuthService get instance => _instance ??= GoAuthService.create();
   static set instance(GoAuthService service) => _instance = service;
 
   factory GoAuthService.create({String? baseUrl, ApiClient? client}) {
+    if (_instance != null) {
+      return _instance!;
+    }
     final effectiveBaseUrl = baseUrl ?? AppConfig.current().apiBaseUrl;
-    return GoAuthService(
+    final created = GoAuthService(
       apiClient: client ?? ApiClient(baseUrl: effectiveBaseUrl),
     );
+    _instance = created;
+    return created;
   }
 
   @override
@@ -51,6 +58,52 @@ class GoAuthService implements IAuthService {
 
   @override
   Stream<AuthState> get onAuthStateChange => _authStateController.stream;
+
+  /// Restores session on app startup or browser refresh.
+  /// Returns true if a valid session was restored.
+  Future<bool> restoreSession() async {
+    final access = await apiClient.tokenStorage.getAccessToken();
+    final refresh = await apiClient.tokenStorage.getRefreshToken();
+    if ((access == null || access.isEmpty) &&
+        (refresh == null || refresh.isEmpty)) {
+      return false;
+    }
+
+    apiClient.setTokens(accessToken: access, refreshToken: refresh);
+
+    try {
+      final res = await apiClient.get('/api/v1/auth/me');
+      if (res is Map) {
+        _isRegistrationCompleted = res['is_registration_complete'] == true;
+        _updateLocalUserFromMe(res);
+        _authStateController
+            .add(AuthState(AuthChangeEvent.signedIn, _currentSession));
+        return true;
+      }
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 && refresh != null && refresh.isNotEmpty) {
+        try {
+          final refreshRes = await apiClient.post(
+            '/api/v1/auth/refresh',
+            body: {'refresh_token': refresh},
+          );
+          if (refreshRes is Map) {
+            final authErr = _handleAuthSuccess(refreshRes);
+            if (authErr == null) {
+              _authStateController.add(
+                  AuthState(AuthChangeEvent.tokenRefreshed, _currentSession));
+              return true;
+            }
+          }
+        } catch (_) {
+          await signOut();
+          return false;
+        }
+      }
+    } catch (_) {}
+
+    return _currentUser != null;
+  }
 
   @override
   bool isRegistrationComplete([User? user]) {
@@ -70,7 +123,11 @@ class GoAuthService implements IAuthService {
 
   @override
   Future<bool> getTrustedRegistrationStatus([User? user]) async {
-    if (!apiClient.isAuthenticated) return false;
+    final token =
+        apiClient.accessToken ?? await apiClient.tokenStorage.getAccessToken();
+    if (token == null || token.isEmpty) {
+      return isRegistrationComplete(user);
+    }
     try {
       final res = await apiClient.get('/api/v1/auth/me');
       if (res is Map) {

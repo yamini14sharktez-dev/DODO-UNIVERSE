@@ -26,3 +26,12 @@ This project is a Flutter application backed by Supabase Backend-as-a-Service (B
    - `flutter analyze` in `dodo_universe_flutter`
    - `flutter test` in `dodo_universe_flutter`
    - Test UI / compilation with `flutter build apk --debug`
+
+4. **Permanent Responsive Design Rule**:
+   - Responsiveness is a mandatory, permanent requirement across all DODO Universe applications (Customer App, Vendor App, Admin App).
+   - Every screen, feature, page, component, form, dialog, and table must adapt gracefully across mobile phones (<600px), tablets (600px–1024px), laptops, and desktop monitors (>1024px).
+   - Never build mobile-only or desktop-only layouts postponing responsiveness for later.
+   - Always reuse the unified responsive builders and utilities:
+     - Customer & Vendor App: `dodo_universe_flutter/lib/core/responsive/responsive_layout.dart` (`ResponsiveBuilder`, `ResponsiveContainer`, `ResponsiveRowColumn`).
+     - Admin App: `dodo_universe_admin_flutter/lib/core/responsive.dart` (`AdminResponsiveBuilder`, `AdminResponsiveRowColumn`).
+   - Tables and filter rows must support horizontal scrolling on narrow viewports; dialogs must be constrained with `ConstrainedBox(maxWidth: ...)`; multi-item inputs must collapse into columns on compact viewports.

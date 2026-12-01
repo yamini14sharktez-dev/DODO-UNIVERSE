@@ -1,8 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:dodo_universe/core/api/api_client.dart';
 import 'package:dodo_universe/core/auth/auth_service.dart';
+import 'package:dodo_universe/core/auth/go_auth_service.dart';
 import 'package:dodo_universe/core/theme/app_theme.dart';
 import 'package:dodo_universe/screens/auth/auth_gate.dart';
 import 'package:dodo_universe/screens/auth/welcome_screen.dart';
@@ -94,6 +100,40 @@ User createTestUser({
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    GoAuthService.instance = GoAuthService(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/v1/notifications/summary') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'total_unread': 0}
+              }),
+              200,
+            );
+          }
+          if (request.url.path.contains('/catalog/listings')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'items': []}
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'success': true, 'data': []}),
+            200,
+          );
+        }),
+      ),
+    );
+  });
+
   group('HomeScreen - Authenticated Dashboard Tests', () {
     testWidgets('1. Displays authenticated user full name, phone, and email',
         (tester) async {
@@ -104,10 +144,14 @@ void main() {
       );
       final auth = MockHomeScreenAuth(user: user);
 
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          home: HomeScreen(authService: auth),
+          home: HomeScreen(authService: auth, initialIndex: 3),
         ),
       );
       await tester.pumpAndSettle();
@@ -134,10 +178,14 @@ void main() {
       );
       final auth = MockHomeScreenAuth(user: user);
 
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          home: HomeScreen(authService: auth),
+          home: HomeScreen(authService: auth, initialIndex: 3),
         ),
       );
       await tester.pumpAndSettle();
@@ -190,6 +238,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
+
+      // Switch to Account tab to view account body actions
+      final accountTab = find.text('Account');
+      await tester.tap(accountTab);
+      await tester.pumpAndSettle();
 
       // Tap body logout button
       final bodyLogoutBtn =

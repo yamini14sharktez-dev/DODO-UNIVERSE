@@ -67,3 +67,23 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func TestConfigValidationProductionRequiresSupabaseStorage(t *testing.T) {
+	cfg := &Config{
+		Environment:    "production",
+		DatabaseURL:    "postgres://localhost:5432/dodo",
+		StorageType:    "postgres",
+		JWTSecret:      "a-very-long-production-jwt-secret-key-at-least-32-chars",
+		AllowedOrigins: []string{"https://app.dodouniverse.com"},
+	}
+
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected validation error when SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are missing in production")
+	}
+
+	cfg.SupabaseURL = "https://example.supabase.co"
+	cfg.SupabaseServiceRoleKey = "service-role-key"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("expected valid production config, got %v", err)
+	}
+}
+

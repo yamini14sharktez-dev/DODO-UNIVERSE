@@ -1,0 +1,7 @@
+{
+  "dart.flutterHotReloadOnSave": "always",
+  "dart.flutterHotRestartOnSave": "never",
+  "dart.openDevTools": "flutter",
+  "dart.debugSdkLibraries": false,
+  "dart.debugExternalPackageLibraries": false
+}
