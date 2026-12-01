@@ -64,7 +64,8 @@ class GoAuthService implements IAuthService {
   Future<bool> restoreSession() async {
     final access = await apiClient.tokenStorage.getAccessToken();
     final refresh = await apiClient.tokenStorage.getRefreshToken();
-    if ((access == null || access.isEmpty) && (refresh == null || refresh.isEmpty)) {
+    if ((access == null || access.isEmpty) &&
+        (refresh == null || refresh.isEmpty)) {
       return false;
     }
 
@@ -75,7 +76,8 @@ class GoAuthService implements IAuthService {
       if (res is Map) {
         _isRegistrationCompleted = res['is_registration_complete'] == true;
         _updateLocalUserFromMe(res);
-        _authStateController.add(AuthState(AuthChangeEvent.signedIn, _currentSession));
+        _authStateController
+            .add(AuthState(AuthChangeEvent.signedIn, _currentSession));
         return true;
       }
     } on ApiException catch (e) {
@@ -88,7 +90,8 @@ class GoAuthService implements IAuthService {
           if (refreshRes is Map) {
             final authErr = _handleAuthSuccess(refreshRes);
             if (authErr == null) {
-              _authStateController.add(AuthState(AuthChangeEvent.tokenRefreshed, _currentSession));
+              _authStateController.add(
+                  AuthState(AuthChangeEvent.tokenRefreshed, _currentSession));
               return true;
             }
           }
@@ -120,7 +123,8 @@ class GoAuthService implements IAuthService {
 
   @override
   Future<bool> getTrustedRegistrationStatus([User? user]) async {
-    final token = apiClient.accessToken ?? await apiClient.tokenStorage.getAccessToken();
+    final token =
+        apiClient.accessToken ?? await apiClient.tokenStorage.getAccessToken();
     if (token == null || token.isEmpty) {
       return isRegistrationComplete(user);
     }

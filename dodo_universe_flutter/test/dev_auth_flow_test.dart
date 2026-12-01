@@ -1,7 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:dodo_universe/core/api/api_client.dart';
 import 'package:dodo_universe/core/auth/dev_auth_service.dart';
+import 'package:dodo_universe/core/auth/go_auth_service.dart';
 import 'package:dodo_universe/core/theme/app_theme.dart';
 import 'package:dodo_universe/core/widgets/custom_text_field.dart';
 import 'package:dodo_universe/core/widgets/primary_button.dart';
@@ -16,6 +22,34 @@ import 'package:dodo_universe/screens/home_screen.dart';
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    GoAuthService.instance = GoAuthService(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/v1/notifications/summary') {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'total_unread': 0}
+              }),
+              200,
+            );
+          }
+          if (request.url.path.contains('/catalog/listings')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'items': []}
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }),
+      ),
+    );
     DevAuthService.resetDevStore();
     DevAuthService.registerTestNumber('9876543210', '123456');
     DevAuthService.registerTestNumber('9123456789', '123456');
@@ -105,6 +139,8 @@ void main() {
 
       // Arrives at authenticated HomeScreen
       expect(find.byType(HomeScreen), findsOneWidget);
+      await tester.tap(find.text('Account'));
+      await tester.pumpAndSettle();
       expect(find.text('Kavya Patel'), findsWidgets);
       expect(find.text('Verified University Account'), findsOneWidget);
       expect(devAuth.currentUser, isNotNull);

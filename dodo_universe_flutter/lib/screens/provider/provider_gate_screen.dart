@@ -100,9 +100,12 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
             children: [
               const Icon(Icons.error_outline, size: 48, color: Colors.red),
               const SizedBox(height: 12),
-              const Text('Failed to check status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text('Failed to check status',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
-              Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 13)),
+              Text(_error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.grey, fontSize: 13)),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 icon: const Icon(Icons.refresh),
@@ -149,31 +152,39 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
 
   /// Screen displayed after successful Global Vendor Registration submission while awaiting Admin approval
   Widget _buildSubmittedOverviewScreen(String status) {
-    final bName = _registrationData?['business_name']?.toString() ?? 'Registered Vendor';
+    final bName =
+        _registrationData?['business_name']?.toString() ?? 'Registered Vendor';
     final lName = _registrationData?['legal_name']?.toString() ?? '';
-    final bType = _registrationData?['business_type']?.toString() ?? 'Individual';
+    final bType =
+        _registrationData?['business_type']?.toString() ?? 'Individual';
     final phone = _registrationData?['contact_phone']?.toString() ?? '';
     final email = _registrationData?['contact_email']?.toString() ?? '';
 
     // Extract address and OpenStreetMap coordinates
-    final addrObj = _registrationData?['business_address'] as Map<String, dynamic>? ?? {};
+    final addrObj =
+        _registrationData?['business_address'] as Map<String, dynamic>? ?? {};
     final lat = (addrObj['latitude'] as num?)?.toDouble() ?? 17.4401;
     final lng = (addrObj['longitude'] as num?)?.toDouble() ?? 78.3489;
     final radiusKm = (addrObj['coverage_radius_km'] as num?)?.toDouble() ?? 5.0;
 
     final formattedAddr = [
-      if (addrObj['shop_building']?.toString().isNotEmpty == true) addrObj['shop_building'],
+      if (addrObj['shop_building']?.toString().isNotEmpty == true)
+        addrObj['shop_building'],
       if (addrObj['street']?.toString().isNotEmpty == true) addrObj['street'],
-      if (addrObj['street_area']?.toString().isNotEmpty == true && addrObj['street_area'] != addrObj['street']) addrObj['street_area'],
+      if (addrObj['street_area']?.toString().isNotEmpty == true &&
+          addrObj['street_area'] != addrObj['street'])
+        addrObj['street_area'],
       if (addrObj['city']?.toString().isNotEmpty == true) addrObj['city'],
-      if (addrObj['state']?.toString().isNotEmpty == true) '${addrObj['state']} - ${addrObj['pin_code'] ?? ''}',
+      if (addrObj['state']?.toString().isNotEmpty == true)
+        '${addrObj['state']} - ${addrObj['pin_code'] ?? ''}',
       if (addrObj['country']?.toString().isNotEmpty == true) addrObj['country'],
     ].where((e) => e != null && e.toString().trim().isNotEmpty).join(', ');
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('Vendor Portal — Registration Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: const Text('Vendor Portal — Registration Status',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -196,7 +207,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                 decoration: BoxDecoration(
                   color: AppTheme.primaryGreenLight,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -207,7 +219,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                         color: AppTheme.primaryGreen,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.check, color: Colors.white, size: 24),
+                      child: const Icon(Icons.check,
+                          color: Colors.white, size: 24),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -225,11 +238,15 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                           const SizedBox(height: 6),
                           const Text(
                             'Your business identity, legal credentials, and service coverage location on OpenStreetMap have been saved. Your application is currently under Admin review.',
-                            style: TextStyle(fontSize: 13, color: AppTheme.textPrimary, height: 1.4),
+                            style: TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textPrimary,
+                                height: 1.4),
                           ),
                           const SizedBox(height: 10),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: Colors.amber.shade100,
                               borderRadius: BorderRadius.circular(20),
@@ -238,7 +255,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.hourglass_top, size: 14, color: Colors.amber.shade900),
+                                Icon(Icons.hourglass_top,
+                                    size: 14, color: Colors.amber.shade900),
                                 const SizedBox(width: 6),
                                 Text(
                                   'PENDING ADMIN APPROVAL',
@@ -273,18 +291,25 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.storefront_outlined, color: AppTheme.primaryGreen, size: 20),
+                        Icon(Icons.storefront_outlined,
+                            color: AppTheme.primaryGreen, size: 20),
                         SizedBox(width: 8),
-                        Text('Submitted Business Profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary)),
+                        Text('Submitted Business Profile',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: AppTheme.textPrimary)),
                       ],
                     ),
                     const Divider(height: 24),
                     _detailRow('Business Brand Name', bName),
-                    if (lName.isNotEmpty) _detailRow('Legal Entity Name', lName),
+                    if (lName.isNotEmpty)
+                      _detailRow('Legal Entity Name', lName),
                     _detailRow('Business Constitution', bType.toUpperCase()),
                     if (phone.isNotEmpty) _detailRow('Contact Phone', phone),
                     if (email.isNotEmpty) _detailRow('Contact Email', email),
-                    if (formattedAddr.isNotEmpty) _detailRow('Confirmed Address', formattedAddr),
+                    if (formattedAddr.isNotEmpty)
+                      _detailRow('Confirmed Address', formattedAddr),
                   ],
                 ),
               ),
@@ -307,21 +332,31 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.map_outlined, color: AppTheme.primaryGreen, size: 20),
+                            Icon(Icons.map_outlined,
+                                color: AppTheme.primaryGreen, size: 20),
                             SizedBox(width: 8),
-                            Text('Operating Location & Service Coverage', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary)),
+                            Text('Operating Location & Service Coverage',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: AppTheme.textPrimary)),
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1565C0).withValues(alpha: 0.1),
+                            color:
+                                const Color(0xFF1565C0).withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: const Color(0xFF1565C0)),
                           ),
                           child: Text(
                             'Serving ${radiusKm.toStringAsFixed(1)} KM Radius',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1565C0)),
+                            style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1565C0)),
                           ),
                         ),
                       ],
@@ -329,7 +364,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                     const SizedBox(height: 6),
                     const Text(
                       'Live OpenStreetMap view showing your verified store location marker and geographic delivery/service radius boundary.',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
                     ),
                     const SizedBox(height: 14),
 
@@ -354,7 +390,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                               ),
                               children: [
                                 TileLayer(
-                                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                  urlTemplate:
+                                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                                   userAgentPackageName: 'com.dodouniverse.app',
                                   maxZoom: 19,
                                 ),
@@ -382,7 +419,10 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                                         color: Colors.redAccent,
                                         size: 40,
                                         shadows: [
-                                          Shadow(color: Colors.black45, blurRadius: 6, offset: Offset(0, 3)),
+                                          Shadow(
+                                              color: Colors.black45,
+                                              blurRadius: 6,
+                                              offset: Offset(0, 3)),
                                         ],
                                       ),
                                     ),
@@ -391,7 +431,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                                 const SimpleAttributionWidget(
                                   source: Text(
                                     '© OpenStreetMap contributors',
-                                    style: TextStyle(fontSize: 10, color: Colors.black87),
+                                    style: TextStyle(
+                                        fontSize: 10, color: Colors.black87),
                                   ),
                                   alignment: Alignment.bottomRight,
                                 ),
@@ -401,14 +442,18 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                               top: 10,
                               left: 10,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(
                                   color: Colors.black.withValues(alpha: 0.75),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   'GPS: ${lat.toStringAsFixed(4)}° N, ${lng.toStringAsFixed(4)}° E',
-                                  style: const TextStyle(color: Colors.white, fontSize: 10, fontFamily: 'monospace'),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontFamily: 'monospace'),
                                 ),
                               ),
                             ),
@@ -435,28 +480,37 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                   children: [
                     const Row(
                       children: [
-                        Icon(Icons.lock_outline, color: Colors.orange, size: 20),
+                        Icon(Icons.lock_outline,
+                            color: Colors.orange, size: 20),
                         SizedBox(width: 8),
                         Text(
                           'Stage 2: Main Services Access (Locked)',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: AppTheme.textPrimary),
                         ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     const Text(
                       'Access to Main Services, service qualifications, nested categories, and product listing creation unlocks automatically once the DODO Universe administration team reviews and approves your Stage 1 registration.',
-                      style: TextStyle(fontSize: 13, color: AppTheme.textSecondary, height: 1.4),
+                      style: TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.textSecondary,
+                          height: 1.4),
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppTheme.primaryGreen,
                         side: const BorderSide(color: AppTheme.primaryGreen),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
                       ),
                       icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Check Approval Status', style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: const Text('Check Approval Status',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _checkStatus,
                     ),
                   ],
@@ -474,7 +528,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('Vendor Portal — Verification', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: const Text('Vendor Portal — Verification',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_none_rounded),
@@ -502,19 +557,25 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
                 Text(
                   _getStatusTitle(status),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                  style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary),
                 ),
                 const SizedBox(height: 12),
                 Text(
                   _getStatusDescription(status),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: AppTheme.textSecondary, height: 1.4),
+                  style: const TextStyle(
+                      fontSize: 14, color: AppTheme.textSecondary, height: 1.4),
                 ),
                 const SizedBox(height: 24),
 
                 // Rejection reason callout
                 if (_registrationData?['rejection_reason'] != null &&
-                    _registrationData!['rejection_reason'].toString().isNotEmpty)
+                    _registrationData!['rejection_reason']
+                        .toString()
+                        .isNotEmpty)
                   _buildCallout(
                     'Rejection Reason from Admin',
                     _registrationData!['rejection_reason'].toString(),
@@ -524,7 +585,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
 
                 // Correction notes callout
                 if (_registrationData?['correction_notes'] != null &&
-                    _registrationData!['correction_notes'].toString().isNotEmpty)
+                    _registrationData!['correction_notes']
+                        .toString()
+                        .isNotEmpty)
                   _buildCallout(
                     'Required Field Corrections from Admin',
                     _registrationData!['correction_notes'].toString(),
@@ -570,10 +633,18 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
         children: [
           SizedBox(
             width: 160,
-            child: Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary, fontWeight: FontWeight.w500)),
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w500)),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary, fontWeight: FontWeight.w600)),
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.textPrimary,
+                    fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -585,38 +656,49 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
       case 'additional_info_required':
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.orange.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.help_outline, size: 54, color: Colors.orange.shade800),
+          decoration: BoxDecoration(
+              color: Colors.orange.shade100, shape: BoxShape.circle),
+          child:
+              Icon(Icons.help_outline, size: 54, color: Colors.orange.shade800),
         );
       case 'rejected':
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.red.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.cancel_outlined, size: 54, color: Colors.red.shade800),
+          decoration:
+              BoxDecoration(color: Colors.red.shade100, shape: BoxShape.circle),
+          child:
+              Icon(Icons.cancel_outlined, size: 54, color: Colors.red.shade800),
         );
       case 'suspended':
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.grey.shade300, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+              color: Colors.grey.shade300, shape: BoxShape.circle),
           child: const Icon(Icons.block, size: 54, color: Colors.grey),
         );
       case 'correction_requested':
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.amber.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.rule_folder_outlined, size: 54, color: Colors.amber.shade900),
+          decoration: BoxDecoration(
+              color: Colors.amber.shade100, shape: BoxShape.circle),
+          child: Icon(Icons.rule_folder_outlined,
+              size: 54, color: Colors.amber.shade900),
         );
       case 'reverification_required':
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: Colors.blue.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.published_with_changes_outlined, size: 54, color: Colors.blue.shade800),
+          decoration: BoxDecoration(
+              color: Colors.blue.shade100, shape: BoxShape.circle),
+          child: Icon(Icons.published_with_changes_outlined,
+              size: 54, color: Colors.blue.shade800),
         );
       default:
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: const BoxDecoration(color: AppTheme.primaryGreenLight, shape: BoxShape.circle),
-          child: const Icon(Icons.storefront_outlined, size: 54, color: AppTheme.primaryGreen),
+          decoration: const BoxDecoration(
+              color: AppTheme.primaryGreenLight, shape: BoxShape.circle),
+          child: const Icon(Icons.storefront_outlined,
+              size: 54, color: AppTheme.primaryGreen),
         );
     }
   }
@@ -655,7 +737,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     }
   }
 
-  Widget _buildCallout(String title, String message, Color bg, Color textColor) {
+  Widget _buildCallout(
+      String title, String message, Color bg, Color textColor) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -668,7 +751,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: textColor)),
+          Text(title,
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, fontSize: 13, color: textColor)),
           const SizedBox(height: 6),
           Text(message, style: TextStyle(fontSize: 13, color: textColor)),
         ],
@@ -690,7 +775,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
             icon: const Icon(Icons.edit_note, color: Colors.white),
             label: const Text(
               'Edit Registration & Resubmit',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
             onPressed: _openRegistrationScreen,
           ),
@@ -706,7 +792,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
             icon: const Icon(Icons.rule_folder_outlined, color: Colors.white),
             label: const Text(
               'Review & Correct Fields',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
             onPressed: _openRegistrationScreen,
           ),
@@ -722,7 +809,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
             icon: const Icon(Icons.update_rounded, color: Colors.white),
             label: const Text(
               'Update Registration Requirements',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
             onPressed: _openRegistrationScreen,
           ),
@@ -744,7 +832,11 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Two-Stage Onboarding Process', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+          const Text('Two-Stage Onboarding Process',
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AppTheme.textPrimary)),
           const SizedBox(height: 12),
           _timelineItem(
             'Stage 1: Global Identity & Coverage Area',
@@ -764,7 +856,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     );
   }
 
-  Widget _timelineItem(String title, String desc, IconData icon, Color iconColor) {
+  Widget _timelineItem(
+      String title, String desc, IconData icon, Color iconColor) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -774,9 +867,15 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textPrimary)),
+              Text(title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 2),
-              Text(desc, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+              Text(desc,
+                  style: const TextStyle(
+                      fontSize: 11, color: AppTheme.textSecondary)),
             ],
           ),
         ),

@@ -152,7 +152,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading && _categories.isEmpty) {
-      return const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen));
+      return const Center(
+          child: CircularProgressIndicator(color: AppTheme.primaryGreen));
     }
 
     if (_error != null && _categories.isEmpty && _listings.isEmpty) {
@@ -162,16 +163,22 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.wifi_off_rounded, size: 48, color: Colors.orange),
+              const Icon(Icons.wifi_off_rounded,
+                  size: 48, color: Colors.orange),
               const SizedBox(height: 12),
-              const Text('Could not load marketplace', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text('Could not load marketplace',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
-              Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+              Text(_error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.grey, fontSize: 12)),
               const SizedBox(height: 16),
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 icon: const Icon(Icons.refresh, color: Colors.white),
-                label: const Text('Retry', style: TextStyle(color: Colors.white)),
+                label:
+                    const Text('Retry', style: TextStyle(color: Colors.white)),
                 onPressed: _loadMarketplaceData,
               ),
             ],
@@ -188,7 +195,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
     }).toList();
 
     // Active listings
-    final activeListings = _listings.where((l) => l is Map && l['is_active'] == true).toList();
+    final activeListings =
+        _listings.where((l) => l is Map && l['is_active'] == true).toList();
 
     return RefreshIndicator(
       color: AppTheme.primaryGreen,
@@ -241,7 +249,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppTheme.borderSubtle),
         boxShadow: const [
-          BoxShadow(color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2)),
+          BoxShadow(
+              color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2)),
         ],
       ),
       child: LayoutBuilder(
@@ -256,15 +265,24 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                   color: AppTheme.primaryGreen.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(Icons.location_on, color: AppTheme.primaryGreen, size: 18),
+                child: const Icon(Icons.location_on,
+                    color: AppTheme.primaryGreen, size: 18),
               ),
               const SizedBox(width: 8),
               const Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('DELIVERING TO', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textSecondary)),
-                  Text('Gachibowli & Surrounding Hubs', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                  Text('DELIVERING TO',
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textSecondary)),
+                  Text('Gachibowli & Surrounding Hubs',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary)),
                 ],
               ),
             ],
@@ -329,7 +347,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             children: [
               Text(
                 'Browse Marketplace Sectors',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary),
               ),
               Text(
                 'Physical materials, contractor quotes, and verified trade services',
@@ -342,8 +363,13 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
         const SizedBox(width: 8),
         TextButton.icon(
           onPressed: widget.onNavigateToExplore,
-          icon: const Icon(Icons.arrow_forward, size: 16, color: AppTheme.primaryGreen),
-          label: const Text('View All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.primaryGreen)),
+          icon: const Icon(Icons.arrow_forward,
+              size: 16, color: AppTheme.primaryGreen),
+          label: const Text('View All',
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryGreen)),
         ),
       ],
     );
@@ -359,7 +385,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
           border: Border.all(color: AppTheme.borderSubtle),
         ),
         child: const Center(
-          child: Text('Categories will appear here once published by admin.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+          child: Text('Categories will appear here once published by admin.',
+              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
         ),
       );
     }
@@ -419,10 +446,12 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                           color: AppTheme.primaryGreen.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(iconData, color: AppTheme.primaryGreen, size: 20),
+                        child: Icon(iconData,
+                            color: AppTheme.primaryGreen, size: 20),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: AppTheme.backgroundLight,
                           borderRadius: BorderRadius.circular(4),
@@ -430,7 +459,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                         ),
                         child: Text(
                           type == 'BOOKABLE_SERVICE' ? 'BOOKABLE' : type,
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+                          style: const TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.textSecondary),
                         ),
                       ),
                     ],
@@ -439,7 +471,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                     name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary),
                   ),
                 ],
               ),
@@ -465,12 +500,16 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             const Expanded(
               child: Row(
                 children: [
-                  Icon(Icons.inventory_2_outlined, color: AppTheme.primaryGreen, size: 20),
+                  Icon(Icons.inventory_2_outlined,
+                      color: AppTheme.primaryGreen, size: 20),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Building Materials & Supplies (Direct Order)',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -480,7 +519,11 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             const SizedBox(width: 8),
             TextButton(
               onPressed: widget.onNavigateToExplore,
-              child: const Text('Explore Supplies', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreen)),
+              child: const Text('Explore Supplies',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryGreen)),
             ),
           ],
         ),
@@ -522,12 +565,16 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             const Expanded(
               child: Row(
                 children: [
-                  Icon(Icons.handyman_outlined, color: AppTheme.primaryGreen, size: 20),
+                  Icon(Icons.handyman_outlined,
+                      color: AppTheme.primaryGreen, size: 20),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Contractor Quotes & Appointment Services',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -537,7 +584,11 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             const SizedBox(width: 8),
             TextButton(
               onPressed: widget.onNavigateToExplore,
-              child: const Text('Explore Services', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreen)),
+              child: const Text('Explore Services',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryGreen)),
             ),
           ],
         ),
@@ -593,10 +644,12 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             (item['regular_price'] as num?)?.toDouble() ??
             (item['unit_price'] as num?)?.toDouble() ??
             0.0;
-        final unit = item['pricing_unit']?.toString() ?? (isProduct ? 'piece' : 'job');
+        final unit =
+            item['pricing_unit']?.toString() ?? (isProduct ? 'piece' : 'job');
         final moq = (item['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
         final lType = item['listing_type']?.toString().toLowerCase() ?? '';
-        final isEnquiry = lType == 'enquiry' || lType == 'direct_enquiry_service';
+        final isEnquiry =
+            lType == 'enquiry' || lType == 'direct_enquiry_service';
 
         return Container(
           padding: const EdgeInsets.all(14),
@@ -605,7 +658,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppTheme.borderSubtle),
             boxShadow: const [
-              BoxShadow(color: Color(0x06000000), blurRadius: 6, offset: Offset(0, 2)),
+              BoxShadow(
+                  color: Color(0x06000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 2)),
             ],
           ),
           child: Column(
@@ -623,25 +679,35 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimary),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: AppTheme.textPrimary),
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: isProduct
                               ? Colors.blue.shade50
-                              : (isEnquiry ? Colors.orange.shade50 : AppTheme.primaryGreenLight),
+                              : (isEnquiry
+                                  ? Colors.orange.shade50
+                                  : AppTheme.primaryGreenLight),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          isProduct ? 'PRODUCT' : (isEnquiry ? 'ENQUIRY' : 'BOOKABLE'),
+                          isProduct
+                              ? 'PRODUCT'
+                              : (isEnquiry ? 'ENQUIRY' : 'BOOKABLE'),
                           style: TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
                             color: isProduct
                                 ? Colors.blue.shade800
-                                : (isEnquiry ? Colors.orange.shade800 : AppTheme.primaryGreenDark),
+                                : (isEnquiry
+                                    ? Colors.orange.shade800
+                                    : AppTheme.primaryGreenDark),
                           ),
                         ),
                       ),
@@ -653,7 +719,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                       desc,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary),
                     ),
                   ],
                 ],
@@ -665,27 +732,40 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isEnquiry && price <= 0 ? 'Custom Quote' : '₹${price.toStringAsFixed(0)} / $unit',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen),
+                        isEnquiry && price <= 0
+                            ? 'Custom Quote'
+                            : '₹${price.toStringAsFixed(0)} / $unit',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppTheme.primaryGreen),
                       ),
                       if (isProduct && moq > 1)
                         Text(
                           'MOQ: ${moq.toInt()} $unit',
-                          style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
+                          style: const TextStyle(
+                              fontSize: 10, color: AppTheme.textMuted),
                         ),
                     ],
                   ),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryGreen,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
                       minimumSize: const Size(0, 32),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6)),
                     ),
                     onPressed: () => _openOrderSheet(item),
                     child: Text(
-                      isProduct ? 'Order Now' : (isEnquiry ? 'Request Quote' : 'Book'),
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                      isProduct
+                          ? 'Order Now'
+                          : (isEnquiry ? 'Request Quote' : 'Book'),
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white),
                     ),
                   ),
                 ],
@@ -714,7 +794,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
         children: [
           const Text(
             'Why Source & Book on DODO Universe?',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 14),
           GridView.count(
@@ -733,12 +816,14 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
               _TrustBadgeItem(
                 icon: Icons.price_check_outlined,
                 title: 'Transparent Pricing',
-                subtitle: 'Fair wholesale unit rates and itemized service bills.',
+                subtitle:
+                    'Fair wholesale unit rates and itemized service bills.',
               ),
               _TrustBadgeItem(
                 icon: Icons.map_outlined,
                 title: 'Radius-Verified Delivery',
-                subtitle: 'OpenStreetMap service boundaries confirm direct delivery.',
+                subtitle:
+                    'OpenStreetMap service boundaries confirm direct delivery.',
               ),
               _TrustBadgeItem(
                 icon: Icons.handshake_outlined,
@@ -766,7 +851,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
         children: [
           Text(
             'How DODO Universe Works',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: AppTheme.textPrimary),
           ),
           SizedBox(height: 14),
           ResponsiveRowColumn(
@@ -777,28 +865,32 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
                 child: _StepCard(
                   number: '01',
                   title: 'Select Category',
-                  description: 'Choose building supplies, contracting works, or maintenance.',
+                  description:
+                      'Choose building supplies, contracting works, or maintenance.',
                 ),
               ),
               Expanded(
                 child: _StepCard(
                   number: '02',
                   title: 'Check Delivery Zone',
-                  description: 'Confirm vendor coverage to your construction site or home.',
+                  description:
+                      'Confirm vendor coverage to your construction site or home.',
                 ),
               ),
               Expanded(
                 child: _StepCard(
                   number: '03',
                   title: 'Order or Request Quote',
-                  description: 'Order physical units or book instant service slots.',
+                  description:
+                      'Order physical units or book instant service slots.',
                 ),
               ),
               Expanded(
                 child: _StepCard(
                   number: '04',
                   title: 'Direct Fulfillment',
-                  description: 'Receive verified delivery, materials, and skilled services.',
+                  description:
+                      'Receive verified delivery, materials, and skilled services.',
                 ),
               ),
             ],
@@ -811,13 +903,21 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
   IconData _getSectorIcon(String name, String type) {
     final lower = name.toLowerCase();
     if (lower.contains('brick')) return Icons.foundation;
-    if (lower.contains('cement') || lower.contains('sand') || lower.contains('material')) return Icons.architecture;
-    if (lower.contains('construct') || lower.contains('civil')) return Icons.home_work_outlined;
+    if (lower.contains('cement') ||
+        lower.contains('sand') ||
+        lower.contains('material')) {
+      return Icons.architecture;
+    }
+    if (lower.contains('construct') || lower.contains('civil')) {
+      return Icons.home_work_outlined;
+    }
     if (lower.contains('plumb')) return Icons.plumbing;
     if (lower.contains('electr')) return Icons.electrical_services;
     if (lower.contains('paint')) return Icons.format_paint_outlined;
     if (lower.contains('clean')) return Icons.cleaning_services_outlined;
-    if (lower.contains('transport') || lower.contains('logistics')) return Icons.local_shipping_outlined;
+    if (lower.contains('transport') || lower.contains('logistics')) {
+      return Icons.local_shipping_outlined;
+    }
     if (lower.contains('rent')) return Icons.car_rental;
     return type == 'PRODUCT' ? Icons.category : Icons.handyman;
   }
@@ -828,7 +928,8 @@ class _TrustBadgeItem extends StatelessWidget {
   final String title;
   final String subtitle;
 
-  const _TrustBadgeItem({required this.icon, required this.title, required this.subtitle});
+  const _TrustBadgeItem(
+      {required this.icon, required this.title, required this.subtitle});
 
   @override
   Widget build(BuildContext context) {
@@ -848,9 +949,17 @@ class _TrustBadgeItem extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textPrimary)),
+              Text(title,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 2),
-              Text(subtitle, style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary, height: 1.3)),
+              Text(subtitle,
+                  style: const TextStyle(
+                      fontSize: 10,
+                      color: AppTheme.textSecondary,
+                      height: 1.3)),
             ],
           ),
         ),
@@ -864,7 +973,8 @@ class _StepCard extends StatelessWidget {
   final String title;
   final String description;
 
-  const _StepCard({required this.number, required this.title, required this.description});
+  const _StepCard(
+      {required this.number, required this.title, required this.description});
 
   @override
   Widget build(BuildContext context) {
@@ -878,11 +988,21 @@ class _StepCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(number, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.primaryGreen)),
+          Text(number,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: AppTheme.primaryGreen)),
           const SizedBox(height: 6),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.textPrimary)),
+          Text(title,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  color: AppTheme.textPrimary)),
           const SizedBox(height: 4),
-          Text(description, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.3)),
+          Text(description,
+              style: const TextStyle(
+                  fontSize: 11, color: AppTheme.textSecondary, height: 1.3)),
         ],
       ),
     );

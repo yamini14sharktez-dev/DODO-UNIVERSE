@@ -65,7 +65,12 @@ void main() {
         if (onSubmit != null) {
           onSubmit(jsonDecode(request.body) as Map<String, dynamic>);
         }
-        return http.Response(jsonEncode({'success': true, 'data': {'status': 'pending'}}), 200);
+        return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'status': 'pending'}
+            }),
+            200);
       }
       return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
     });
@@ -93,7 +98,8 @@ void main() {
   }
 
   group('GlobalRegistrationScreen Real Document Upload', () {
-    testWidgets('cancelling file picker does not attach or call upload API', (tester) async {
+    testWidgets('cancelling file picker does not attach or call upload API',
+        (tester) async {
       var uploadCalls = 0;
       final api = buildMockApiClient(onUpload: (_) async {
         uploadCalls++;
@@ -115,7 +121,8 @@ void main() {
       expect(find.text('Upload'), findsOneWidget);
     });
 
-    testWidgets('cancelling in-flight upload ignores late response', (tester) async {
+    testWidgets('cancelling in-flight upload ignores late response',
+        (tester) async {
       final completer = Completer<http.Response>();
       final api = buildMockApiClient(onUpload: (_) => completer.future);
 
@@ -155,11 +162,16 @@ void main() {
       expect(find.textContaining('Attached:'), findsNothing);
     });
 
-    testWidgets('failed upload shows error and submit does not inject fake kyc_verified.pdf', (tester) async {
+    testWidgets(
+        'failed upload shows error and submit does not inject fake kyc_verified.pdf',
+        (tester) async {
       Map<String, dynamic>? submitted;
       final api = buildMockApiClient(
         onUpload: (_) async => http.Response(
-          jsonEncode({'success': false, 'error': {'message': 'Storage unavailable'}}),
+          jsonEncode({
+            'success': false,
+            'error': {'message': 'Storage unavailable'}
+          }),
           500,
         ),
         onSubmit: (payload) => submitted = payload,
@@ -191,10 +203,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(submitted, isNull);
-      expect(find.textContaining('Mandatory: Please upload "Business KYC Document"'), findsOneWidget);
+      expect(
+          find.textContaining(
+              'Mandatory: Please upload "Business KYC Document"'),
+          findsOneWidget);
     });
 
-    testWidgets('successful upload, replacement (with failed replacement preservation), and removal', (tester) async {
+    testWidgets(
+        'successful upload, replacement (with failed replacement preservation), and removal',
+        (tester) async {
       var attempt = 0;
       final api = buildMockApiClient(
         onUpload: (_) async {
@@ -215,7 +232,10 @@ void main() {
           }
           if (attempt == 2) {
             return http.Response(
-              jsonEncode({'success': false, 'error': {'message': 'Temporary network failure'}}),
+              jsonEncode({
+                'success': false,
+                'error': {'message': 'Temporary network failure'}
+              }),
               500,
             );
           }
@@ -275,8 +295,10 @@ void main() {
       expect(find.text('Upload'), findsOneWidget);
     });
 
-    testWidgets('restores previously uploaded documents from initialData', (tester) async {
-      final api = buildMockApiClient(onUpload: (_) async => http.Response('{}', 200));
+    testWidgets('restores previously uploaded documents from initialData',
+        (tester) async {
+      final api =
+          buildMockApiClient(onUpload: (_) async => http.Response('{}', 200));
       await tester.pumpWidget(wrapScreen(
         apiClient: api,
         picker: (_) async => null,

@@ -83,7 +83,8 @@ class AccountScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+                            color:
+                                AppTheme.primaryGreen.withValues(alpha: 0.25),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -229,18 +230,24 @@ class AccountScreen extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         ActionChip(
-                          avatar: const Icon(Icons.explore_outlined, size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('Explore Catalog', style: TextStyle(fontSize: 12)),
+                          avatar: const Icon(Icons.explore_outlined,
+                              size: 16, color: AppTheme.primaryGreen),
+                          label: const Text('Explore Catalog',
+                              style: TextStyle(fontSize: 12)),
                           onPressed: onNavigateToExplore,
                         ),
                         ActionChip(
-                          avatar: const Icon(Icons.receipt_long_outlined, size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('My Orders', style: TextStyle(fontSize: 12)),
+                          avatar: const Icon(Icons.receipt_long_outlined,
+                              size: 16, color: AppTheme.primaryGreen),
+                          label: const Text('My Orders',
+                              style: TextStyle(fontSize: 12)),
                           onPressed: onNavigateToOrders,
                         ),
                         ActionChip(
-                          avatar: const Icon(Icons.storefront_outlined, size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('Provider Portal', style: TextStyle(fontSize: 12)),
+                          avatar: const Icon(Icons.storefront_outlined,
+                              size: 16, color: AppTheme.primaryGreen),
+                          label: const Text('Provider Portal',
+                              style: TextStyle(fontSize: 12)),
                           onPressed: onNavigateToProvider,
                         ),
                       ],
@@ -409,16 +416,24 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
     }
   }
 
-  Future<void> _showAddressFormDialog({Map<String, dynamic>? existingAddress}) async {
+  Future<void> _showAddressFormDialog(
+      {Map<String, dynamic>? existingAddress}) async {
     final isEditing = existingAddress != null;
     final id = existingAddress?['id']?.toString() ?? '';
-    final labelCtrl = TextEditingController(text: existingAddress?['label']?.toString() ?? 'Home');
-    final line1Ctrl = TextEditingController(text: existingAddress?['address_line1']?.toString() ?? '');
-    final line2Ctrl = TextEditingController(text: existingAddress?['address_line2']?.toString() ?? '');
-    final cityCtrl = TextEditingController(text: existingAddress?['city']?.toString() ?? 'Hyderabad');
-    final stateCtrl = TextEditingController(text: existingAddress?['state']?.toString() ?? 'Telangana');
-    final postalCtrl = TextEditingController(text: existingAddress?['postal_code']?.toString() ?? '500081');
-    bool isDefault = existingAddress?['is_default'] == true || _addresses.isEmpty;
+    final labelCtrl = TextEditingController(
+        text: existingAddress?['label']?.toString() ?? 'Home');
+    final line1Ctrl = TextEditingController(
+        text: existingAddress?['address_line1']?.toString() ?? '');
+    final line2Ctrl = TextEditingController(
+        text: existingAddress?['address_line2']?.toString() ?? '');
+    final cityCtrl = TextEditingController(
+        text: existingAddress?['city']?.toString() ?? 'Hyderabad');
+    final stateCtrl = TextEditingController(
+        text: existingAddress?['state']?.toString() ?? 'Telangana');
+    final postalCtrl = TextEditingController(
+        text: existingAddress?['postal_code']?.toString() ?? '500081');
+    bool isDefault =
+        existingAddress?['is_default'] == true || _addresses.isEmpty;
     bool isSaving = false;
     String? dialogError;
 
@@ -426,7 +441,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text(isEditing ? 'Edit Delivery Address' : 'Add Delivery Address'),
+          title: Text(
+              isEditing ? 'Edit Delivery Address' : 'Add Delivery Address'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: SingleChildScrollView(
@@ -437,22 +453,33 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(6)),
-                      child: Text(dialogError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                      decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(6)),
+                      child: Text(dialogError!,
+                          style:
+                              const TextStyle(color: Colors.red, fontSize: 12)),
                     ),
                   TextField(
                     controller: labelCtrl,
-                    decoration: const InputDecoration(labelText: 'Label (e.g. Home, Office, Project Site A) *', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText:
+                            'Label (e.g. Home, Office, Project Site A) *',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: line1Ctrl,
-                    decoration: const InputDecoration(labelText: 'Address Line 1 (Street/Plot/Building) *', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Address Line 1 (Street/Plot/Building) *',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: line2Ctrl,
-                    decoration: const InputDecoration(labelText: 'Address Line 2 (Area/Landmark)', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Address Line 2 (Area/Landmark)',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -460,21 +487,24 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                       Expanded(
                         child: TextField(
                           controller: cityCtrl,
-                          decoration: const InputDecoration(labelText: 'City *', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'City *', isDense: true),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
                           controller: postalCtrl,
-                          decoration: const InputDecoration(labelText: 'Postal Code *', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Postal Code *', isDense: true),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
-                    title: const Text('Set as Default Address', style: TextStyle(fontSize: 13)),
+                    title: const Text('Set as Default Address',
+                        style: TextStyle(fontSize: 13)),
                     value: isDefault,
                     onChanged: (val) => setDialogState(() => isDefault = val),
                     contentPadding: EdgeInsets.zero,
@@ -484,14 +514,20 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.white),
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (labelCtrl.text.trim().isEmpty || line1Ctrl.text.trim().isEmpty) {
-                        setDialogState(() => dialogError = 'Label and Address Line 1 are required.');
+                      if (labelCtrl.text.trim().isEmpty ||
+                          line1Ctrl.text.trim().isEmpty) {
+                        setDialogState(() => dialogError =
+                            'Label and Address Line 1 are required.');
                         return;
                       }
                       setDialogState(() {
@@ -515,20 +551,29 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                         }
                         if (ctx.mounted) Navigator.pop(ctx);
                         _loadAddresses();
-                        if (mounted) {
+                        if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(isEditing ? 'Address updated!' : 'Address added!'), backgroundColor: Colors.green),
+                            SnackBar(
+                                content: Text(isEditing
+                                    ? 'Address updated!'
+                                    : 'Address added!'),
+                                backgroundColor: Colors.green),
                           );
                         }
                       } catch (e) {
                         setDialogState(() {
                           isSaving = false;
-                          dialogError = e.toString().replaceAll('Exception: ', '');
+                          dialogError =
+                              e.toString().replaceAll('Exception: ', '');
                         });
                       }
                     },
               child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
                   : Text(isEditing ? 'Save Changes' : 'Add Address'),
             ),
           ],
@@ -544,11 +589,15 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Address?'),
-        content: Text('Are you sure you want to remove "$label"? Historical orders are unaffected.'),
+        content: Text(
+            'Are you sure you want to remove "$label"? Historical orders are unaffected.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -562,7 +611,9 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
         _loadAddresses();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Address deleted'), backgroundColor: Colors.orange),
+            const SnackBar(
+                content: Text('Address deleted'),
+                backgroundColor: Colors.orange),
           );
         }
       } catch (e) {
@@ -582,7 +633,9 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
       _loadAddresses();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Default address set!'), backgroundColor: Colors.green),
+          const SnackBar(
+              content: Text('Default address set!'),
+              backgroundColor: Colors.green),
         );
       }
     } catch (e) {
@@ -621,9 +674,12 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                 ),
                 const Spacer(),
                 TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: AppTheme.primaryGreen),
+                  style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.primaryGreen),
                   icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                  label: const Text('+ Add New', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  label: const Text('+ Add New',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   onPressed: () => _showAddressFormDialog(),
                 ),
               ],
@@ -639,13 +695,21 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
             else if (_error != null)
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(8)),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                    const Icon(Icons.error_outline,
+                        color: Colors.red, size: 18),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12))),
-                    IconButton(icon: const Icon(Icons.refresh, size: 18), onPressed: _loadAddresses),
+                    Expanded(
+                        child: Text(_error!,
+                            style: const TextStyle(
+                                color: Colors.red, fontSize: 12))),
+                    IconButton(
+                        icon: const Icon(Icons.refresh, size: 18),
+                        onPressed: _loadAddresses),
                   ],
                 ),
               )
@@ -658,14 +722,23 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.location_off_outlined, color: Colors.grey, size: 36),
+                    const Icon(Icons.location_off_outlined,
+                        color: Colors.grey, size: 36),
                     const SizedBox(height: 8),
-                    const Text('No saved delivery addresses', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                    const Text('No saved delivery addresses',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13)),
                     const SizedBox(height: 4),
-                    const Text('Add an address for quick one-click checkout and site deliveries.', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary), textAlign: TextAlign.center),
+                    const Text(
+                        'Add an address for quick one-click checkout and site deliveries.',
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.textSecondary),
+                        textAlign: TextAlign.center),
                     const SizedBox(height: 12),
                     ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen, foregroundColor: Colors.white),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryGreen,
+                          foregroundColor: Colors.white),
                       icon: const Icon(Icons.add, size: 16),
                       label: const Text('Add Address'),
                       onPressed: () => _showAddressFormDialog(),
@@ -689,17 +762,24 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                   final postal = addr['postal_code']?.toString() ?? '';
                   final isDefault = addr['is_default'] == true;
 
-                  final fullLines = [line1, line2, '$city, $state $postal'.trim()]
-                      .where((s) => s.trim().isNotEmpty)
-                      .join('\n');
+                  final fullLines = [
+                    line1,
+                    line2,
+                    '$city, $state $postal'.trim()
+                  ].where((s) => s.trim().isNotEmpty).join('\n');
 
                   return Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: isDefault ? AppTheme.primaryGreenLight.withOpacity(0.35) : AppTheme.surfaceMuted,
-                      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                      color: isDefault
+                          ? AppTheme.primaryGreenLight.withValues(alpha: 0.35)
+                          : AppTheme.surfaceMuted,
+                      borderRadius:
+                          BorderRadius.circular(AppTheme.radiusMedium),
                       border: Border.all(
-                        color: isDefault ? AppTheme.primaryGreen.withOpacity(0.5) : AppTheme.borderSubtle,
+                        color: isDefault
+                            ? AppTheme.primaryGreen.withValues(alpha: 0.5)
+                            : AppTheme.borderSubtle,
                       ),
                     ),
                     child: Column(
@@ -708,36 +788,49 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: isDefault ? AppTheme.primaryGreen : Colors.grey.shade700,
+                                color: isDefault
+                                    ? AppTheme.primaryGreen
+                                    : Colors.grey.shade700,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 label.toUpperCase(),
-                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold),
                               ),
                             ),
                             if (isDefault) ...[
                               const SizedBox(width: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: Colors.green.shade100,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: const Text('DEFAULT', style: TextStyle(color: Colors.green, fontSize: 9, fontWeight: FontWeight.bold)),
+                                child: const Text('DEFAULT',
+                                    style: TextStyle(
+                                        color: Colors.green,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ],
                             const Spacer(),
                             IconButton(
                               icon: const Icon(Icons.edit_outlined, size: 16),
                               tooltip: 'Edit',
-                              onPressed: () => _showAddressFormDialog(existingAddress: addr),
+                              onPressed: () =>
+                                  _showAddressFormDialog(existingAddress: addr),
                               visualDensity: VisualDensity.compact,
                             ),
                             IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                              icon: const Icon(Icons.delete_outline,
+                                  size: 16, color: Colors.red),
                               tooltip: 'Delete',
                               onPressed: () => _deleteAddress(addr),
                               visualDensity: VisualDensity.compact,
@@ -747,7 +840,10 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                         const SizedBox(height: 8),
                         Text(
                           fullLines,
-                          style: const TextStyle(fontSize: 13, height: 1.4, color: AppTheme.textPrimary),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              height: 1.4,
+                              color: AppTheme.textPrimary),
                         ),
                         if (!isDefault) ...[
                           const SizedBox(height: 8),
@@ -755,12 +851,16 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                             alignment: Alignment.centerRight,
                             child: TextButton(
                               style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               onPressed: () => _setDefaultAddress(addr),
-                              child: const Text('Set as Default', style: TextStyle(fontSize: 12, color: AppTheme.primaryGreen)),
+                              child: const Text('Set as Default',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.primaryGreen)),
                             ),
                           ),
                         ],

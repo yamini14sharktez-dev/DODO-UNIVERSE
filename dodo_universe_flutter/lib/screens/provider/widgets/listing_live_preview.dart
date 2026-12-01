@@ -37,7 +37,8 @@ class ListingLivePreviewPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayTitle = title.trim().isEmpty ? 'Untitled Listing' : title.trim();
+    final displayTitle =
+        title.trim().isEmpty ? 'Untitled Listing' : title.trim();
     final path = subcategoryName.isNotEmpty
         ? (subcategoryName.startsWith(categoryName) || categoryName.isEmpty
             ? subcategoryName
@@ -73,7 +74,10 @@ class ListingLivePreviewPanel extends StatelessWidget {
                 SizedBox(width: 8),
                 Text(
                   'Live Listing Preview',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13),
                 ),
               ],
             ),
@@ -87,7 +91,9 @@ class ListingLivePreviewPanel extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   color: Colors.grey.shade100,
-                  child: const Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.grey)),
+                  child: const Center(
+                      child: Icon(Icons.image_not_supported_outlined,
+                          color: Colors.grey)),
                 ),
               ),
             )
@@ -99,9 +105,12 @@ class ListingLivePreviewPanel extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.add_photo_alternate_outlined, size: 30, color: Colors.grey.shade400),
+                  Icon(Icons.add_photo_alternate_outlined,
+                      size: 30, color: Colors.grey.shade400),
                   const SizedBox(height: 4),
-                  Text('No listing image added', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                  Text('No listing image added',
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.grey.shade500)),
                 ],
               ),
             ),
@@ -115,20 +124,27 @@ class ListingLivePreviewPanel extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: serviceTypeColor.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         serviceTypeLabel,
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: serviceTypeColor),
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: serviceTypeColor),
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: isAvailable ? Colors.green.shade50 : Colors.grey.shade200,
+                        color: isAvailable
+                            ? Colors.green.shade50
+                            : Colors.grey.shade200,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -136,7 +152,9 @@ class ListingLivePreviewPanel extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
-                          color: isAvailable ? Colors.green.shade800 : Colors.grey.shade700,
+                          color: isAvailable
+                              ? Colors.green.shade800
+                              : Colors.grey.shade700,
                         ),
                       ),
                     ),
@@ -145,10 +163,15 @@ class ListingLivePreviewPanel extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   displayTitle,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF111827)),
+                  style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF111827)),
                 ),
                 const SizedBox(height: 4),
-                Text(path, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                Text(path,
+                    style:
+                        TextStyle(fontSize: 12, color: Colors.grey.shade600)),
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -156,11 +179,18 @@ class ListingLivePreviewPanel extends StatelessWidget {
                   children: [
                     Text(
                       '₹${finalPrice.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark),
+                      style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryGreenDark),
                     ),
                     const SizedBox(width: 4),
-                    Text('/ $pricingUnit', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
-                    if (discountType != 'none' && discountValue > 0 && regularPrice > finalPrice) ...[
+                    Text('/ $pricingUnit',
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade600)),
+                    if (discountType != 'none' &&
+                        discountValue > 0 &&
+                        regularPrice > finalPrice) ...[
                       const SizedBox(width: 8),
                       Text(
                         '₹${regularPrice.toStringAsFixed(2)}',
@@ -179,25 +209,32 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     description.trim(),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
                   ),
                 ],
                 if (configuredComponents.isNotEmpty) ...[
                   const Divider(height: 22),
                   const Text(
                     'Service Components',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF111827)),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF111827)),
                   ),
                   const SizedBox(height: 6),
                   ...configuredComponents.map((c) {
-                    final mode = c['offering_mode']?.toString() ?? 'NOT_OFFERED';
+                    final mode =
+                        c['offering_mode']?.toString() ?? 'NOT_OFFERED';
                     final name = c['name']?.toString() ?? 'Component';
                     final fee = (c['fee'] as num?)?.toDouble() ?? 0.0;
                     String badge;
                     if (mode == 'INCLUDED_IN_BASE') {
                       badge = 'Included';
                     } else if (mode == 'OPTIONAL_ADDON') {
-                      badge = fee > 0 ? '+₹${fee.toStringAsFixed(0)}' : 'Optional (Free)';
+                      badge = fee > 0
+                          ? '+₹${fee.toStringAsFixed(0)}'
+                          : 'Optional (Free)';
                     } else if (mode == 'CUSTOMER_ARRANGED') {
                       badge = 'Customer Arranged';
                     } else {
@@ -208,14 +245,18 @@ class ListingLivePreviewPanel extends StatelessWidget {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text(name, style: TextStyle(fontSize: 12, color: Colors.grey.shade800)),
+                            child: Text(name,
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.grey.shade800)),
                           ),
                           Text(
                             badge,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: mode == 'NOT_OFFERED' ? Colors.grey : AppTheme.primaryGreenDark,
+                              color: mode == 'NOT_OFFERED'
+                                  ? Colors.grey
+                                  : AppTheme.primaryGreenDark,
                             ),
                           ),
                         ],

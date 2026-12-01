@@ -64,13 +64,23 @@ void main() {
         );
       }
       if (request.url.path.endsWith('/permitted-components')) {
-        return http.Response(jsonEncode({'success': true, 'data': {'items': []}}), 200);
+        return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'items': []}
+            }),
+            200);
       }
       if (request.url.path == '/api/v1/vendor/services/apply') {
         if (onApply != null) {
           onApply(jsonDecode(request.body) as Map<String, dynamic>);
         }
-        return http.Response(jsonEncode({'success': true, 'data': {'status': 'pending'}}), 200);
+        return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'status': 'pending'}
+            }),
+            200);
       }
       return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
     });
@@ -83,7 +93,9 @@ void main() {
   }
 
   group('DynamicFormScreen Phase 2.2 Two-Step & Tri-State Selection', () {
-    testWidgets('Step 1 validation blocks Step 2; valid Step 1 advances to Step 2 without listing customization', (tester) async {
+    testWidgets(
+        'Step 1 validation blocks Step 2; valid Step 1 advances to Step 2 without listing customization',
+        (tester) async {
       final api = buildMockApi();
       await tester.pumpWidget(
         MaterialApp(
@@ -101,8 +113,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Starts on Step 1
-      expect(find.text('Step 1: Service Verification & Documents'), findsOneWidget);
-      expect(find.text('Want to see services predefined by DODO?'), findsNothing);
+      expect(find.text('Step 1: Service Verification & Documents'),
+          findsOneWidget);
+      expect(
+          find.text('Want to see services predefined by DODO?'), findsNothing);
 
       // Attempt to advance without filling required field
       await tester.ensureVisible(find.text('Continue to Categories'));
@@ -110,7 +124,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Years of Experience is required'), findsOneWidget);
-      expect(find.text('Step 1: Service Verification & Documents'), findsOneWidget);
+      expect(find.text('Step 1: Service Verification & Documents'),
+          findsOneWidget);
 
       // Fill required Step 1 field and advance to Step 2
       await tester.enterText(find.byType(TextFormField).first, '8');
@@ -118,7 +133,8 @@ void main() {
       await tester.tap(find.text('Continue to Categories'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Step 2: Select Categories & Subcategories'), findsOneWidget);
+      expect(find.text('Step 2: Select Categories & Subcategories'),
+          findsOneWidget);
       expect(find.text('Bricks'), findsOneWidget);
       expect(find.text('Red Bricks'), findsOneWidget);
       expect(find.text('Fly Ash Bricks'), findsOneWidget);
@@ -126,7 +142,9 @@ void main() {
       expect(find.text('Customize Listing Terms'), findsNothing);
     });
 
-    testWidgets('Parent-child tri-state selection toggles descendants and preserves state across Back/Continue', (tester) async {
+    testWidgets(
+        'Parent-child tri-state selection toggles descendants and preserves state across Back/Continue',
+        (tester) async {
       Map<String, dynamic>? submittedPayload;
       final api = buildMockApi(onApply: (p) => submittedPayload = p);
 
@@ -196,7 +214,9 @@ void main() {
       expect(sData.containsKey('customized_listings'), isFalse);
     });
 
-    testWidgets('Restores saved Step 1 values and Step 2 selected_subcategories from existing draft', (tester) async {
+    testWidgets(
+        'Restores saved Step 1 values and Step 2 selected_subcategories from existing draft',
+        (tester) async {
       final api = buildMockApi();
       await tester.pumpWidget(
         MaterialApp(

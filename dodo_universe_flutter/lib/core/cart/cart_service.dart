@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 class CartItem {
@@ -95,7 +94,8 @@ class CartService extends ChangeNotifier {
     }
   }
 
-  void updateItemQuantityAndQuote(String itemId, double newQuantity, Map<String, dynamic>? newQuote) {
+  void updateItemQuantityAndQuote(
+      String itemId, double newQuantity, Map<String, dynamic>? newQuote) {
     final idx = _items.indexWhere((it) => it.id == itemId);
     if (idx >= 0) {
       if (newQuantity <= 0) {
@@ -131,7 +131,8 @@ class CartService extends ChangeNotifier {
   double get estimatedTotal {
     double total = 0.0;
     for (var it in _items) {
-      final gTotal = (it.latestQuote?['grand_total'] ?? it.latestQuote?['total_amount']) as num?;
+      final gTotal = (it.latestQuote?['grand_total'] ??
+          it.latestQuote?['total_amount']) as num?;
       if (gTotal != null) {
         total += gTotal.toDouble();
       } else {

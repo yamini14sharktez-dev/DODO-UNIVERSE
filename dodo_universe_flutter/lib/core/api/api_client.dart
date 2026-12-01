@@ -23,7 +23,9 @@ class SharedPrefsTokenStorage implements ITokenStorage {
 
   @override
   Future<String?> getAccessToken() async {
-    if (_cachedAccess != null && _cachedAccess!.isNotEmpty) return _cachedAccess;
+    if (_cachedAccess != null && _cachedAccess!.isNotEmpty) {
+      return _cachedAccess;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       _cachedAccess = prefs.getString(_accessKey);
@@ -35,7 +37,9 @@ class SharedPrefsTokenStorage implements ITokenStorage {
 
   @override
   Future<String?> getRefreshToken() async {
-    if (_cachedRefresh != null && _cachedRefresh!.isNotEmpty) return _cachedRefresh;
+    if (_cachedRefresh != null && _cachedRefresh!.isNotEmpty) {
+      return _cachedRefresh;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       _cachedRefresh = prefs.getString(_refreshKey);
@@ -203,18 +207,22 @@ class ApiClient {
         return false;
       }
       final uri = _uri('/api/v1/auth/refresh');
-      final res = await _httpClient.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({'refresh_token': refresh}),
-      ).timeout(requestTimeout);
+      final res = await _httpClient
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({'refresh_token': refresh}),
+          )
+          .timeout(requestTimeout);
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
-        final data = decoded is Map && decoded.containsKey('data') ? decoded['data'] : decoded;
+        final data = decoded is Map && decoded.containsKey('data')
+            ? decoded['data']
+            : decoded;
         if (data is Map && data['tokens'] is Map) {
           final tokens = data['tokens'] as Map;
           final newAccess = tokens['access_token']?.toString();
@@ -240,7 +248,9 @@ class ApiClient {
       final res = await _httpClient
           .get(_uri(path, queryParams), headers: hdrs)
           .timeout(requestTimeout);
-      if (res.statusCode == 401 && path != '/api/v1/auth/refresh' && path != '/api/v1/auth/login/verify-otp') {
+      if (res.statusCode == 401 &&
+          path != '/api/v1/auth/refresh' &&
+          path != '/api/v1/auth/login/verify-otp') {
         final refreshed = await tryRefreshToken();
         if (refreshed) {
           final retryHdrs = await _headers();
@@ -279,7 +289,9 @@ class ApiClient {
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(requestTimeout);
-      if (res.statusCode == 401 && path != '/api/v1/auth/refresh' && path != '/api/v1/auth/login/verify-otp') {
+      if (res.statusCode == 401 &&
+          path != '/api/v1/auth/refresh' &&
+          path != '/api/v1/auth/login/verify-otp') {
         final refreshed = await tryRefreshToken();
         if (refreshed) {
           final retryHdrs = await _headers();
@@ -322,7 +334,9 @@ class ApiClient {
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(requestTimeout);
-      if (res.statusCode == 401 && path != '/api/v1/auth/refresh' && path != '/api/v1/auth/login/verify-otp') {
+      if (res.statusCode == 401 &&
+          path != '/api/v1/auth/refresh' &&
+          path != '/api/v1/auth/login/verify-otp') {
         final refreshed = await tryRefreshToken();
         if (refreshed) {
           final retryHdrs = await _headers();
@@ -341,13 +355,15 @@ class ApiClient {
       throw ApiException(
         statusCode: 0,
         code: 'TIMEOUT',
-        message: 'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
+        message:
+            'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
       );
     } on http.ClientException catch (e) {
       throw ApiException(
         statusCode: 0,
         code: 'NETWORK_ERROR',
-        message: 'Unable to connect to server. Please ensure the Go backend is running.',
+        message:
+            'Unable to connect to server. Please ensure the Go backend is running.',
         details: e.toString(),
       );
     }
@@ -363,7 +379,9 @@ class ApiClient {
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(requestTimeout);
-      if (res.statusCode == 401 && path != '/api/v1/auth/refresh' && path != '/api/v1/auth/login/verify-otp') {
+      if (res.statusCode == 401 &&
+          path != '/api/v1/auth/refresh' &&
+          path != '/api/v1/auth/login/verify-otp') {
         final refreshed = await tryRefreshToken();
         if (refreshed) {
           final retryHdrs = await _headers();
@@ -382,13 +400,15 @@ class ApiClient {
       throw ApiException(
         statusCode: 0,
         code: 'TIMEOUT',
-        message: 'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
+        message:
+            'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
       );
     } on http.ClientException catch (e) {
       throw ApiException(
         statusCode: 0,
         code: 'NETWORK_ERROR',
-        message: 'Unable to connect to server. Please ensure the Go backend is running.',
+        message:
+            'Unable to connect to server. Please ensure the Go backend is running.',
         details: e.toString(),
       );
     }
@@ -400,7 +420,9 @@ class ApiClient {
       final res = await _httpClient
           .delete(_uri(path), headers: hdrs)
           .timeout(requestTimeout);
-      if (res.statusCode == 401 && path != '/api/v1/auth/refresh' && path != '/api/v1/auth/login/verify-otp') {
+      if (res.statusCode == 401 &&
+          path != '/api/v1/auth/refresh' &&
+          path != '/api/v1/auth/login/verify-otp') {
         final refreshed = await tryRefreshToken();
         if (refreshed) {
           final retryHdrs = await _headers();
@@ -415,13 +437,15 @@ class ApiClient {
       throw ApiException(
         statusCode: 0,
         code: 'TIMEOUT',
-        message: 'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
+        message:
+            'Connection timed out. Please ensure the Go backend is running on $baseUrl.',
       );
     } on http.ClientException catch (e) {
       throw ApiException(
         statusCode: 0,
         code: 'NETWORK_ERROR',
-        message: 'Unable to connect to server. Please ensure the Go backend is running.',
+        message:
+            'Unable to connect to server. Please ensure the Go backend is running.',
         details: e.toString(),
       );
     }
@@ -467,7 +491,8 @@ class ApiClient {
   }) async {
     Future<http.Response> sendUpload() async {
       final hdrs = await _headers();
-      hdrs.remove('Content-Type'); // Let MultipartRequest set multipart boundary
+      hdrs.remove(
+          'Content-Type'); // Let MultipartRequest set multipart boundary
       final req = http.MultipartRequest(
         'POST',
         _uri('/api/v1/vendor/documents/upload'),
@@ -547,7 +572,8 @@ class ApiClient {
     return await post('/api/v1/vendor/listings', body: body);
   }
 
-  Future<dynamic> updateVendorListing(String id, Map<String, dynamic> body) async {
+  Future<dynamic> updateVendorListing(
+      String id, Map<String, dynamic> body) async {
     return await put('/api/v1/vendor/listings/$id', body: body);
   }
 
@@ -556,15 +582,19 @@ class ApiClient {
   }
 
   Future<dynamic> addVendorListingImage(String id, String imageUrl) async {
-    return await post('/api/v1/vendor/listings/$id/images', body: {'image_url': imageUrl});
+    return await post('/api/v1/vendor/listings/$id/images',
+        body: {'image_url': imageUrl});
   }
 
   Future<dynamic> removeVendorListingImage(String id, String imageUrl) async {
-    return await delete('/api/v1/vendor/listings/$id/images?image_url=${Uri.encodeComponent(imageUrl)}');
+    return await delete(
+        '/api/v1/vendor/listings/$id/images?image_url=${Uri.encodeComponent(imageUrl)}');
   }
 
-  Future<dynamic> submitListingUpdateRequest(String listingId, Map<String, dynamic> body) async {
-    return await post('/api/v1/vendor/listings/$listingId/update-request', body: body);
+  Future<dynamic> submitListingUpdateRequest(
+      String listingId, Map<String, dynamic> body) async {
+    return await post('/api/v1/vendor/listings/$listingId/update-request',
+        body: body);
   }
 
   Future<dynamic> listListingUpdateRequests() async {
@@ -587,7 +617,8 @@ class ApiClient {
     return await get('/api/v1/listings/$listingId/components');
   }
 
-  Future<dynamic> saveListingComponents(String listingId, List<Map<String, dynamic>> components) async {
+  Future<dynamic> saveListingComponents(
+      String listingId, List<Map<String, dynamic>> components) async {
     return await put('/api/v1/vendor/listings/$listingId/components', body: {
       'components': components,
     });
@@ -675,7 +706,8 @@ class ApiClient {
     return await post('/api/v1/customer/addresses', body: body);
   }
 
-  Future<dynamic> updateCustomerAddress(String id, Map<String, dynamic> body) async {
+  Future<dynamic> updateCustomerAddress(
+      String id, Map<String, dynamic> body) async {
     return await put('/api/v1/customer/addresses/$id', body: body);
   }
 
@@ -687,8 +719,10 @@ class ApiClient {
     return await put('/api/v1/customer/addresses/$id/default');
   }
 
-  Future<dynamic> updateOrderDeliveryAddress(String orderId, Map<String, dynamic> address) async {
-    return await patch('/api/v1/orders/$orderId/address', body: {'delivery_address': address});
+  Future<dynamic> updateOrderDeliveryAddress(
+      String orderId, Map<String, dynamic> address) async {
+    return await patch('/api/v1/orders/$orderId/address',
+        body: {'delivery_address': address});
   }
 
   // ---------------------------------------------------------------------------
@@ -738,17 +772,19 @@ class ApiClient {
     String? verificationPin,
     Map<String, dynamic>? metadata,
   }) async {
-    return await post('/api/v1/orders/$orderId/stages/$stageKey/complete', body: {
-      if (verificationPin != null) 'verification_pin': verificationPin,
-      if (metadata != null) 'metadata': metadata,
-    });
+    return await post('/api/v1/orders/$orderId/stages/$stageKey/complete',
+        body: {
+          if (verificationPin != null) 'verification_pin': verificationPin,
+          if (metadata != null) 'metadata': metadata,
+        });
   }
 
   Future<dynamic> getOrderTrips(String orderId) async {
     return await get('/api/v1/orders/$orderId/trips');
   }
 
-  Future<dynamic> createFulfillmentTrip(String orderId, Map<String, dynamic> data) async {
+  Future<dynamic> createFulfillmentTrip(
+      String orderId, Map<String, dynamic> data) async {
     return await post('/api/v1/orders/$orderId/trips', body: data);
   }
 
@@ -770,23 +806,28 @@ class ApiClient {
   }
 
   // Additional Support & Emergency Incident Requests (Phase 6)
-  Future<dynamic> createAdditionalRequest(String orderId, Map<String, dynamic> data) async {
-    return await post('/api/v1/orders/$orderId/additional-requests', body: data);
+  Future<dynamic> createAdditionalRequest(
+      String orderId, Map<String, dynamic> data) async {
+    return await post('/api/v1/orders/$orderId/additional-requests',
+        body: data);
   }
 
   Future<dynamic> listAdditionalRequests(String orderId) async {
     return await get('/api/v1/orders/$orderId/additional-requests');
   }
 
-  Future<dynamic> resolveAdditionalRequest(String reqId, Map<String, dynamic> data) async {
+  Future<dynamic> resolveAdditionalRequest(
+      String reqId, Map<String, dynamic> data) async {
     return await post('/api/v1/additional-requests/$reqId/resolve', body: data);
   }
 
-  Future<dynamic> submitIncidentDecision(String reqId, String action, {String? notes}) async {
-    return await post('/api/v1/additional-requests/$reqId/customer-decision', body: {
-      'action': action,
-      if (notes != null) 'notes': notes,
-    });
+  Future<dynamic> submitIncidentDecision(String reqId, String action,
+      {String? notes}) async {
+    return await post('/api/v1/additional-requests/$reqId/customer-decision',
+        body: {
+          'action': action,
+          if (notes != null) 'notes': notes,
+        });
   }
 
   Future<dynamic> bookServiceAppointment(Map<String, dynamic> body) async {
@@ -817,11 +858,13 @@ class ApiClient {
     return await get('/api/v1/orders/$orderId/history');
   }
 
-  Future<dynamic> rescheduleBooking(String bookingId, Map<String, dynamic> body) async {
+  Future<dynamic> rescheduleBooking(
+      String bookingId, Map<String, dynamic> body) async {
     return await post('/api/v1/bookings/$bookingId/reschedule', body: body);
   }
 
-  Future<dynamic> transitionOrderStatus(String orderId, Map<String, dynamic> body) async {
+  Future<dynamic> transitionOrderStatus(
+      String orderId, Map<String, dynamic> body) async {
     return await post('/api/v1/orders/$orderId/status', body: body);
   }
 

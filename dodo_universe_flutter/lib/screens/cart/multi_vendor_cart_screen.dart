@@ -17,17 +17,20 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
   final _cart = CartService.instance;
   ApiClient get _api => GoAuthService.instance.apiClient;
 
-  final _addressCtrl = TextEditingController(text: 'Plot 42, Hitech City, Hyderabad, 500081');
+  final _addressCtrl =
+      TextEditingController(text: 'Plot 42, Hitech City, Hyderabad, 500081');
   final _notesCtrl = TextEditingController();
 
   List<dynamic> _savedAddresses = [];
   Map<String, dynamic>? _selectedSavedAddress;
+  // ignore: unused_field
   bool _loadingAddresses = false;
 
   bool _isRevalidating = false;
   bool _isCheckingOut = false;
   String? _error;
   List<dynamic> _revalidationIssues = [];
+  // ignore: unused_field
   Map<String, dynamic>? _revalidationData;
 
   String _selectedPaymentMethod = 'UPI';
@@ -58,7 +61,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               final line1 = def['address_line1']?.toString() ?? '';
               final city = def['city']?.toString() ?? '';
               final postal = def['postal_code']?.toString() ?? '';
-              _addressCtrl.text = [line1, city, postal].where((s) => s.isNotEmpty).join(', ');
+              _addressCtrl.text =
+                  [line1, city, postal].where((s) => s.isNotEmpty).join(', ');
             }
           }
         });
@@ -94,22 +98,33 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(6)),
-                      child: Text(dialogError!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                      decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(6)),
+                      child: Text(dialogError!,
+                          style:
+                              const TextStyle(color: Colors.red, fontSize: 12)),
                     ),
                   TextField(
                     controller: labelCtrl,
-                    decoration: const InputDecoration(labelText: 'Label (e.g. Home, Office, Project Site A) *', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText:
+                            'Label (e.g. Home, Office, Project Site A) *',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: line1Ctrl,
-                    decoration: const InputDecoration(labelText: 'Address Line 1 (Street/Plot/Building) *', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Address Line 1 (Street/Plot/Building) *',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: line2Ctrl,
-                    decoration: const InputDecoration(labelText: 'Address Line 2 (Landmark / Area)', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Address Line 2 (Landmark / Area)',
+                        isDense: true),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -117,21 +132,24 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                       Expanded(
                         child: TextField(
                           controller: cityCtrl,
-                          decoration: const InputDecoration(labelText: 'City *', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'City *', isDense: true),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
                           controller: postalCtrl,
-                          decoration: const InputDecoration(labelText: 'Postal Code *', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Postal Code *', isDense: true),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
-                    title: const Text('Set as Default Address', style: TextStyle(fontSize: 13)),
+                    title: const Text('Set as Default Address',
+                        style: TextStyle(fontSize: 13)),
                     value: isDefault,
                     onChanged: (val) => setDialogState(() => isDefault = val),
                     contentPadding: EdgeInsets.zero,
@@ -141,14 +159,20 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.white),
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (labelCtrl.text.trim().isEmpty || line1Ctrl.text.trim().isEmpty) {
-                        setDialogState(() => dialogError = 'Label and Address Line 1 are required.');
+                      if (labelCtrl.text.trim().isEmpty ||
+                          line1Ctrl.text.trim().isEmpty) {
+                        setDialogState(() => dialogError =
+                            'Label and Address Line 1 are required.');
                         return;
                       }
                       setDialogState(() {
@@ -170,22 +194,31 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                         await _loadSavedAddresses();
                         if (res is Map && mounted) {
                           setState(() {
-                            _selectedSavedAddress = Map<String, dynamic>.from(res);
-                            final line1 = res['address_line1']?.toString() ?? '';
+                            _selectedSavedAddress =
+                                Map<String, dynamic>.from(res);
+                            final line1 =
+                                res['address_line1']?.toString() ?? '';
                             final city = res['city']?.toString() ?? '';
                             final postal = res['postal_code']?.toString() ?? '';
-                            _addressCtrl.text = [line1, city, postal].where((s) => s.isNotEmpty).join(', ');
+                            _addressCtrl.text = [line1, city, postal]
+                                .where((s) => s.isNotEmpty)
+                                .join(', ');
                           });
                         }
                       } catch (e) {
                         setDialogState(() {
                           isSaving = false;
-                          dialogError = e.toString().replaceAll('Exception: ', '');
+                          dialogError =
+                              e.toString().replaceAll('Exception: ', '');
                         });
                       }
                     },
               child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
                   : const Text('Save & Use'),
             ),
           ],
@@ -217,7 +250,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
     try {
       final res = await _api.revalidateCart(payload);
       if (mounted) {
-        final quotesList = (res is Map && res['quotes'] is List) ? res['quotes'] as List : [];
+        final quotesList =
+            (res is Map && res['quotes'] is List) ? res['quotes'] as List : [];
         for (int i = 0; i < _cart.items.length && i < quotesList.length; i++) {
           final item = _cart.items[i];
           final q = quotesList[i];
@@ -227,7 +261,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
         }
         setState(() {
           _revalidationData = res is Map<String, dynamic> ? res : null;
-          _revalidationIssues = (res is Map && res['issues'] is List) ? res['issues'] : [];
+          _revalidationIssues =
+              (res is Map && res['issues'] is List) ? res['issues'] : [];
           _isRevalidating = false;
         });
       }
@@ -251,9 +286,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             '${item.listingTitle} has a minimum order quantity of ${item.moq.toInt()} ${item.pricingUnit}. Would you like to remove it from your cart?',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red, foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Remove'),
             ),
@@ -295,7 +333,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
       _error = null;
     });
 
-    final maxDistance = _cart.items.fold<double>(10.0, (prev, it) => it.deliveryDistanceKm > prev ? it.deliveryDistanceKm : prev);
+    final maxDistance = _cart.items.fold<double>(
+        10.0,
+        (prev, it) =>
+            it.deliveryDistanceKm > prev ? it.deliveryDistanceKm : prev);
     final itemsPayload = _cart.items.map((it) => it.toCheckoutJson()).toList();
     final checkoutPayload = {
       'items': itemsPayload,
@@ -303,7 +344,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
       'customer_notes': _notesCtrl.text.trim(),
       'delivery_address': {
         'full_address': _addressCtrl.text.trim(),
-        'address_line1': _selectedSavedAddress?['address_line1'] ?? _addressCtrl.text.trim(),
+        'address_line1':
+            _selectedSavedAddress?['address_line1'] ?? _addressCtrl.text.trim(),
         'city': _selectedSavedAddress?['city'] ?? 'Hyderabad',
         'state': _selectedSavedAddress?['state'] ?? 'Telangana',
         'postal_code': _selectedSavedAddress?['postal_code'] ?? '',
@@ -316,7 +358,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
       if (mounted) {
         final masterId = res['master_order_id']?.toString() ?? '';
         final subOrders = res['sub_orders'] as List<dynamic>? ?? [];
-        final total = (res['grand_total'] as num?)?.toDouble() ?? _cart.estimatedTotal;
+        final total =
+            (res['grand_total'] as num?)?.toDouble() ?? _cart.estimatedTotal;
 
         _cart.clearCart();
 
@@ -332,14 +375,15 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
     }
   }
 
-  void _showSuccessDialog(String masterId, double total, List<dynamic> subOrders) {
+  void _showSuccessDialog(
+      String masterId, double total, List<dynamic> subOrders) {
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.check_circle, color: Colors.green, size: 28),
             SizedBox(width: 10),
             Text('Order Confirmed!'),
@@ -351,7 +395,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Your multi-vendor checkout was processed successfully!'),
+              const Text(
+                  'Your multi-vendor checkout was processed successfully!'),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -363,18 +408,27 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Master Order Reference:', style: TextStyle(fontSize: 12, color: Colors.green.shade800)),
-                    Text(masterId, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, fontFamily: 'monospace')),
+                    Text('Master Order Reference:',
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.green.shade800)),
+                    Text(masterId,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            fontFamily: 'monospace')),
                     const SizedBox(height: 6),
-                    Text('Total Paid: ₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    Text('Total Paid: ₹${total.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15)),
                   ],
                 ),
               ),
               const SizedBox(height: 16),
-              Text('Independent Vendor Sub-Orders (${subOrders.length}):', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text('Independent Vendor Sub-Orders (${subOrders.length}):',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13)),
               const SizedBox(height: 8),
               ...subOrders.map((so) {
-                final sId = so['id']?.toString() ?? '';
                 final vTitle = so['listing_title'] ?? 'Vendor Order';
                 final sTotal = (so['total_amount'] as num?)?.toDouble() ?? 0.0;
                 return Padding(
@@ -382,8 +436,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(child: Text('• $vTitle', style: const TextStyle(fontSize: 13))),
-                      Text('₹${sTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      Expanded(
+                          child: Text('• $vTitle',
+                              style: const TextStyle(fontSize: 13))),
+                      Text('₹${sTotal.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 13)),
                     ],
                   ),
                 );
@@ -405,20 +463,28 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             child: const Text('Continue Browsing'),
           ),
           ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryColor, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white),
             icon: const Icon(Icons.location_on_outlined, size: 16),
             onPressed: () {
               Navigator.pop(ctx);
-              final firstSubOrder = subOrders.isNotEmpty ? subOrders.first : null;
-              final firstSubId = firstSubOrder != null ? (firstSubOrder['id']?.toString() ?? '') : '';
-              final firstSubTitle = firstSubOrder != null ? (firstSubOrder['listing_title']?.toString() ?? 'Order Tracking') : 'Order Tracking';
+              final firstSubOrder =
+                  subOrders.isNotEmpty ? subOrders.first : null;
+              final firstSubId = firstSubOrder != null
+                  ? (firstSubOrder['id']?.toString() ?? '')
+                  : '';
+              final firstSubTitle = firstSubOrder != null
+                  ? (firstSubOrder['listing_title']?.toString() ??
+                      'Order Tracking')
+                  : 'Order Tracking';
               if (firstSubId.isNotEmpty) {
                 Navigator.pushReplacement(
                   context,
                   MaterialPageRoute(
                     builder: (_) => OrderDynamicTrackingScreen(
                       order: firstSubOrder is Map<String, dynamic>
-                          ? (firstSubOrder as Map<String, dynamic>)
+                          ? firstSubOrder
                           : {
                               'id': firstSubId,
                               'listing_title': firstSubTitle,
@@ -451,7 +517,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               tooltip: 'Clear Cart',
               onPressed: () {
                 _cart.clearCart();
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cart cleared')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Cart cleared')));
               },
             ),
         ],
@@ -461,11 +528,16 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.shopping_cart_outlined, size: 64, color: Colors.grey.shade400),
+                  Icon(Icons.shopping_cart_outlined,
+                      size: 64, color: Colors.grey.shade400),
                   const SizedBox(height: 16),
-                  const Text('Your cart is empty', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const Text('Your cart is empty',
+                      style:
+                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
-                  const Text('Browse services and configure dynamic packages to add items.', style: TextStyle(color: Colors.grey)),
+                  const Text(
+                      'Browse services and configure dynamic packages to add items.',
+                      style: TextStyle(color: Colors.grey)),
                   const SizedBox(height: 20),
                   ElevatedButton(
                     onPressed: () => Navigator.pop(context),
@@ -520,26 +592,35 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: const [
-                    Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 20),
+                const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        color: Colors.amber, size: 20),
                     SizedBox(width: 8),
-                    Text('Cart Availability Updates', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text('Cart Availability Updates',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                   ],
                 ),
                 const SizedBox(height: 6),
-                ..._revalidationIssues.map((iss) => Text('• ${(iss as Map)['message'] ?? ''}', style: const TextStyle(fontSize: 12))),
+                ..._revalidationIssues.map((iss) => Text(
+                    '• ${(iss as Map)['message'] ?? ''}',
+                    style: const TextStyle(fontSize: 12))),
               ],
             ),
           ),
         ],
         ...groups.entries.map((entry) {
           final vendorItems = entry.value;
-          final vendorName = vendorItems.first.vendorName.isNotEmpty ? vendorItems.first.vendorName : 'Vendor Consignment';
+          final vendorName = vendorItems.first.vendorName.isNotEmpty
+              ? vendorItems.first.vendorName
+              : 'Vendor Consignment';
 
           return Card(
             margin: const EdgeInsets.only(bottom: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade300)),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: Colors.grey.shade300)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(16.0),
@@ -548,18 +629,27 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.storefront_outlined, size: 20, color: Colors.indigo),
+                      const Icon(Icons.storefront_outlined,
+                          size: 20, color: Colors.indigo),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           vendorName,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.indigo),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: Colors.indigo),
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.indigo.shade50, borderRadius: BorderRadius.circular(4)),
-                        child: Text('${vendorItems.length} item(s)', style: TextStyle(fontSize: 11, color: Colors.indigo.shade800)),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: Colors.indigo.shade50,
+                            borderRadius: BorderRadius.circular(4)),
+                        child: Text('${vendorItems.length} item(s)',
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.indigo.shade800)),
                       ),
                     ],
                   ),
@@ -576,7 +666,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
 
   Widget _buildCartItemTile(CartItem item) {
     final quote = item.latestQuote;
-    final itemTotal = (quote?['grand_total'] as num?)?.toDouble() ?? (item.quantity * item.unitPrice);
+    final itemTotal = (quote?['grand_total'] as num?)?.toDouble() ??
+        (item.quantity * item.unitPrice);
     final compCosts = quote?['component_costs'] as Map<String, dynamic>? ?? {};
 
     return Padding(
@@ -591,11 +682,14 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.listingTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text(item.listingTitle,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 2),
                     Text(
                       '${item.quantity.toInt()} ${item.pricingUnit} @ ₹${item.unitPrice.toStringAsFixed(2)}/${item.pricingUnit}',
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey.shade600),
                     ),
                   ],
                 ),
@@ -607,7 +701,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               ),
             ],
           ),
-          if (compCosts.isNotEmpty || item.selectedComponents.any((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')) ...[
+          if (compCosts.isNotEmpty ||
+              item.selectedComponents
+                  .any((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -615,7 +711,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               children: [
                 ...compCosts.entries.map((e) {
                   return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.blue.shade50,
                       borderRadius: BorderRadius.circular(4),
@@ -623,14 +720,16 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                     ),
                     child: Text(
                       '+ ${e.key}: ₹${(e.value as num).toStringAsFixed(2)}',
-                      style: TextStyle(fontSize: 11, color: Colors.blue.shade800),
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.blue.shade800),
                     ),
                   );
                 }),
                 ...item.selectedComponents
                     .where((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')
                     .map((c) => Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: Colors.teal.shade50,
                             borderRadius: BorderRadius.circular(4),
@@ -638,7 +737,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                           ),
                           child: Text(
                             '• ${c['name'] ?? c['code'] ?? 'Service'}: Self-Arranged (₹0)',
-                            style: TextStyle(fontSize: 11, color: Colors.teal.shade900, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.teal.shade900,
+                                fontWeight: FontWeight.bold),
                           ),
                         )),
               ],
@@ -652,18 +754,24 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.remove_circle_outline, size: 20),
-                    onPressed: () => _updateItemQuantity(item, item.quantity - 1),
+                    onPressed: () =>
+                        _updateItemQuantity(item, item.quantity - 1),
                   ),
-                  Text('${item.quantity.toInt()}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text('${item.quantity.toInt()}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline, size: 20),
-                    onPressed: () => _updateItemQuantity(item, item.quantity + 1),
+                    onPressed: () =>
+                        _updateItemQuantity(item, item.quantity + 1),
                   ),
                 ],
               ),
               Text(
                 '₹${itemTotal.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.green),
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: Colors.green),
               ),
             ],
           ),
@@ -683,7 +791,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
     for (var it in _cart.items) {
       final q = it.latestQuote;
       if (q != null) {
-        baseMaterialTotal += (q['base_material_price'] as num?)?.toDouble() ?? (it.quantity * it.unitPrice);
+        baseMaterialTotal += (q['base_material_price'] as num?)?.toDouble() ??
+            (it.quantity * it.unitPrice);
         final compCosts = q['component_costs'] as Map<String, dynamic>? ?? {};
         for (var c in compCosts.values) {
           if (c is num) servicesTotal += c.toDouble();
@@ -700,7 +809,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
     }
 
     return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade300)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: Colors.grey.shade300)),
       elevation: 0,
       child: Padding(
         padding: const EdgeInsets.all(20.0),
@@ -709,12 +820,18 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
           children: [
             Row(
               children: [
-                const Text('Checkout & Delivery Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const Text('Checkout & Delivery Details',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 const Spacer(),
                 TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: AppTheme.primaryGreen, padding: EdgeInsets.zero),
+                  style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.primaryGreen,
+                      padding: EdgeInsets.zero),
                   icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                  label: const Text('+ New Address', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  label: const Text('+ New Address',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   onPressed: _showAddNewAddressDialog,
                 ),
               ],
@@ -722,7 +839,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             const Divider(height: 16),
             if (_savedAddresses.isNotEmpty) ...[
               DropdownButtonFormField<Map<String, dynamic>>(
-                value: _selectedSavedAddress,
+                initialValue: _selectedSavedAddress,
                 decoration: const InputDecoration(
                   labelText: 'Select Saved Address',
                   isDense: true,
@@ -735,7 +852,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                   final isDef = addr['is_default'] == true;
                   return DropdownMenuItem(
                     value: addr,
-                    child: Text('$label${isDef ? " (Default)" : ""}: $line1', overflow: TextOverflow.ellipsis),
+                    child: Text('$label${isDef ? " (Default)" : ""}: $line1',
+                        overflow: TextOverflow.ellipsis),
                   );
                 }).toList(),
                 onChanged: (val) {
@@ -745,7 +863,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                       final line1 = val['address_line1']?.toString() ?? '';
                       final city = val['city']?.toString() ?? '';
                       final postal = val['postal_code']?.toString() ?? '';
-                      _addressCtrl.text = [line1, city, postal].where((s) => s.isNotEmpty).join(', ');
+                      _addressCtrl.text = [line1, city, postal]
+                          .where((s) => s.isNotEmpty)
+                          .join(', ');
                     });
                   }
                 },
@@ -771,29 +891,40 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text('Safe Payment Method', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            const Text('Safe Payment Method',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: _selectedPaymentMethod,
+              initialValue: _selectedPaymentMethod,
               decoration: const InputDecoration(isDense: true),
               items: const [
-                DropdownMenuItem(value: 'UPI', child: Text('Instant UPI (GPay / PhonePe)')),
-                DropdownMenuItem(value: 'CARD', child: Text('Credit / Debit Card')),
-                DropdownMenuItem(value: 'NET_BANKING', child: Text('Net Banking')),
-                DropdownMenuItem(value: 'ESCROW_WALLET', child: Text('DODO Universe Escrow Wallet')),
+                DropdownMenuItem(
+                    value: 'UPI', child: Text('Instant UPI (GPay / PhonePe)')),
+                DropdownMenuItem(
+                    value: 'CARD', child: Text('Credit / Debit Card')),
+                DropdownMenuItem(
+                    value: 'NET_BANKING', child: Text('Net Banking')),
+                DropdownMenuItem(
+                    value: 'ESCROW_WALLET',
+                    child: Text('DODO Universe Escrow Wallet')),
               ],
               onChanged: (val) {
                 if (val != null) setState(() => _selectedPaymentMethod = val);
               },
             ),
             const Divider(height: 24),
-            const Text('Payment Summary', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const Text('Payment Summary',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Items Subtotal:', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                Text('₹${baseMaterialTotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                const Text('Items Subtotal:',
+                    style:
+                        TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+                Text('₹${baseMaterialTotal.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w500)),
               ],
             ),
             if (servicesTotal > 0) ...[
@@ -801,8 +932,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Services & Logistics:', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                  Text('+ ₹${servicesTotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                  const Text('Services & Logistics:',
+                      style: TextStyle(
+                          fontSize: 13, color: AppTheme.textSecondary)),
+                  Text('+ ₹${servicesTotal.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500)),
                 ],
               ),
             ],
@@ -811,8 +946,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Platform Escrow & Quality Fee (5%):', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                  Text('₹${platformFeeTotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                  const Text('Platform Escrow & Quality Fee (5%):',
+                      style: TextStyle(
+                          fontSize: 13, color: AppTheme.textSecondary)),
+                  Text('₹${platformFeeTotal.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500)),
                 ],
               ),
             ],
@@ -821,8 +960,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Estimated Taxes & GST (5%):', style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                  Text('₹${taxesTotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                  const Text('Estimated Taxes & GST (5%):',
+                      style: TextStyle(
+                          fontSize: 13, color: AppTheme.textSecondary)),
+                  Text('₹${taxesTotal.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500)),
                 ],
               ),
             ],
@@ -830,8 +973,14 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Estimated Grand Total', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.green)),
+                const Text('Estimated Grand Total',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                Text('₹${total.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: Colors.green)),
               ],
             ),
             const SizedBox(height: 8),
@@ -842,14 +991,18 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: Colors.green.shade200),
               ),
-              child: Row(
-                children: const [
-                  Icon(Icons.verified_user_outlined, size: 16, color: Colors.green),
+              child: const Row(
+                children: [
+                  Icon(Icons.verified_user_outlined,
+                      size: 16, color: Colors.green),
                   SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'Protected by DODO Universe Escrow & Incident Support',
-                      style: TextStyle(fontSize: 11, color: Colors.green, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.green,
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -859,7 +1012,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                child: Text(_error!,
+                    style: const TextStyle(color: Colors.red, fontSize: 12)),
               ),
             SizedBox(
               width: double.infinity,
@@ -868,13 +1022,21 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                   backgroundColor: AppTheme.primaryColor,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
                 ),
-                onPressed: _isCheckingOut || _isRevalidating ? null : _processCheckout,
+                onPressed:
+                    _isCheckingOut || _isRevalidating ? null : _processCheckout,
                 icon: const Icon(Icons.lock_outline, size: 18),
                 label: _isCheckingOut
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Pay & Place Orders', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Text('Pay & Place Orders',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15)),
               ),
             ),
           ],
@@ -888,7 +1050,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
       margin: const EdgeInsets.only(top: 16),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.orange.shade50.withOpacity(0.7),
+        color: Colors.orange.shade50.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.orange.shade300),
       ),
@@ -903,7 +1065,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                   color: Colors.orange.shade100,
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(Icons.car_repair, color: Colors.orange, size: 20),
+                child: const Icon(Icons.car_repair,
+                    color: Colors.orange, size: 20),
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -912,7 +1075,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
                   children: [
                     Text(
                       'Incident Support Available',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black87),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: Colors.black87),
                     ),
                     Text(
                       'Emergency mechanic, towing & parts assistance available during order transit.',
@@ -928,11 +1094,13 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
             alignment: Alignment.centerRight,
             child: TextButton.icon(
               icon: const Icon(Icons.emergency_outlined, size: 16),
-              label: const Text('View Support Options', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              label: const Text('View Support Options',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: TextButton.styleFrom(
                 foregroundColor: Colors.orange.shade900,
                 backgroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(6),
                   side: BorderSide(color: Colors.orange.shade300),
@@ -951,37 +1119,49 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: const [
+        title: const Row(
+          children: [
             Icon(Icons.shield_outlined, color: Colors.orange),
             SizedBox(width: 8),
-            Text('Incident Support Services', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text('Incident Support Services',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
           ],
         ),
-        content: Column(
+        content: const Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
+          children: [
             Text(
               'DODO Universe provides on-demand incident support services mapped to your active material transit lines:',
               style: TextStyle(fontSize: 13, height: 1.4),
             ),
             SizedBox(height: 12),
-            Text('• 🔧 Mechanic Assistance: On-road breakdown diagnosis and on-site repair.', style: TextStyle(fontSize: 12)),
+            Text(
+                '• 🔧 Mechanic Assistance: On-road breakdown diagnosis and on-site repair.',
+                style: TextStyle(fontSize: 12)),
             SizedBox(height: 6),
-            Text('• 🚛 Emergency Towing: Heavy-duty and flatbed recovery assistance.', style: TextStyle(fontSize: 12)),
+            Text(
+                '• 🚛 Emergency Towing: Heavy-duty and flatbed recovery assistance.',
+                style: TextStyle(fontSize: 12)),
             SizedBox(height: 6),
-            Text('• ⚙️ Spare Parts Assistance: Rapid dispatch of replacement fittings.', style: TextStyle(fontSize: 12)),
+            Text(
+                '• ⚙️ Spare Parts Assistance: Rapid dispatch of replacement fittings.',
+                style: TextStyle(fontSize: 12)),
             SizedBox(height: 12),
             Text(
               'Note: Incident assistance is a separate on-demand booking service available on your Order Tracking screen and will never alter your current order pricing or vendor invoice.',
-              style: TextStyle(fontSize: 11, color: Colors.grey, fontStyle: FontStyle.italic),
+              style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                  fontStyle: FontStyle.italic),
             ),
           ],
         ),
         actions: [
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryColor, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryColor,
+                foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Got it'),
           ),

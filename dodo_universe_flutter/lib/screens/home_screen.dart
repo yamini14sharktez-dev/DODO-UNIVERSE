@@ -9,7 +9,6 @@ import 'cart/multi_vendor_cart_screen.dart';
 import 'catalog/catalog_browse_screen.dart';
 import 'home/marketplace_home_screen.dart';
 import 'notifications/notifications_screen.dart';
-import 'orders/order_details_screen.dart';
 import 'orders/orders_bookings_screen.dart';
 import 'provider/provider_gate_screen.dart';
 
@@ -43,10 +42,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadNotificationSummary() async {
     try {
-      final summary = await GoAuthService.instance.apiClient.getNotificationSummary();
+      final summary =
+          await GoAuthService.instance.apiClient.getNotificationSummary();
       if (mounted && summary is Map<String, dynamic>) {
         setState(() {
-          _unreadNotifications = (summary['total_unread'] as num?)?.toInt() ?? 0;
+          _unreadNotifications =
+              (summary['total_unread'] as num?)?.toInt() ?? 0;
         });
       }
     } catch (_) {}
@@ -164,7 +165,8 @@ class _HomeScreenState extends State<HomeScreen> {
               unselectedItemColor: Colors.grey.shade600,
               type: BottomNavigationBarType.fixed,
               backgroundColor: Colors.white,
-              selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+              selectedLabelStyle:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
               unselectedLabelStyle: const TextStyle(fontSize: 10),
               items: const [
                 BottomNavigationBarItem(
@@ -237,14 +239,17 @@ class _HomeScreenState extends State<HomeScreen> {
             return IconButton(
               icon: Badge(
                 isLabelVisible: count > 0,
-                label: Text('$count', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+                label: Text('$count',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 10)),
                 backgroundColor: Colors.amber.shade800,
                 child: const Icon(Icons.shopping_cart_outlined),
               ),
               tooltip: 'My Cart',
               onPressed: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const MultiVendorCartScreen()),
+                  MaterialPageRoute(
+                      builder: (_) => const MultiVendorCartScreen()),
                 );
               },
             );
@@ -253,7 +258,9 @@ class _HomeScreenState extends State<HomeScreen> {
         IconButton(
           icon: Badge(
             isLabelVisible: _unreadNotifications > 0,
-            label: Text('$_unreadNotifications', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
+            label: Text('$_unreadNotifications',
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
             backgroundColor: Colors.red.shade600,
             child: const Icon(Icons.notifications_none_rounded),
           ),
@@ -334,7 +341,8 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.location_on_rounded, size: 14, color: AppTheme.primaryGreen),
+                  Icon(Icons.location_on_rounded,
+                      size: 14, color: AppTheme.primaryGreen),
                   SizedBox(width: 6),
                   Text(
                     'Gachibowli Hub, Hyderabad',
@@ -348,94 +356,131 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
-          const Spacer(),
-          // Desktop Navigation Items
-          _buildDesktopNavItem(title: 'Home', icon: Icons.home_rounded, index: 0),
-          const SizedBox(width: 4),
-          _buildDesktopNavItem(title: 'Explore', icon: Icons.explore_rounded, index: 1),
-          const SizedBox(width: 4),
-          _buildDesktopNavItem(title: 'Orders', icon: Icons.receipt_long_rounded, index: 2),
-          const SizedBox(width: 4),
-          _buildDesktopNavItem(title: 'Account', icon: Icons.person_rounded, index: 3),
-          const SizedBox(width: 4),
-          IconButton(
-            icon: Badge(
-              isLabelVisible: _unreadNotifications > 0,
-              label: Text('$_unreadNotifications', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-              backgroundColor: Colors.red.shade600,
-              child: const Icon(Icons.notifications_none_rounded, color: AppTheme.textSecondary),
-            ),
-            tooltip: 'Notifications',
-            onPressed: _showNotificationsSheet,
-          ),
-          const SizedBox(width: 8),
-          // Cart Navigation Action with live count badge
-          ListenableBuilder(
-            listenable: CartService.instance,
-            builder: (context, _) {
-              final count = CartService.instance.itemCount;
-              return TextButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const MultiVendorCartScreen()),
-                  );
-                },
-                icon: Badge(
-                  isLabelVisible: count > 0,
-                  label: Text('$count', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-                  backgroundColor: Colors.amber.shade800,
-                  child: const Icon(Icons.shopping_cart_outlined, size: 18, color: AppTheme.textSecondary),
+          const SizedBox(width: 16),
+          // Desktop Navigation Items (scrolls horizontally if viewport is 1024-1350px)
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildDesktopNavItem(
+                        title: 'Home', icon: Icons.home_rounded, index: 0),
+                    const SizedBox(width: 4),
+                    _buildDesktopNavItem(
+                        title: 'Explore',
+                        icon: Icons.explore_rounded,
+                        index: 1),
+                    const SizedBox(width: 4),
+                    _buildDesktopNavItem(
+                        title: 'Orders',
+                        icon: Icons.receipt_long_rounded,
+                        index: 2),
+                    const SizedBox(width: 4),
+                    _buildDesktopNavItem(
+                        title: 'Account', icon: Icons.person_rounded, index: 3),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: Badge(
+                        isLabelVisible: _unreadNotifications > 0,
+                        label: Text('$_unreadNotifications',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 10)),
+                        backgroundColor: Colors.red.shade600,
+                        child: const Icon(Icons.notifications_none_rounded,
+                            color: AppTheme.textSecondary),
+                      ),
+                      tooltip: 'Notifications',
+                      onPressed: _showNotificationsSheet,
+                    ),
+                    const SizedBox(width: 8),
+                    // Cart Navigation Action with live count badge
+                    ListenableBuilder(
+                      listenable: CartService.instance,
+                      builder: (context, _) {
+                        final count = CartService.instance.itemCount;
+                        return TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      const MultiVendorCartScreen()),
+                            );
+                          },
+                          icon: Badge(
+                            isLabelVisible: count > 0,
+                            label: Text('$count',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 10)),
+                            backgroundColor: Colors.amber.shade800,
+                            child: const Icon(Icons.shopping_cart_outlined,
+                                size: 18, color: AppTheme.textSecondary),
+                          ),
+                          label: Text(
+                            'Cart${count > 0 ? ' ($count)' : ''}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(AppTheme.radiusSmall),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    // Provider Portal CTA Button
+                    ElevatedButton.icon(
+                      onPressed: () => _selectTab(4),
+                      icon: const Icon(Icons.storefront_rounded, size: 16),
+                      label: const Text('Provider Portal',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _currentIndex == 4
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.primaryGreen,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppTheme.radiusSmall),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    // Logout Button
+                    IconButton(
+                      key: const Key('home_logout_button'),
+                      icon: _isLoggingOut
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.logout_rounded,
+                              key: Key('phase0_logout_button'),
+                              color: AppTheme.textSecondary,
+                            ),
+                      tooltip: 'Logout',
+                      onPressed: _isLoggingOut ? null : _handleLogout,
+                    ),
+                  ],
                 ),
-                label: Text(
-                  'Cart${count > 0 ? ' ($count)' : ''}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 8),
-          // Provider Portal CTA Button
-          ElevatedButton.icon(
-            onPressed: () => _selectTab(4),
-            icon: const Icon(Icons.storefront_rounded, size: 16),
-            label: const Text('Provider Portal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _currentIndex == 4 ? AppTheme.primaryGreenDark : AppTheme.primaryGreen,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
               ),
             ),
-          ),
-          const SizedBox(width: 16),
-          // Logout Button
-          IconButton(
-            key: const Key('home_logout_button'),
-            icon: _isLoggingOut
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(
-                    Icons.logout_rounded,
-                    key: Key('phase0_logout_button'),
-                    color: AppTheme.textSecondary,
-                  ),
-            tooltip: 'Logout',
-            onPressed: _isLoggingOut ? null : _handleLogout,
           ),
         ],
       ),
@@ -451,12 +496,15 @@ class _HomeScreenState extends State<HomeScreen> {
     final isSelected = _currentIndex == index;
     final iconWidget = badgeCount > 0
         ? Badge(
-            label: Text('$badgeCount', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+            label: Text('$badgeCount',
+                style:
+                    const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
             backgroundColor: Colors.red.shade600,
             child: Icon(
               icon,
               size: 16,
-              color: isSelected ? AppTheme.primaryGreen : AppTheme.textSecondary,
+              color:
+                  isSelected ? AppTheme.primaryGreen : AppTheme.textSecondary,
             ),
           )
         : Icon(
@@ -477,7 +525,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       style: TextButton.styleFrom(
-        backgroundColor: isSelected ? AppTheme.primaryGreenLight : Colors.transparent,
+        backgroundColor:
+            isSelected ? AppTheme.primaryGreenLight : Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
@@ -509,7 +558,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     const Text(
                       'Map data © OpenStreetMap contributors',
-                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary),
                     ),
                     InkWell(
                       onTap: () => _selectTab(4),
@@ -527,30 +577,35 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             );
           }
-          return Row(
-            children: [
-              const Text(
-                '© 2026 DODO Universe Marketplace. All rights reserved.',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-              ),
-              const Spacer(),
-              const Text(
-                'Map data © OpenStreetMap contributors',
-                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-              ),
-              const SizedBox(width: 32),
-              InkWell(
-                onTap: () => _selectTab(4),
-                child: const Text(
-                  'Become a Verified Provider',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryGreen,
+          return SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 24,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  '© 2026 DODO Universe Marketplace. All rights reserved.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const Text(
+                  'Map data © OpenStreetMap contributors',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                ),
+                InkWell(
+                  onTap: () => _selectTab(4),
+                  child: const Text(
+                    'Become a Verified Provider',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryGreen,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),

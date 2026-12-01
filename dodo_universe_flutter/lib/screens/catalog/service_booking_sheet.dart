@@ -18,7 +18,8 @@ class ServiceBookingSheet extends StatefulWidget {
 }
 
 class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
-  final _addressCtrl = TextEditingController(text: 'Flat 401, Sapphire Heights, Hyderabad');
+  final _addressCtrl =
+      TextEditingController(text: 'Flat 401, Sapphire Heights, Hyderabad');
   final _notesCtrl = TextEditingController();
   ApiClient get _api => GoAuthService.instance.apiClient;
 
@@ -84,7 +85,8 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
         0,
       );
       final endAt = startAt.add(Duration(hours: _durationHours));
-      final dateStr = '${startAt.year}-${startAt.month.toString().padLeft(2, '0')}-${startAt.day.toString().padLeft(2, '0')}';
+      final dateStr =
+          '${startAt.year}-${startAt.month.toString().padLeft(2, '0')}-${startAt.day.toString().padLeft(2, '0')}';
 
       await _api.bookServiceAppointment({
         'vendor_id': vendorId,
@@ -110,7 +112,9 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     } catch (e) {
       if (mounted) {
         final msg = e.toString().replaceAll('Exception: ', '');
-        final isConflict = msg.contains('SLOT_UNAVAILABLE') || msg.contains('already booked') || msg.contains('409');
+        final isConflict = msg.contains('SLOT_UNAVAILABLE') ||
+            msg.contains('already booked') ||
+            msg.contains('409');
         setState(() {
           _error = isConflict
               ? 'This slot was just taken by another customer. Please select another time or date.'
@@ -125,11 +129,14 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
   @override
   Widget build(BuildContext context) {
     final title = widget.listing['title']?.toString() ?? 'Service';
-    final unitPrice = (widget.listing['unit_price'] as num?)?.toDouble() ?? 500.0;
+    final unitPrice =
+        (widget.listing['unit_price'] as num?)?.toDouble() ?? 500.0;
     final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'visit';
 
-    final dateDisplay = '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}';
-    final timeDisplay = '${_selectedHour.toString().padLeft(2, '0')}:00 - ${(_selectedHour + _durationHours).toString().padLeft(2, '0')}:00 (IST)';
+    final dateDisplay =
+        '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}';
+    final timeDisplay =
+        '${_selectedHour.toString().padLeft(2, '0')}:00 - ${(_selectedHour + _durationHours).toString().padLeft(2, '0')}:00 (IST)';
 
     return Center(
       child: ConstrainedBox(
@@ -145,181 +152,233 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
             color: Colors.white,
             borderRadius: BorderRadius.all(Radius.circular(20)),
           ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.calendar_month_outlined, color: AppTheme.primaryGreen),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Book Appointment: $title',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            const Divider(),
-            const SizedBox(height: 8),
-
-            if (_error != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _isSlotConflict ? Colors.amber.shade50 : Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: _isSlotConflict ? Colors.amber.shade700 : Colors.red.shade300),
-                ),
-                child: Row(
+                Row(
                   children: [
-                    Icon(_isSlotConflict ? Icons.event_busy : Icons.error_outline,
-                        color: _isSlotConflict ? Colors.amber.shade900 : Colors.red, size: 20),
+                    const Icon(Icons.calendar_month_outlined,
+                        color: AppTheme.primaryGreen),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: _isSlotConflict ? Colors.amber.shade900 : Colors.red,
-                          fontSize: 12,
-                          fontWeight: _isSlotConflict ? FontWeight.bold : FontWeight.normal,
-                        ),
+                        'Book Appointment: $title',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16),
                       ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
-              ),
+                const Divider(),
+                const SizedBox(height: 8),
 
-            // Pricing
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Standard Rate: ₹${unitPrice.toStringAsFixed(2)} / $pricingUnit', style: const TextStyle(fontWeight: FontWeight.bold)),
-                Text('Duration: $_durationHours hours', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                if (_error != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _isSlotConflict
+                          ? Colors.amber.shade50
+                          : Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color: _isSlotConflict
+                              ? Colors.amber.shade700
+                              : Colors.red.shade300),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                            _isSlotConflict
+                                ? Icons.event_busy
+                                : Icons.error_outline,
+                            color: _isSlotConflict
+                                ? Colors.amber.shade900
+                                : Colors.red,
+                            size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: TextStyle(
+                              color: _isSlotConflict
+                                  ? Colors.amber.shade900
+                                  : Colors.red,
+                              fontSize: 12,
+                              fontWeight: _isSlotConflict
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // Pricing
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                        'Standard Rate: ₹${unitPrice.toStringAsFixed(2)} / $pricingUnit',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text('Duration: $_durationHours hours',
+                        style: const TextStyle(
+                            color: AppTheme.textSecondary, fontSize: 12)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Date Picker Card
+                ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  tileColor: AppTheme.backgroundLight,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
+                  leading: const Icon(Icons.calendar_today,
+                      color: AppTheme.primaryGreen),
+                  title: const Text('Service Date',
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary)),
+                  subtitle: Text(dateDisplay,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 14)),
+                  trailing: const Icon(Icons.edit_calendar, size: 20),
+                  onTap: _pickDate,
+                ),
+                const SizedBox(height: 16),
+
+                // Time Slot Selector
+                const Text('Select Time Slot:',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _availableHours.map((hour) {
+                    final isSelected = _selectedHour == hour;
+                    final label =
+                        '${hour.toString().padLeft(2, '0')}:00 - ${(hour + _durationHours).toString().padLeft(2, '0')}:00';
+                    return ChoiceChip(
+                      label: Text(label),
+                      selected: isSelected,
+                      onSelected: (_) {
+                        setState(() {
+                          _selectedHour = hour;
+                          _isSlotConflict = false;
+                          _error = null;
+                        });
+                      },
+                      selectedColor: AppTheme.primaryGreenLight,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.textPrimary,
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.normal,
+                        fontSize: 12,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+
+                // Address
+                TextFormField(
+                  controller: _addressCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Service Location Address *',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                TextFormField(
+                  controller: _notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Special Instructions / Access Codes (optional)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Booking Summary Box
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryGreenLight.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Reserved Slot:',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppTheme.textSecondary)),
+                          Text('$dateDisplay, $timeDisplay',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Estimated Total:',
+                              style: TextStyle(
+                                  fontSize: 12, color: AppTheme.textSecondary)),
+                          Text('₹${unitPrice.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: AppTheme.primaryGreen)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryGreen,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: _isSubmitting ? null : _submitBooking,
+                    child: _isSubmitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                                color: Colors.white, strokeWidth: 2))
+                        : const Text('Confirm & Book Appointment',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold)),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 16),
-
-            // Date Picker Card
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              tileColor: AppTheme.backgroundLight,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              leading: const Icon(Icons.calendar_today, color: AppTheme.primaryGreen),
-              title: const Text('Service Date', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-              subtitle: Text(dateDisplay, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-              trailing: const Icon(Icons.edit_calendar, size: 20),
-              onTap: _pickDate,
-            ),
-            const SizedBox(height: 16),
-
-            // Time Slot Selector
-            const Text('Select Time Slot:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _availableHours.map((hour) {
-                final isSelected = _selectedHour == hour;
-                final label = '${hour.toString().padLeft(2, '0')}:00 - ${(hour + _durationHours).toString().padLeft(2, '0')}:00';
-                return ChoiceChip(
-                  label: Text(label),
-                  selected: isSelected,
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedHour = hour;
-                      _isSlotConflict = false;
-                      _error = null;
-                    });
-                  },
-                  selectedColor: AppTheme.primaryGreenLight,
-                  labelStyle: TextStyle(
-                    color: isSelected ? AppTheme.primaryGreenDark : AppTheme.textPrimary,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12,
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-
-            // Address
-            TextFormField(
-              controller: _addressCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Service Location Address *',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            TextFormField(
-              controller: _notesCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Special Instructions / Access Codes (optional)',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Booking Summary Box
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryGreenLight.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Reserved Slot:', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                      Text('$dateDisplay, $timeDisplay', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Estimated Total:', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                      Text('₹${unitPrice.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: _isSubmitting ? null : _submitBooking,
-                child: _isSubmitting
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('Confirm & Book Appointment', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
-    ),
-  ),
-);
+    );
   }
 }

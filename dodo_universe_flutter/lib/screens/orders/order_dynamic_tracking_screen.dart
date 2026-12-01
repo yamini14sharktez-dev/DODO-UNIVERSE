@@ -11,10 +11,12 @@ class OrderDynamicTrackingScreen extends StatefulWidget {
   const OrderDynamicTrackingScreen({super.key, required this.order});
 
   @override
-  State<OrderDynamicTrackingScreen> createState() => _OrderDynamicTrackingScreenState();
+  State<OrderDynamicTrackingScreen> createState() =>
+      _OrderDynamicTrackingScreenState();
 }
 
-class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen> with WidgetsBindingObserver {
+class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
+    with WidgetsBindingObserver {
   ApiClient get _api => GoAuthService.instance.apiClient;
 
   late String _orderId;
@@ -52,7 +54,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     if (state == AppLifecycleState.resumed) {
       _loadTrackingData(isBackground: true);
       _startPolling();
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       _pollingTimer?.cancel();
     }
   }
@@ -107,7 +110,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     final tripId = trip['id']?.toString() ?? '';
     final tripNum = trip['trip_number'] ?? 1;
     final otpCtrl = TextEditingController();
-    final photoCtrl = TextEditingController(text: 'https://storage.dodouniverse.com/pod/proof_delivered.jpg');
+    final photoCtrl = TextEditingController(
+        text: 'https://storage.dodouniverse.com/pod/proof_delivered.jpg');
     final notesCtrl = TextEditingController();
     bool submitting = false;
     String? modalError;
@@ -117,12 +121,15 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 const Icon(Icons.verified_user, color: AppTheme.primaryGreen),
                 const SizedBox(width: 8),
-                Text('Verify Trip #$tripNum Delivery', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Verify Trip #$tripNum Delivery',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
             content: ConstrainedBox(
@@ -141,12 +148,16 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.security, color: Colors.amber.shade900, size: 20),
+                          Icon(Icons.security,
+                              color: Colors.amber.shade900, size: 20),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Ask the customer for the 6-digit delivery OTP before completing this trip.',
-                              style: TextStyle(fontSize: 12, color: Colors.amber.shade900, fontWeight: FontWeight.w500),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.amber.shade900,
+                                  fontWeight: FontWeight.w500),
                             ),
                           ),
                         ],
@@ -157,7 +168,10 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                       controller: otpCtrl,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
-                      style: const TextStyle(letterSpacing: 8, fontSize: 20, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                          letterSpacing: 8,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold),
                       textAlign: TextAlign.center,
                       decoration: const InputDecoration(
                         labelText: 'Enter Customer OTP',
@@ -188,22 +202,30 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     ),
                     if (modalError != null) ...[
                       const SizedBox(height: 10),
-                      Text(modalError!, style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(modalError!,
+                          style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
                     ],
                   ],
                 ),
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 onPressed: submitting
                     ? null
                     : () async {
                         final enteredPin = otpCtrl.text.trim();
                         if (enteredPin.length < 4) {
-                          setDialogState(() => modalError = 'Please enter a valid OTP code');
+                          setDialogState(() =>
+                              modalError = 'Please enter a valid OTP code');
                           return;
                         }
                         setDialogState(() {
@@ -214,26 +236,38 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                           await _api.verifyTripDelivery(
                             tripId,
                             verificationPin: enteredPin,
-                            proofPhotos: photoCtrl.text.isNotEmpty ? [photoCtrl.text.trim()] : [],
+                            proofPhotos: photoCtrl.text.isNotEmpty
+                                ? [photoCtrl.text.trim()]
+                                : [],
                             notes: notesCtrl.text.trim(),
                           );
                           if (ctx.mounted) Navigator.pop(ctx);
-                          if (mounted) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Trip #$tripNum delivered and verified!'), backgroundColor: AppTheme.primaryGreen),
+                              SnackBar(
+                                  content: Text(
+                                      'Trip #$tripNum delivered and verified!'),
+                                  backgroundColor: AppTheme.primaryGreen),
                             );
                             _loadTrackingData();
                           }
                         } catch (e) {
                           setDialogState(() {
                             submitting = false;
-                            modalError = e.toString().replaceAll('Exception: ', '');
+                            modalError =
+                                e.toString().replaceAll('Exception: ', '');
                           });
                         }
                       },
                 child: submitting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('Confirm Delivery', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Text('Confirm Delivery',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           );
@@ -257,12 +291,15 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
                 Icon(Icons.local_shipping, color: AppTheme.primaryGreen),
                 SizedBox(width: 8),
-                Text('Dispatch Consignment Trip', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Dispatch Consignment Trip',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
             content: ConstrainedBox(
@@ -311,22 +348,30 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     ),
                     if (modalError != null) ...[
                       const SizedBox(height: 10),
-                      Text(modalError!, style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(modalError!,
+                          style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
                     ],
                   ],
                 ),
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 onPressed: submitting
                     ? null
                     : () async {
                         final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
                         if (qty <= 0) {
-                          setDialogState(() => modalError = 'Please enter a valid consignment quantity');
+                          setDialogState(() => modalError =
+                              'Please enter a valid consignment quantity');
                           return;
                         }
                         setDialogState(() {
@@ -334,7 +379,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                           modalError = null;
                         });
                         try {
-                          final newTrip = await _api.createFulfillmentTrip(_orderId, {
+                          final newTrip =
+                              await _api.createFulfillmentTrip(_orderId, {
                             'dispatched_quantity': qty,
                             'vehicle_registration': vehicleCtrl.text.trim(),
                             'driver_name': driverNameCtrl.text.trim(),
@@ -348,22 +394,32 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                           }
 
                           if (ctx.mounted) Navigator.pop(ctx);
-                          if (mounted) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Consignment dispatched successfully!'), backgroundColor: AppTheme.primaryGreen),
+                              const SnackBar(
+                                  content: Text(
+                                      'Consignment dispatched successfully!'),
+                                  backgroundColor: AppTheme.primaryGreen),
                             );
                             _loadTrackingData();
                           }
                         } catch (e) {
                           setDialogState(() {
                             submitting = false;
-                            modalError = e.toString().replaceAll('Exception: ', '');
+                            modalError =
+                                e.toString().replaceAll('Exception: ', '');
                           });
                         }
                       },
                 child: submitting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('Dispatch Trip', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Text('Dispatch Trip',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           );
@@ -383,7 +439,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('Dynamic Stage & Trip Tracking', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        title: const Text('Dynamic Stage & Trip Tracking',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -393,7 +450,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppTheme.primaryGreen))
           : _error != null
               ? Center(
                   child: Padding(
@@ -401,11 +459,15 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                        const Icon(Icons.error_outline,
+                            size: 48, color: Colors.red),
                         const SizedBox(height: 12),
-                        Text('Error loading tracking: $_error', textAlign: TextAlign.center),
+                        Text('Error loading tracking: $_error',
+                            textAlign: TextAlign.center),
                         const SizedBox(height: 16),
-                        ElevatedButton(onPressed: _loadTrackingData, child: const Text('Retry')),
+                        ElevatedButton(
+                            onPressed: _loadTrackingData,
+                            child: const Text('Retry')),
                       ],
                     ),
                   ),
@@ -452,9 +514,14 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     );
     if (onHoldTrip == null) return const SizedBox.shrink();
 
-    final onHoldTripId = onHoldTrip is Map ? onHoldTrip['id']?.toString() : null;
+    final onHoldTripId =
+        onHoldTrip is Map ? onHoldTrip['id']?.toString() : null;
     final activeBreakdownReq = _additionalRequests.firstWhere(
-      (r) => r is Map && r['status'] != 'RESOLVED' && r['status'] != 'REJECTED' && r['status'] != 'CUSTOMER_DECLINED',
+      (r) =>
+          r is Map &&
+          r['status'] != 'RESOLVED' &&
+          r['status'] != 'REJECTED' &&
+          r['status'] != 'CUSTOMER_DECLINED',
       orElse: () => null,
     );
 
@@ -472,7 +539,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.red.shade700, size: 28),
+              Icon(Icons.warning_amber_rounded,
+                  color: Colors.red.shade700, size: 28),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -480,12 +548,16 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   children: [
                     Text(
                       'Fulfillment Trip On Hold (Incident / Breakdown)',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.red.shade900),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: Colors.red.shade900),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'A transit incident or vehicle breakdown was reported. Trip deliveries are temporarily on hold while assistance is arranged.',
-                      style: TextStyle(fontSize: 12, color: Colors.red.shade800),
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.red.shade800),
                     ),
                   ],
                 ),
@@ -495,7 +567,10 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
           const Divider(height: 20),
           Text(
             'Recommended Emergency Assistance (Book or Resolve):',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.red.shade900),
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+                color: Colors.red.shade900),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -508,13 +583,17 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   foregroundColor: Colors.red.shade900,
                   elevation: 0,
                   side: BorderSide(color: Colors.red.shade300),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
                 icon: const Icon(Icons.handyman, size: 14, color: Colors.red),
-                label: const Text('Book Verified Mechanic', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                label: const Text('Book Verified Mechanic',
+                    style:
+                        TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                 onPressed: () => _showNewSupportRequestModal(
                   defaultType: 'BREAKDOWN_ASSISTANCE',
-                  defaultDesc: 'Vehicle breakdown: Mobile commercial mechanic needed for urgent roadside repair',
+                  defaultDesc:
+                      'Vehicle breakdown: Mobile commercial mechanic needed for urgent roadside repair',
                   tripId: onHoldTripId,
                 ),
               ),
@@ -524,13 +603,17 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   foregroundColor: Colors.blue.shade900,
                   elevation: 0,
                   side: BorderSide(color: Colors.blue.shade300),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
                 icon: const Icon(Icons.settings, size: 14, color: Colors.blue),
-                label: const Text('Emergency Spare Parts', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                label: const Text('Emergency Spare Parts',
+                    style:
+                        TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                 onPressed: () => _showNewSupportRequestModal(
                   defaultType: 'EXTRA_MATERIAL',
-                  defaultDesc: 'Spare parts supply needed: replacement tyre, fan belt, or hydraulic parts',
+                  defaultDesc:
+                      'Spare parts supply needed: replacement tyre, fan belt, or hydraulic parts',
                   tripId: onHoldTripId,
                 ),
               ),
@@ -540,13 +623,18 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   foregroundColor: Colors.orange.shade900,
                   elevation: 0,
                   side: BorderSide(color: Colors.orange.shade300),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
-                icon: const Icon(Icons.local_shipping, size: 14, color: Colors.orange),
-                label: const Text('Tow Truck / Crane', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                icon: const Icon(Icons.local_shipping,
+                    size: 14, color: Colors.orange),
+                label: const Text('Tow Truck / Crane',
+                    style:
+                        TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                 onPressed: () => _showNewSupportRequestModal(
                   defaultType: 'EQUIPMENT_SUPPORT',
-                  defaultDesc: 'Heavy vehicle towing & recovery crane support needed',
+                  defaultDesc:
+                      'Heavy vehicle towing & recovery crane support needed',
                   tripId: onHoldTripId,
                 ),
               ),
@@ -555,11 +643,14 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.grey.shade800,
                     side: BorderSide(color: Colors.grey.shade400),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   ),
                   icon: const Icon(Icons.person_outline, size: 14),
-                  label: const Text('Resolve Offline (Driver\'s Own Mechanic)', style: TextStyle(fontSize: 11)),
-                  onPressed: () => _confirmResolveOffline(activeBreakdownReq['id'].toString()),
+                  label: const Text('Resolve Offline (Driver\'s Own Mechanic)',
+                      style: TextStyle(fontSize: 11)),
+                  onPressed: () => _confirmResolveOffline(
+                      activeBreakdownReq['id'].toString()),
                 ),
             ],
           ),
@@ -572,16 +663,21 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Resolve Offline?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        title: const Text('Resolve Offline?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         content: const Text(
           'Confirm that the driver or vendor has resolved the vehicle issue offline using their own mechanic.\n\nNo platform fees will be added, and the fulfillment trip will immediately resume to In-Transit.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirm & Resume Trip', style: TextStyle(color: Colors.white)),
+            child: const Text('Confirm & Resume Trip',
+                style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -598,7 +694,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Breakdown marked resolved offline. Fulfillment trip resumed!'),
+              content: Text(
+                  'Breakdown marked resolved offline. Fulfillment trip resumed!'),
               backgroundColor: AppTheme.primaryGreen,
             ),
           );
@@ -615,7 +712,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     }
   }
 
-  Widget _buildOrderHeaderCard(String title, String vendorName, String status, double total) {
+  Widget _buildOrderHeaderCard(
+      String title, String vendorName, String status, double total) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -629,20 +727,30 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Order #${_orderId.length >= 8 ? _orderId.substring(0, 8) : _orderId}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              Text(
+                  'Order #${_orderId.length >= 8 ? _orderId.substring(0, 8) : _orderId}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14)),
               _statusBadge(status),
             ],
           ),
           const SizedBox(height: 8),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(title,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 4),
-          Text('Fulfilled by $vendorName', style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+          Text('Fulfilled by $vendorName',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
           const Divider(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text('Total Order Value:', style: TextStyle(fontSize: 13)),
-              Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.primaryGreen)),
+              Text('₹${total.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                      color: AppTheme.primaryGreen)),
             ],
           ),
         ],
@@ -654,7 +762,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     // Find pin from any active trip
     String? pin;
     for (final t in _trips) {
-      if (t is Map && t['verification_pin'] != null && t['verification_pin'].toString().isNotEmpty) {
+      if (t is Map &&
+          t['verification_pin'] != null &&
+          t['verification_pin'].toString().isNotEmpty) {
         pin = t['verification_pin'].toString();
         break;
       }
@@ -673,17 +783,18 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.primaryGreen.withOpacity(0.4)),
+        border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppTheme.primaryGreen.withOpacity(0.12),
+              color: AppTheme.primaryGreen.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.key, color: AppTheme.primaryGreen, size: 28),
+            child:
+                const Icon(Icons.key, color: AppTheme.primaryGreen, size: 28),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -692,7 +803,10 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
               children: [
                 const Text(
                   'Delivery Verification OTP',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen),
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppTheme.primaryGreen),
                 ),
                 const SizedBox(height: 2),
                 const Text(
@@ -701,7 +815,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 ),
                 const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(6),
@@ -709,7 +824,11 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   ),
                   child: Text(
                     pin,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, letterSpacing: 4, color: AppTheme.primaryGreen),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        letterSpacing: 4,
+                        color: AppTheme.primaryGreen),
                   ),
                 ),
               ],
@@ -733,17 +852,20 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
         children: [
           Row(
             children: [
-              const Icon(Icons.alt_route, size: 20, color: AppTheme.primaryGreen),
+              const Icon(Icons.alt_route,
+                  size: 20, color: AppTheme.primaryGreen),
               const SizedBox(width: 8),
-              const Text('Dynamic Fulfillment Pipeline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const Text('Dynamic Fulfillment Pipeline',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
               const Spacer(),
-              Text('${_stages.length} Stages', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              Text('${_stages.length} Stages',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
             ],
           ),
           const SizedBox(height: 16),
-
           if (_stages.isEmpty)
-            const Text('Stages are being calibrated...', style: TextStyle(color: Colors.grey))
+            const Text('Stages are being calibrated...',
+                style: TextStyle(color: Colors.grey))
           else
             ..._stages.asMap().entries.map((entry) {
               final idx = entry.key;
@@ -757,7 +879,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
   }
 
   Widget _buildStageStep(Map<String, dynamic> stage, bool isLast) {
-    final name = stage['stage_name']?.toString() ?? stage['stage_key']?.toString() ?? 'Stage';
+    final name = stage['stage_name']?.toString() ??
+        stage['stage_key']?.toString() ??
+        'Stage';
     final status = stage['status']?.toString() ?? 'PENDING';
     final role = stage['assigned_role']?.toString() ?? 'SYSTEM';
     final completedAt = stage['completed_at']?.toString();
@@ -787,7 +911,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 Expanded(
                   child: Container(
                     width: 2,
-                    color: isCompleted ? AppTheme.primaryGreen : Colors.grey.shade300,
+                    color: isCompleted
+                        ? AppTheme.primaryGreen
+                        : Colors.grey.shade300,
                   ),
                 ),
             ],
@@ -807,31 +933,45 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                         child: Text(
                           name,
                           style: TextStyle(
-                            fontWeight: isActive || isCompleted ? FontWeight.bold : FontWeight.normal,
+                            fontWeight: isActive || isCompleted
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                             fontSize: 14,
-                            color: isActive ? AppTheme.accentOrange : Colors.black87,
+                            color: isActive
+                                ? AppTheme.accentOrange
+                                : Colors.black87,
                           ),
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: Colors.grey.shade100,
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: Text(role, style: TextStyle(fontSize: 10, color: Colors.grey.shade700, fontWeight: FontWeight.bold)),
+                        child: Text(role,
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.grey.shade700,
+                                fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
                   if (completedAt != null)
                     Text(
                       'Completed: ${completedAt.split('T').first}',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.grey.shade600),
                     ),
                   if (isActive)
                     const Padding(
                       padding: EdgeInsets.only(top: 2),
-                      child: Text('In Progress...', style: TextStyle(fontSize: 11, color: AppTheme.accentOrange, fontWeight: FontWeight.w600)),
+                      child: Text('In Progress...',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.accentOrange,
+                              fontWeight: FontWeight.w600)),
                     ),
                 ],
               ),
@@ -859,28 +999,32 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
             spacing: 8,
             runSpacing: 8,
             children: [
-              Row(
+              const Row(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(Icons.local_shipping, size: 20, color: AppTheme.primaryGreen),
+                children: [
+                  Icon(Icons.local_shipping,
+                      size: 20, color: AppTheme.primaryGreen),
                   SizedBox(width: 8),
-                  Text('Consignment Trips & Truckloads', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text('Consignment Trips & Truckloads',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 ],
               ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Dispatch Trip', style: TextStyle(fontSize: 12)),
+                label:
+                    const Text('Dispatch Trip', style: TextStyle(fontSize: 12)),
                 onPressed: _showNewTripDispatchModal,
               ),
             ],
           ),
           const SizedBox(height: 12),
-
           if (_trips.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
               alignment: Alignment.center,
-              child: const Text('No truckload consignments dispatched yet.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+              child: const Text('No truckload consignments dispatched yet.',
+                  style: TextStyle(color: Colors.grey, fontSize: 13)),
             )
           else
             ..._trips.map((t) => _buildTripCard(t as Map<String, dynamic>)),
@@ -893,7 +1037,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     final tripNum = trip['trip_number'] ?? 1;
     final qty = trip['dispatched_quantity'] ?? 0;
     final status = trip['trip_status']?.toString() ?? 'ASSIGNED';
-    final vehicle = trip['vehicle_registration']?.toString() ?? 'Vehicle not specified';
+    final vehicle =
+        trip['vehicle_registration']?.toString() ?? 'Vehicle not specified';
     final driverName = trip['driver_name']?.toString() ?? 'Driver';
     final driverPhone = trip['driver_phone']?.toString() ?? '';
     final isDelivered = status == 'DELIVERED';
@@ -902,9 +1047,12 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDelivered ? Colors.green.shade50.withOpacity(0.5) : Colors.grey.shade50,
+        color: isDelivered
+            ? Colors.green.shade50.withValues(alpha: 0.5)
+            : Colors.grey.shade50,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: isDelivered ? Colors.green.shade300 : Colors.grey.shade300),
+        border: Border.all(
+            color: isDelivered ? Colors.green.shade300 : Colors.grey.shade300),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -912,15 +1060,19 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Trip #$tripNum • $qty units', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              Text('Trip #$tripNum • $qty units',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14)),
               _tripStatusBadge(status),
             ],
           ),
           const SizedBox(height: 6),
-          Text('Vehicle: $vehicle', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-          Text('Driver: $driverName ($driverPhone)', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+          Text('Vehicle: $vehicle',
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          Text('Driver: $driverName ($driverPhone)',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 10),
-
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -928,10 +1080,16 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryGreen,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   ),
-                  icon: const Icon(Icons.verified, size: 16, color: Colors.white),
-                  label: const Text('Verify Delivery', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+                  icon:
+                      const Icon(Icons.verified, size: 16, color: Colors.white),
+                  label: const Text('Verify Delivery',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold)),
                   onPressed: () => _showDriverVerificationModal(trip),
                 ),
             ],
@@ -959,13 +1117,18 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 children: [
                   Icon(Icons.emergency_outlined, size: 20, color: Colors.red),
                   SizedBox(width: 8),
-                  Text('On-Demand Incident & Auxiliary Support', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text('On-Demand Incident & Auxiliary Support',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 ],
               ),
               OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.red)),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red)),
                 icon: const Icon(Icons.add_alert, size: 16),
-                label: const Text('Request Help', style: TextStyle(fontSize: 12)),
+                label:
+                    const Text('Request Help', style: TextStyle(fontSize: 12)),
                 onPressed: _showNewSupportRequestModal,
               ),
             ],
@@ -976,15 +1139,17 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 12),
-
           if (_additionalRequests.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
               alignment: Alignment.center,
-              child: const Text('No emergency or additional support requests logged.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+              child: const Text(
+                  'No emergency or additional support requests logged.',
+                  style: TextStyle(color: Colors.grey, fontSize: 13)),
             )
           else
-            ..._additionalRequests.map((r) => _buildAdditionalRequestCard(r as Map<String, dynamic>)),
+            ..._additionalRequests.map(
+                (r) => _buildAdditionalRequestCard(r as Map<String, dynamic>)),
         ],
       ),
     );
@@ -1004,7 +1169,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
             content: Text(action == 'APPROVE'
                 ? 'Additional fee approved. Fulfillment will resume.'
                 : 'Additional fee declined.'),
-            backgroundColor: action == 'APPROVE' ? AppTheme.primaryGreen : Colors.grey.shade800,
+            backgroundColor: action == 'APPROVE'
+                ? AppTheme.primaryGreen
+                : Colors.grey.shade800,
           ),
         );
         await _loadTrackingData();
@@ -1013,7 +1180,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to process decision: ${e.toString().replaceAll('Exception: ', '')}'),
+            content: Text(
+                'Failed to process decision: ${e.toString().replaceAll('Exception: ', '')}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -1030,7 +1198,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
 
   Widget _buildAdditionalRequestCard(Map<String, dynamic> req) {
     final reqId = req['id']?.toString() ?? '';
-    final rType = req['request_type']?.toString().replaceAll('_', ' ') ?? 'Incident';
+    final rType =
+        req['request_type']?.toString().replaceAll('_', ' ') ?? 'Incident';
     final status = req['status']?.toString() ?? 'REQUESTED';
     final desc = req['description']?.toString() ?? '';
     final fee = (req['additional_fee'] as num?)?.toDouble() ?? 0.0;
@@ -1045,7 +1214,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     if (status == 'RESOLVED' || isCustomerApproved) {
       bg = Colors.green.shade50;
       fg = Colors.green.shade800;
-    } else if (isPendingApproval || status == 'DISPATCHED' || status == 'APPROVED') {
+    } else if (isPendingApproval ||
+        status == 'DISPATCHED' ||
+        status == 'APPROVED') {
       bg = Colors.amber.shade50;
       fg = Colors.orange.shade900;
     } else if (isCustomerDeclined) {
@@ -1059,10 +1230,14 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isPendingApproval ? Colors.amber.shade50.withOpacity(0.7) : bg.withOpacity(0.4),
+        color: isPendingApproval
+            ? Colors.amber.shade50.withValues(alpha: 0.7)
+            : bg.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isPendingApproval ? Colors.amber.shade600 : fg.withOpacity(0.3),
+          color: isPendingApproval
+              ? Colors.amber.shade600
+              : fg.withValues(alpha: 0.3),
           width: isPendingApproval ? 1.5 : 1.0,
         ),
       ),
@@ -1076,7 +1251,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 child: Row(
                   children: [
                     Icon(
-                      isPendingApproval ? Icons.notification_important : Icons.info_outline,
+                      isPendingApproval
+                          ? Icons.notification_important
+                          : Icons.info_outline,
                       size: 16,
                       color: fg,
                     ),
@@ -1084,7 +1261,10 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     Flexible(
                       child: Text(
                         rType,
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: fg),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: fg),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1099,22 +1279,27 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 ),
                 child: Text(
                   isPendingApproval ? 'ACTION REQUIRED' : status,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg),
+                  style: TextStyle(
+                      fontSize: 10, fontWeight: FontWeight.bold, color: fg),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Text(desc, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          Text(desc,
+              style:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Resolution: $resMode', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+              Text('Resolution: $resMode',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
               if (fee > 0)
                 Text(
                   '+₹${fee.toStringAsFixed(2)}',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: fg),
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.bold, color: fg),
                 ),
             ],
           ),
@@ -1132,11 +1317,15 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.price_check, color: AppTheme.primaryGreen, size: 20),
+                      const Icon(Icons.price_check,
+                          color: AppTheme.primaryGreen, size: 20),
                       const SizedBox(width: 6),
                       Text(
                         'Additional Fee Quoted: ₹${fee.toStringAsFixed(2)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryGreen),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppTheme.primaryGreen),
                       ),
                     ],
                   ),
@@ -1150,7 +1339,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     const Center(
                       child: Padding(
                         padding: EdgeInsets.all(8.0),
-                        child: CircularProgressIndicator(color: AppTheme.primaryGreen, strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                            color: AppTheme.primaryGreen, strokeWidth: 2),
                       ),
                     )
                   else
@@ -1161,23 +1351,29 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.red.shade700,
                             side: BorderSide(color: Colors.red.shade300),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                           ),
-                          onPressed: () => _handleCustomerDecision(reqId, 'DECLINE'),
-                          child: const Text('Decline Quote', style: TextStyle(fontSize: 12)),
+                          onPressed: () =>
+                              _handleCustomerDecision(reqId, 'DECLINE'),
+                          child: const Text('Decline Quote',
+                              style: TextStyle(fontSize: 12)),
                         ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.primaryGreen,
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                           ),
                           icon: const Icon(Icons.check, size: 16),
                           label: Text(
                             'Approve Fee (₹${fee.toStringAsFixed(2)})',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
                           ),
-                          onPressed: () => _handleCustomerDecision(reqId, 'APPROVE'),
+                          onPressed: () =>
+                              _handleCustomerDecision(reqId, 'APPROVE'),
                         ),
                       ],
                     ),
@@ -1205,12 +1401,15 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
                 Icon(Icons.emergency, color: Colors.red),
                 SizedBox(width: 8),
-                Text('Emergency / Auxiliary Request', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Emergency / Auxiliary Request',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
             content: ConstrainedBox(
@@ -1220,16 +1419,29 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     DropdownButtonFormField<String>(
-                      value: selectedType,
-                      decoration: const InputDecoration(labelText: 'Support Type', border: OutlineInputBorder(), isDense: true),
+                      initialValue: selectedType,
+                      decoration: const InputDecoration(
+                          labelText: 'Support Type',
+                          border: OutlineInputBorder(),
+                          isDense: true),
                       items: const [
-                        DropdownMenuItem(value: 'BREAKDOWN_ASSISTANCE', child: Text('Vehicle Breakdown / Towing')),
-                        DropdownMenuItem(value: 'EXTRA_LABOUR', child: Text('Extra Site Unloading Labour')),
-                        DropdownMenuItem(value: 'EQUIPMENT_SUPPORT', child: Text('Crane / Machinery Support')),
-                        DropdownMenuItem(value: 'EXTRA_MATERIAL', child: Text('Emergency Commercial Spare Parts')),
+                        DropdownMenuItem(
+                            value: 'BREAKDOWN_ASSISTANCE',
+                            child: Text('Vehicle Breakdown / Towing')),
+                        DropdownMenuItem(
+                            value: 'EXTRA_LABOUR',
+                            child: Text('Extra Site Unloading Labour')),
+                        DropdownMenuItem(
+                            value: 'EQUIPMENT_SUPPORT',
+                            child: Text('Crane / Machinery Support')),
+                        DropdownMenuItem(
+                            value: 'EXTRA_MATERIAL',
+                            child: Text('Emergency Commercial Spare Parts')),
                       ],
                       onChanged: (val) {
-                        if (val != null) setDialogState(() => selectedType = val);
+                        if (val != null) {
+                          setDialogState(() => selectedType = val);
+                        }
                       },
                     ),
                     const SizedBox(height: 12),
@@ -1238,20 +1450,27 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                       maxLines: 3,
                       decoration: const InputDecoration(
                         labelText: 'Describe the issue or exact requirement',
-                        hintText: 'e.g. Flat tire near Ring Road junction, need mobile tyre mechanic',
+                        hintText:
+                            'e.g. Flat tire near Ring Road junction, need mobile tyre mechanic',
                         border: OutlineInputBorder(),
                       ),
                     ),
                     if (modalError != null) ...[
                       const SizedBox(height: 10),
-                      Text(modalError!, style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text(modalError!,
+                          style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
                     ],
                   ],
                 ),
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: submitting
@@ -1259,7 +1478,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     : () async {
                         final desc = descCtrl.text.trim();
                         if (desc.isEmpty) {
-                          setDialogState(() => modalError = 'Please provide a brief description');
+                          setDialogState(() => modalError =
+                              'Please provide a brief description');
                           return;
                         }
                         setDialogState(() {
@@ -1274,22 +1494,31 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                             if (tripId != null) 'trip_id': tripId,
                           });
                           if (ctx.mounted) Navigator.pop(ctx);
-                          if (mounted) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Support request dispatched!'), backgroundColor: Colors.red),
+                              const SnackBar(
+                                  content: Text('Support request dispatched!'),
+                                  backgroundColor: Colors.red),
                             );
                             _loadTrackingData();
                           }
                         } catch (e) {
                           setDialogState(() {
                             submitting = false;
-                            modalError = e.toString().replaceAll('Exception: ', '');
+                            modalError =
+                                e.toString().replaceAll('Exception: ', '');
                           });
                         }
                       },
                 child: submitting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text('Submit Request', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Text('Submit Request',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           );
@@ -1321,8 +1550,11 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg)),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      child: Text(status.toUpperCase(),
+          style:
+              TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg)),
     );
   }
 
@@ -1338,8 +1570,11 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg)),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      child: Text(status,
+          style:
+              TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg)),
     );
   }
 }

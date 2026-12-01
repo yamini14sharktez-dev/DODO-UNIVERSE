@@ -21,7 +21,11 @@ void main() {
           jsonEncode({
             'success': true,
             'data': [
-              {'id': 'app-1', 'category_id': 'cat-bricks', 'status': 'approved'},
+              {
+                'id': 'app-1',
+                'category_id': 'cat-bricks',
+                'status': 'approved'
+              },
             ],
           }),
           200,
@@ -102,7 +106,8 @@ void main() {
               {
                 'id': 'n-1',
                 'title': 'Changes Requested: Fly Ash Bricks Needs Fix',
-                'message': 'Admin requested changes. Notes: Upload clearer product photos',
+                'message':
+                    'Admin requested changes. Notes: Upload clearer product photos',
                 'is_read': false,
               },
             ],
@@ -121,13 +126,18 @@ void main() {
   }
 
   group('Phase 1 Vendor Hub & Listings Filters', () {
-    testWidgets('VendorHubScreen renders overview KPIs, notifications, and navigates to Trade Access & My Offerings', (tester) async {
+    testWidgets(
+        'VendorHubScreen renders overview KPIs, notifications, and navigates to Trade Access & My Offerings',
+        (tester) async {
       final api = buildMockApi();
 
       await tester.pumpWidget(
         MaterialApp(
           home: VendorHubScreen(
-            globalRegistration: const {'business_name': 'Sri Sai Builders', 'status': 'approved'},
+            globalRegistration: const {
+              'business_name': 'Sri Sai Builders',
+              'status': 'approved'
+            },
             onStatusChanged: () {},
             apiClient: api,
           ),
@@ -138,7 +148,8 @@ void main() {
       expect(find.text('1 Listing(s) Need Your Attention'), findsOneWidget);
       expect(find.text('Approved Trades'), findsOneWidget);
       expect(find.text('Live Offerings'), findsOneWidget);
-      expect(find.text('Changes Requested: Fly Ash Bricks Needs Fix'), findsOneWidget);
+      expect(find.text('Changes Requested: Fly Ash Bricks Needs Fix'),
+          findsOneWidget);
 
       // Navigate to Trade Access tab
       await tester.tap(find.text('Trade Access'));
@@ -151,7 +162,9 @@ void main() {
       expect(find.text('Manage Products & Pricing'), findsOneWidget);
     });
 
-    testWidgets('VendorListingsScreen filters by status and displays Admin review_notes', (tester) async {
+    testWidgets(
+        'VendorListingsScreen filters by status and displays Admin review_notes',
+        (tester) async {
       final api = buildMockApi();
 
       await tester.pumpWidget(
@@ -165,7 +178,8 @@ void main() {
       expect(find.text('Red Clay Bricks Live'), findsOneWidget);
       expect(find.text('Fly Ash Bricks Needs Fix'), findsOneWidget);
       expect(find.text('Draft Cement Listing'), findsOneWidget);
-      expect(find.text('Admin Review Notes: Upload clearer product photos'), findsOneWidget);
+      expect(find.text('Admin Review Notes: Upload clearer product photos'),
+          findsOneWidget);
 
       // Filter to Live (1)
       await tester.tap(find.text('Live (1)'));

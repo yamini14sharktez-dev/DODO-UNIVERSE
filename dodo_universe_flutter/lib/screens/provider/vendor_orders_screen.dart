@@ -15,7 +15,8 @@ class VendorOrdersScreen extends StatefulWidget {
   State<VendorOrdersScreen> createState() => _VendorOrdersScreenState();
 }
 
-class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBindingObserver {
+class _VendorOrdersScreenState extends State<VendorOrdersScreen>
+    with WidgetsBindingObserver {
   ApiClient get _api => GoAuthService.instance.apiClient;
 
   List<dynamic> _allOrders = [];
@@ -57,7 +58,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
     if (state == AppLifecycleState.resumed) {
       _loadOrders(isBackground: true);
       _startPolling();
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       _pollingTimer?.cancel();
     }
   }
@@ -113,7 +115,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
     }).toList();
   }
 
-  int get _pendingCount => _allOrders.where((o) => o is Map && o['status'] == 'pending').length;
+  int get _pendingCount =>
+      _allOrders.where((o) => o is Map && o['status'] == 'pending').length;
 
   Future<void> _updateOrderStatus(
     String orderId,
@@ -137,7 +140,11 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
             content: Text(newStatus == 'confirmed'
                 ? 'Order accepted! Customer notified.'
                 : 'Order status updated to ${newStatus.toUpperCase().replaceAll('_', ' ')}'),
-            backgroundColor: newStatus == 'confirmed' ? AppTheme.primaryGreen : (newStatus == 'rejected' ? Colors.red : AppTheme.primaryGreen),
+            backgroundColor: newStatus == 'confirmed'
+                ? AppTheme.primaryGreen
+                : (newStatus == 'rejected'
+                    ? Colors.red
+                    : AppTheme.primaryGreen),
           ),
         );
         _loadOrders();
@@ -157,7 +164,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
   Future<void> _promptRejectOrder(String orderId, String currentStatus) async {
     String selectedReasonKey = 'OUT_OF_STOCK';
     bool deactivateListing = true;
-    final reasonCtrl = TextEditingController(text: 'Out of stock for this material');
+    final reasonCtrl =
+        TextEditingController(text: 'Out of stock for this material');
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
@@ -165,12 +173,15 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: const Row(
               children: [
                 Icon(Icons.cancel_outlined, color: Colors.red),
                 SizedBox(width: 8),
-                Text('Decline / Reject Order', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Decline / Reject Order',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               ],
             ),
             content: Form(
@@ -184,87 +195,97 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                     children: [
                       const Text(
                         'Select reason for declining order:',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13),
                       ),
                       const SizedBox(height: 8),
-                      RadioListTile<String>(
-                        value: 'OUT_OF_STOCK',
+                      RadioGroup<String>(
                         groupValue: selectedReasonKey,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Out of Stock / Inventory Depleted', style: TextStyle(fontSize: 13)),
                         onChanged: (val) {
+                          if (val == null) return;
                           setModalState(() {
-                            selectedReasonKey = val!;
-                            deactivateListing = true;
-                            reasonCtrl.text = 'Out of stock for this material';
+                            selectedReasonKey = val;
+                            if (val == 'OUT_OF_STOCK') {
+                              deactivateListing = true;
+                              reasonCtrl.text =
+                                  'Out of stock for this material';
+                            } else if (val == 'CAPACITY_EXCEEDED') {
+                              deactivateListing = false;
+                              reasonCtrl.text =
+                                  'Logistics and delivery vehicles fully booked';
+                            } else if (val == 'AREA_OUT_OF_REACH') {
+                              deactivateListing = false;
+                              reasonCtrl.text =
+                                  'Delivery address is outside feasible transit zone';
+                            } else {
+                              deactivateListing = false;
+                              reasonCtrl.text = '';
+                            }
                           });
                         },
-                      ),
-                      if (selectedReasonKey == 'OUT_OF_STOCK')
-                        Container(
-                          margin: const EdgeInsets.only(left: 12, bottom: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.amber.shade300),
-                          ),
-                          child: CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            value: deactivateListing,
-                            activeColor: AppTheme.primaryGreen,
-                            title: const Text(
-                              'Mark listing Inactive (Out of Stock) so other customers cannot order it',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black87),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const RadioListTile<String>(
+                              value: 'OUT_OF_STOCK',
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text('Out of Stock / Inventory Depleted',
+                                  style: TextStyle(fontSize: 13)),
                             ),
-                            onChanged: (checked) {
-                              setModalState(() => deactivateListing = checked ?? false);
-                            },
-                          ),
+                            if (selectedReasonKey == 'OUT_OF_STOCK')
+                              Container(
+                                margin:
+                                    const EdgeInsets.only(left: 12, bottom: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border:
+                                      Border.all(color: Colors.amber.shade300),
+                                ),
+                                child: CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  value: deactivateListing,
+                                  activeColor: AppTheme.primaryGreen,
+                                  title: const Text(
+                                    'Mark listing Inactive (Out of Stock) so other customers cannot order it',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.black87),
+                                  ),
+                                  onChanged: (checked) {
+                                    setModalState(() =>
+                                        deactivateListing = checked ?? false);
+                                  },
+                                ),
+                              ),
+                            const RadioListTile<String>(
+                              value: 'CAPACITY_EXCEEDED',
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text('Fleet / Logistics Capacity Full',
+                                  style: TextStyle(fontSize: 13)),
+                            ),
+                            const RadioListTile<String>(
+                              value: 'AREA_OUT_OF_REACH',
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text('Delivery Site Outside Service Reach',
+                                  style: TextStyle(fontSize: 13)),
+                            ),
+                            const RadioListTile<String>(
+                              value: 'OTHER',
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text('Other Specific Reason',
+                                  style: TextStyle(fontSize: 13)),
+                            ),
+                          ],
                         ),
-                      RadioListTile<String>(
-                        value: 'CAPACITY_EXCEEDED',
-                        groupValue: selectedReasonKey,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Fleet / Logistics Capacity Full', style: TextStyle(fontSize: 13)),
-                        onChanged: (val) {
-                          setModalState(() {
-                            selectedReasonKey = val!;
-                            deactivateListing = false;
-                            reasonCtrl.text = 'Logistics and delivery vehicles fully booked';
-                          });
-                        },
-                      ),
-                      RadioListTile<String>(
-                        value: 'AREA_OUT_OF_REACH',
-                        groupValue: selectedReasonKey,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Delivery Site Outside Service Reach', style: TextStyle(fontSize: 13)),
-                        onChanged: (val) {
-                          setModalState(() {
-                            selectedReasonKey = val!;
-                            deactivateListing = false;
-                            reasonCtrl.text = 'Delivery address is outside feasible transit zone';
-                          });
-                        },
-                      ),
-                      RadioListTile<String>(
-                        value: 'OTHER',
-                        groupValue: selectedReasonKey,
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Other Specific Reason', style: TextStyle(fontSize: 13)),
-                        onChanged: (val) {
-                          setModalState(() {
-                            selectedReasonKey = val!;
-                            deactivateListing = false;
-                            reasonCtrl.text = '';
-                          });
-                        },
                       ),
                       const SizedBox(height: 8),
                       TextFormField(
@@ -272,11 +293,14 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                         maxLines: 2,
                         decoration: const InputDecoration(
                           labelText: 'Explanation for Customer *',
-                          hintText: 'Customer will see this reason in their app...',
+                          hintText:
+                              'Customer will see this reason in their app...',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
-                        validator: (val) => (val == null || val.trim().isEmpty) ? 'Rejection reason is required' : null,
+                        validator: (val) => (val == null || val.trim().isEmpty)
+                            ? 'Rejection reason is required'
+                            : null,
                       ),
                     ],
                   ),
@@ -284,7 +308,9 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel')),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: () {
@@ -292,7 +318,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                     Navigator.pop(ctx, true);
                   }
                 },
-                child: const Text('Confirm Rejection', style: TextStyle(color: Colors.white)),
+                child: const Text('Confirm Rejection',
+                    style: TextStyle(color: Colors.white)),
               ),
             ],
           );
@@ -334,7 +361,9 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
         _buildFilterChips(),
         Expanded(
           child: _isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+              ? const Center(
+                  child:
+                      CircularProgressIndicator(color: AppTheme.primaryGreen))
               : _error != null
                   ? _buildErrorView()
                   : _filteredOrders.isEmpty
@@ -356,7 +385,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
       appBar: AppBar(
         title: Row(
           children: [
-            const Text('Orders Received', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const Text('Orders Received',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             if (_pendingCount > 0) ...[
               const SizedBox(width: 8),
               Container(
@@ -365,7 +395,11 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                   color: Colors.amber.shade700,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text('$_pendingCount New', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                child: Text('$_pendingCount New',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold)),
               ),
             ],
           ],
@@ -379,8 +413,9 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
   }
 
   Widget _buildErrorView() {
-    final isNotApproved = (_error ?? '').contains('GLOBAL_VENDOR_NOT_APPROVED') ||
-        (_error ?? '').toLowerCase().contains('approval');
+    final isNotApproved =
+        (_error ?? '').contains('GLOBAL_VENDOR_NOT_APPROVED') ||
+            (_error ?? '').toLowerCase().contains('approval');
 
     if (isNotApproved) {
       return Center(
@@ -395,7 +430,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                   color: Colors.amber.shade50,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.storefront_outlined, size: 56, color: Colors.amber.shade800),
+                child: Icon(Icons.storefront_outlined,
+                    size: 56, color: Colors.amber.shade800),
               ),
               const SizedBox(height: 20),
               const Text(
@@ -406,22 +442,30 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
               const Text(
                 'You are currently viewing orders as a customer. To receive and manage incoming customer orders as a vendor, submit and receive approval for your Global Vendor Registration.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
+                style: TextStyle(
+                    color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
               ),
               const SizedBox(height: 20),
               ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pushNamed(context, '/provider-gate').catchError((_) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please navigate to the Account & Business tab to complete Vendor Registration.')),
-                    );
-                  });
+                onPressed: () async {
+                  try {
+                    await Navigator.pushNamed(context, '/provider-gate');
+                  } catch (_) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Please navigate to the Account & Business tab to complete Vendor Registration.')),
+                      );
+                    }
+                  }
                 },
                 icon: const Icon(Icons.verified_user_outlined, size: 18),
                 label: const Text('Check Vendor Verification Status'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 ),
               ),
             ],
@@ -436,13 +480,17 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.error_outline_rounded, size: 48, color: Colors.red),
+            const Icon(Icons.error_outline_rounded,
+                size: 48, color: Colors.red),
             const SizedBox(height: 16),
-            Text('Error: $_error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
+            Text('Error: $_error',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.red)),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadOrders,
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen),
               child: const Text('Retry'),
             ),
           ],
@@ -465,15 +513,19 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
               child: FilterChip(
                 label: Text(f['label']!),
                 selected: isSelected,
-                selectedColor: AppTheme.primaryGreen.withOpacity(0.15),
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.15),
                 checkmarkColor: AppTheme.primaryGreen,
                 labelStyle: TextStyle(
-                  color: isSelected ? AppTheme.primaryGreen : AppTheme.textPrimary,
+                  color:
+                      isSelected ? AppTheme.primaryGreen : AppTheme.textPrimary,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                   fontSize: 12,
                 ),
                 backgroundColor: Colors.grey.shade100,
-                side: BorderSide(color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade300),
+                side: BorderSide(
+                    color: isSelected
+                        ? AppTheme.primaryGreen
+                        : Colors.grey.shade300),
                 onSelected: (_) {
                   setState(() => _selectedStatusFilter = f['key']!);
                 },
@@ -519,13 +571,15 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
               ),
-              itemBuilder: (ctx, i) => _buildOrderCard(_filteredOrders[i] as Map<String, dynamic>),
+              itemBuilder: (ctx, i) =>
+                  _buildOrderCard(_filteredOrders[i] as Map<String, dynamic>),
             );
           }
           return ListView.separated(
             itemCount: _filteredOrders.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _buildOrderCard(_filteredOrders[i] as Map<String, dynamic>),
+            itemBuilder: (ctx, i) =>
+                _buildOrderCard(_filteredOrders[i] as Map<String, dynamic>),
           );
         },
       ),
@@ -539,7 +593,10 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
     final title = order['listing_title']?.toString() ?? 'Product Item';
     final customerName = order['customer_name']?.toString() ?? 'Customer';
     final customerPhone = order['customer_phone']?.toString() ?? '';
-    final date = (order['created_at']?.toString() ?? '').replaceAll('T', ' ').split('.').first;
+    final date = (order['created_at']?.toString() ?? '')
+        .replaceAll('T', ' ')
+        .split('.')
+        .first;
     final qty = (order['quantity'] as num?)?.toDouble() ?? 1.0;
     final unit = order['pricing_unit']?.toString() ?? 'piece';
 
@@ -548,7 +605,9 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(
-          color: status == 'pending' ? Colors.amber.shade400 : Colors.grey.shade300,
+          color: status == 'pending'
+              ? Colors.amber.shade400
+              : Colors.grey.shade300,
           width: status == 'pending' ? 1.5 : 1,
         ),
       ),
@@ -569,7 +628,10 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                     children: [
                       Text(
                         '#${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppTheme.textPrimary),
                       ),
                       _statusBadge(status),
                     ],
@@ -577,19 +639,22 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                   const SizedBox(height: 6),
                   Text(
                     title,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.person_outline, size: 14, color: AppTheme.textSecondary),
+                      const Icon(Icons.person_outline,
+                          size: 14, color: AppTheme.textSecondary),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           '$customerName ${customerPhone.isNotEmpty ? '($customerPhone)' : ''}',
-                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                          style: const TextStyle(
+                              color: AppTheme.textSecondary, fontSize: 12),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -599,7 +664,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                   const SizedBox(height: 2),
                   Text(
                     'Qty: ${qty.toInt()} $unit • Ordered: $date',
-                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                    style: const TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 11),
                   ),
                 ],
               ),
@@ -613,8 +679,16 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
-                          const Text('PAID via UPI', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
+                          Text('₹${total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: AppTheme.primaryGreen)),
+                          const Text('PAID via UPI',
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.green,
+                                  fontWeight: FontWeight.w600)),
                         ],
                       ),
                       Flexible(
@@ -629,20 +703,30 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.red,
                                   side: const BorderSide(color: Colors.red),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                onPressed: () => _promptRejectOrder(orderId, status),
-                                child: const Text('Reject', style: TextStyle(fontSize: 11)),
+                                onPressed: () =>
+                                    _promptRejectOrder(orderId, status),
+                                child: const Text('Reject',
+                                    style: TextStyle(fontSize: 11)),
                               ),
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppTheme.primaryGreen,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                onPressed: () => _updateOrderStatus(orderId, status, 'confirmed', reason: 'Accepted by vendor'),
-                                child: const Text('Accept', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+                                onPressed: () => _updateOrderStatus(
+                                    orderId, status, 'confirmed',
+                                    reason: 'Accepted by vendor'),
+                                child: const Text('Accept',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ] else ...[
                               ElevatedButton.icon(
@@ -651,11 +735,14 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
                                   foregroundColor: AppTheme.textPrimary,
                                   elevation: 0,
                                   side: BorderSide(color: Colors.grey.shade300),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                icon: const Icon(Icons.visibility_outlined, size: 14),
-                                label: const Text('View Details', style: TextStyle(fontSize: 11)),
+                                icon: const Icon(Icons.visibility_outlined,
+                                    size: 14),
+                                label: const Text('View Details',
+                                    style: TextStyle(fontSize: 11)),
                                 onPressed: () => _openOrderDetails(order),
                               ),
                             ],
@@ -717,8 +804,11 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen> with WidgetsBin
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 10)),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      child: Text(label,
+          style:
+              TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 10)),
     );
   }
 }
@@ -727,10 +817,12 @@ class _VendorOrderDetailModal extends StatefulWidget {
   final Map<String, dynamic> order;
   final VoidCallback onStatusChanged;
 
-  const _VendorOrderDetailModal({required this.order, required this.onStatusChanged});
+  const _VendorOrderDetailModal(
+      {required this.order, required this.onStatusChanged});
 
   @override
-  State<_VendorOrderDetailModal> createState() => _VendorOrderDetailModalState();
+  State<_VendorOrderDetailModal> createState() =>
+      _VendorOrderDetailModalState();
 }
 
 class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
@@ -738,6 +830,7 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
 
   Map<String, dynamic>? _fullDetails;
   bool _isLoading = true;
+  // ignore: unused_field
   String? _error;
 
   @override
@@ -790,7 +883,9 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
 
   @override
   Widget build(BuildContext context) {
-    final order = _fullDetails?['order'] is Map ? _fullDetails!['order'] as Map<String, dynamic> : widget.order;
+    final order = _fullDetails?['order'] is Map
+        ? _fullDetails!['order'] as Map<String, dynamic>
+        : widget.order;
     final orderId = order['id']?.toString() ?? '';
     final status = order['status']?.toString() ?? 'pending';
     final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
@@ -806,11 +901,13 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
       snapshot = order['configuration_snapshot'] as Map<String, dynamic>;
     } else if (order['configuration_snapshot'] is String) {
       try {
-        snapshot = jsonDecode(order['configuration_snapshot']) as Map<String, dynamic>;
+        snapshot =
+            jsonDecode(order['configuration_snapshot']) as Map<String, dynamic>;
       } catch (_) {}
     }
 
-    final customerInputs = (snapshot['customer_inputs'] as Map<String, dynamic>?) ?? {};
+    final customerInputs =
+        (snapshot['customer_inputs'] as Map<String, dynamic>?) ?? {};
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
@@ -832,17 +929,26 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Order #${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                    Text(title, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                    Text(
+                        'Order #${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    Text(title,
+                        style: const TextStyle(
+                            color: AppTheme.textSecondary, fontSize: 12)),
                   ],
                 ),
-                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context)),
               ],
             ),
           ),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+                ? const Center(
+                    child:
+                        CircularProgressIndicator(color: AppTheme.primaryGreen))
                 : ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
@@ -857,16 +963,23 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('Current Status', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                            const Text('Current Status',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 13)),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: AppTheme.primaryGreen.withOpacity(0.12),
+                                color: AppTheme.primaryGreen
+                                    .withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 status.toUpperCase().replaceAll('_', ' '),
-                                style: const TextStyle(color: AppTheme.primaryGreen, fontWeight: FontWeight.bold, fontSize: 12),
+                                style: const TextStyle(
+                                    color: AppTheme.primaryGreen,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12),
                               ),
                             ),
                           ],
@@ -875,7 +988,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                       const SizedBox(height: 16),
 
                       // Customer & Delivery Details
-                      _buildSectionHeader(Icons.person, 'Customer & Delivery Information'),
+                      _buildSectionHeader(
+                          Icons.person, 'Customer & Delivery Information'),
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -888,59 +1002,91 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _buildInfoRow('Customer Name', customerName),
-                            if (customerPhone.isNotEmpty) _buildInfoRow('Contact Phone', customerPhone),
+                            if (customerPhone.isNotEmpty)
+                              _buildInfoRow('Contact Phone', customerPhone),
                             _buildInfoRow(
                               'Delivery Address',
                               deliveryAddress is Map
-                                  ? (deliveryAddress['full_address'] ?? deliveryAddress['city'] ?? 'Provided on map')
+                                  ? (deliveryAddress['full_address'] ??
+                                      deliveryAddress['city'] ??
+                                      'Provided on map')
                                   : (deliveryAddress?.toString() ?? 'On File'),
                             ),
-                            if (order['customer_notes'] != null && order['customer_notes'].toString().isNotEmpty)
-                              _buildInfoRow('Customer Instructions', order['customer_notes'].toString()),
+                            if (order['customer_notes'] != null &&
+                                order['customer_notes'].toString().isNotEmpty)
+                              _buildInfoRow('Customer Instructions',
+                                  order['customer_notes'].toString()),
                           ],
                         ),
                       ),
                       const SizedBox(height: 16),
 
                       // Service Components Breakdown (Provided vs Customer Arranged)
-                      _buildSectionHeader(Icons.tune, 'Service Components & Responsibilities'),
+                      _buildSectionHeader(
+                          Icons.tune, 'Service Components & Responsibilities'),
                       const SizedBox(height: 8),
                       if (components.isNotEmpty)
                         ...components.map((c) {
                           final cMap = c as Map<String, dynamic>;
-                          final name = cMap['component_name'] ?? cMap['component_key'] ?? 'Component';
-                          final mode = cMap['provision_mode'] ?? 'vendor_provided';
+                          final name = cMap['component_name'] ??
+                              cMap['component_key'] ??
+                              'Component';
+                          final mode =
+                              cMap['provision_mode'] ?? 'vendor_provided';
                           final isSelf = mode == 'customer_arranged';
-                          final fee = (cMap['charge_amount'] as num?)?.toDouble() ?? 0.0;
+                          final fee =
+                              (cMap['charge_amount'] as num?)?.toDouble() ??
+                                  0.0;
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: isSelf ? Colors.blue.shade50 : Colors.green.shade50,
+                              color: isSelf
+                                  ? Colors.blue.shade50
+                                  : Colors.green.shade50,
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: isSelf ? Colors.blue.shade200 : Colors.green.shade200),
+                              border: Border.all(
+                                  color: isSelf
+                                      ? Colors.blue.shade200
+                                      : Colors.green.shade200),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Row(
                                   children: [
-                                    Icon(isSelf ? Icons.person_pin_circle_outlined : Icons.check_circle_outline, size: 16, color: isSelf ? Colors.blue.shade800 : Colors.green.shade800),
+                                    Icon(
+                                        isSelf
+                                            ? Icons.person_pin_circle_outlined
+                                            : Icons.check_circle_outline,
+                                        size: 16,
+                                        color: isSelf
+                                            ? Colors.blue.shade800
+                                            : Colors.green.shade800),
                                     const SizedBox(width: 8),
-                                    Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                    Text(name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13)),
                                   ],
                                 ),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    isSelf ? 'Customer Arranged (₹0)' : 'Provided by You (₹${fee.toStringAsFixed(2)})',
+                                    isSelf
+                                        ? 'Customer Arranged (₹0)'
+                                        : 'Provided by You (₹${fee.toStringAsFixed(2)})',
                                     style: TextStyle(
-                                      color: isSelf ? Colors.blue.shade900 : Colors.green.shade900,
+                                      color: isSelf
+                                          ? Colors.blue.shade900
+                                          : Colors.green.shade900,
                                       fontWeight: FontWeight.bold,
                                       fontSize: 11,
                                     ),
@@ -951,12 +1097,15 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           );
                         })
                       else
-                        const Text('Standard direct fulfillment.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                        const Text('Standard direct fulfillment.',
+                            style: TextStyle(
+                                color: AppTheme.textSecondary, fontSize: 12)),
                       const SizedBox(height: 16),
 
                       // Customer Arranged Inputs (Driver, Vehicle, Site specifics)
                       if (customerInputs.isNotEmpty) ...[
-                        _buildSectionHeader(Icons.local_shipping_outlined, 'Customer Arrangement Details'),
+                        _buildSectionHeader(Icons.local_shipping_outlined,
+                            'Customer Arrangement Details'),
                         const SizedBox(height: 8),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -968,14 +1117,25 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: customerInputs.entries.map((e) {
-                              final label = e.key.replaceAll('_', ' ').toUpperCase();
+                              final label =
+                                  e.key.replaceAll('_', ' ').toUpperCase();
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 3),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
-                                    Text('${e.value}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black)),
+                                    Text(label,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.black87)),
+                                    Text('${e.value}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.black)),
                                   ],
                                 ),
                               );
@@ -986,7 +1146,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                       ],
 
                       // Price Breakdown
-                      _buildSectionHeader(Icons.receipt_long, 'Price Breakdown'),
+                      _buildSectionHeader(
+                          Icons.receipt_long, 'Price Breakdown'),
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -997,9 +1158,12 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                         ),
                         child: Column(
                           children: [
-                            _buildInfoRow('Order Total', '₹${total.toStringAsFixed(2)}'),
-                            _buildInfoRow('Payment Method', 'Instant UPI (PhonePe/GPay)'),
-                            _buildInfoRow('Payment Status', 'PAID / ESCROW VERIFIED'),
+                            _buildInfoRow(
+                                'Order Total', '₹${total.toStringAsFixed(2)}'),
+                            _buildInfoRow(
+                                'Payment Method', 'Instant UPI (PhonePe/GPay)'),
+                            _buildInfoRow(
+                                'Payment Status', 'PAID / ESCROW VERIFIED'),
                           ],
                         ),
                       ),
@@ -1020,7 +1184,11 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
       children: [
         Icon(icon, size: 16, color: AppTheme.primaryGreen),
         const SizedBox(width: 6),
-        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary)),
+        Text(title,
+            style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AppTheme.textPrimary)),
       ],
     );
   }
@@ -1031,9 +1199,14 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          Text(label,
+              style:
+                  const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
           Flexible(
-            child: Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), textAlign: TextAlign.right),
+            child: Text(value,
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                textAlign: TextAlign.right),
           ),
         ],
       ),
@@ -1044,7 +1217,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Update Order Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        const Text('Update Order Status',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -1052,66 +1226,95 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
           children: [
             if (currentStatus == 'pending') ...[
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 icon: const Icon(Icons.check, size: 16, color: Colors.white),
-                label: const Text('Accept Order', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('confirmed', reason: 'Order accepted by vendor'),
+                label: const Text('Accept Order',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('confirmed',
+                    reason: 'Order accepted by vendor'),
               ),
               OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.red)),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red)),
                 icon: const Icon(Icons.close, size: 16),
                 label: const Text('Reject Order'),
-                onPressed: () => _updateStatus('rejected', reason: 'Order rejected by vendor'),
+                onPressed: () => _updateStatus('rejected',
+                    reason: 'Order rejected by vendor'),
               ),
             ],
             if (currentStatus == 'confirmed') ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.purple),
-                icon: const Icon(Icons.engineering, size: 16, color: Colors.white),
-                label: const Text('Start Processing', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('processing', reason: 'Processing started by vendor'),
+                icon: const Icon(Icons.engineering,
+                    size: 16, color: Colors.white),
+                label: const Text('Start Processing',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('processing',
+                    reason: 'Processing started by vendor'),
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-                icon: const Icon(Icons.inventory_2_outlined, size: 16, color: Colors.white),
-                label: const Text('Mark Ready for Delivery', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('ready_for_delivery', reason: 'Goods packed and ready'),
+                icon: const Icon(Icons.inventory_2_outlined,
+                    size: 16, color: Colors.white),
+                label: const Text('Mark Ready for Delivery',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('ready_for_delivery',
+                    reason: 'Goods packed and ready'),
               ),
             ],
             if (currentStatus == 'processing') ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-                icon: const Icon(Icons.inventory_2_outlined, size: 16, color: Colors.white),
-                label: const Text('Mark Ready for Delivery', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('ready_for_delivery', reason: 'Goods packed and ready'),
+                icon: const Icon(Icons.inventory_2_outlined,
+                    size: 16, color: Colors.white),
+                label: const Text('Mark Ready for Delivery',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('ready_for_delivery',
+                    reason: 'Goods packed and ready'),
               ),
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800),
-                icon: const Icon(Icons.local_shipping, size: 16, color: Colors.white),
-                label: const Text('Dispatch / Out for Delivery', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('out_for_delivery', reason: 'Dispatched for delivery'),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange.shade800),
+                icon: const Icon(Icons.local_shipping,
+                    size: 16, color: Colors.white),
+                label: const Text('Dispatch / Out for Delivery',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('out_for_delivery',
+                    reason: 'Dispatched for delivery'),
               ),
             ],
             if (currentStatus == 'ready_for_delivery') ...[
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800),
-                icon: const Icon(Icons.local_shipping, size: 16, color: Colors.white),
-                label: const Text('Dispatch / Out for Delivery', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('out_for_delivery', reason: 'Dispatched for delivery'),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange.shade800),
+                icon: const Icon(Icons.local_shipping,
+                    size: 16, color: Colors.white),
+                label: const Text('Dispatch / Out for Delivery',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('out_for_delivery',
+                    reason: 'Dispatched for delivery'),
               ),
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 icon: const Icon(Icons.done_all, size: 16, color: Colors.white),
-                label: const Text('Mark Completed', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('completed', reason: 'Delivered and fulfilled'),
+                label: const Text('Mark Completed',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('completed',
+                    reason: 'Delivered and fulfilled'),
               ),
             ],
             if (currentStatus == 'out_for_delivery') ...[
               ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
                 icon: const Icon(Icons.done_all, size: 16, color: Colors.white),
-                label: const Text('Mark Completed', style: TextStyle(color: Colors.white)),
-                onPressed: () => _updateStatus('completed', reason: 'Delivered and fulfilled'),
+                label: const Text('Mark Completed',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('completed',
+                    reason: 'Delivered and fulfilled'),
               ),
             ],
             OutlinedButton.icon(
@@ -1120,7 +1323,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => OrderDynamicTrackingScreen(order: widget.order),
+                    builder: (_) =>
+                        OrderDynamicTrackingScreen(order: widget.order),
                   ),
                 );
               },

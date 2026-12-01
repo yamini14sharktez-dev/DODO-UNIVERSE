@@ -49,7 +49,12 @@ void main() {
         );
       }
       if (request.url.path.endsWith('/permitted-components')) {
-        return http.Response(jsonEncode({'success': true, 'data': {'items': []}}), 200);
+        return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'items': []}
+            }),
+            200);
       }
       if (request.url.path.endsWith('/api/v1/vendor/documents/upload')) {
         return await onUpload(request);
@@ -81,7 +86,8 @@ void main() {
   }
 
   group('DynamicFormScreen Document Upload', () {
-    testWidgets('cancelling file picker does not attach or mark field uploaded', (tester) async {
+    testWidgets('cancelling file picker does not attach or mark field uploaded',
+        (tester) async {
       var uploadCalls = 0;
       final api = buildMockApiClient(onUpload: (req) async {
         uploadCalls++;
@@ -95,18 +101,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Upload'), findsNWidgets(2));
-      expect(find.text('Document verified and queued for submission'), findsNothing);
+      expect(find.text('Document verified and queued for submission'),
+          findsNothing);
 
       await tester.tap(find.text('Upload').first);
       await tester.pumpAndSettle();
 
       expect(uploadCalls, 0);
-      expect(find.text('Document verified and queued for submission'), findsNothing);
+      expect(find.text('Document verified and queued for submission'),
+          findsNothing);
       expect(find.text('Replace'), findsNothing);
       expect(find.textContaining('Attached:'), findsNothing);
     });
 
-    testWidgets('selecting valid PDF uploads to backend and updates only that field', (tester) async {
+    testWidgets(
+        'selecting valid PDF uploads to backend and updates only that field',
+        (tester) async {
       var uploadCalls = 0;
       final api = buildMockApiClient(onUpload: (req) async {
         uploadCalls++;
@@ -140,13 +150,16 @@ void main() {
 
       expect(uploadCalls, 1);
       expect(find.text('Attached: my_trade_license.pdf'), findsOneWidget);
-      expect(find.text('Document verified and queued for submission'), findsOneWidget);
+      expect(find.text('Document verified and queued for submission'),
+          findsOneWidget);
       expect(find.text('Replace'), findsOneWidget);
       // Second field remains un-uploaded
       expect(find.text('Upload'), findsOneWidget);
     });
 
-    testWidgets('selecting invalid file type shows error and does not mark uploaded', (tester) async {
+    testWidgets(
+        'selecting invalid file type shows error and does not mark uploaded',
+        (tester) async {
       var uploadCalls = 0;
       final api = buildMockApiClient(onUpload: (req) async {
         uploadCalls++;
@@ -167,18 +180,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(uploadCalls, 0);
-      expect(find.text('Document verified and queued for submission'), findsNothing);
+      expect(find.text('Document verified and queued for submission'),
+          findsNothing);
       expect(find.textContaining('Unsupported file type'), findsWidgets);
     });
 
-    testWidgets('backend upload failure shows error and does not mark uploaded', (tester) async {
+    testWidgets('backend upload failure shows error and does not mark uploaded',
+        (tester) async {
       var uploadCalls = 0;
       final api = buildMockApiClient(onUpload: (req) async {
         uploadCalls++;
         return http.Response(
           jsonEncode({
             'success': false,
-            'error': {'code': 'UPLOAD_FAILED', 'message': 'Storage unavailable'},
+            'error': {
+              'code': 'UPLOAD_FAILED',
+              'message': 'Storage unavailable'
+            },
           }),
           500,
         );
@@ -198,12 +216,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(uploadCalls, 1);
-      expect(find.text('Document verified and queued for submission'), findsNothing);
+      expect(find.text('Document verified and queued for submission'),
+          findsNothing);
       expect(find.text('Replace'), findsNothing);
       expect(find.text('Storage unavailable'), findsOneWidget);
     });
 
-    testWidgets('replacing uploaded document keeps old on cancel and updates on success', (tester) async {
+    testWidgets(
+        'replacing uploaded document keeps old on cancel and updates on success',
+        (tester) async {
       var pickCount = 0;
       final api = buildMockApiClient(onUpload: (req) async {
         return http.Response(
@@ -262,8 +283,10 @@ void main() {
       expect(find.text('Attached: first.pdf'), findsNothing);
     });
 
-    testWidgets('draft restoration only shows genuinely saved documents', (tester) async {
-      final api = buildMockApiClient(onUpload: (req) async => http.Response('{}', 200));
+    testWidgets('draft restoration only shows genuinely saved documents',
+        (tester) async {
+      final api =
+          buildMockApiClient(onUpload: (req) async => http.Response('{}', 200));
 
       await tester.pumpWidget(wrapScreen(
         apiClient: api,

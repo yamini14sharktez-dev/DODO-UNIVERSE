@@ -107,19 +107,24 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
 
       // Populate values from initialData (draft or existing profile)
       final d = widget.initialData ?? {};
-      final addr = (d['business_address'] is Map) ? Map<String, dynamic>.from(d['business_address'] as Map) : <String, dynamic>{};
+      final addr = (d['business_address'] is Map)
+          ? Map<String, dynamic>.from(d['business_address'] as Map)
+          : <String, dynamic>{};
       if (addr.isNotEmpty) {
         _businessAddressData = {
           'shop_building': addr['shop_building'] ?? '',
-          'street': addr['street'] ?? addr['street_area'] ?? 'Gachibowli Main Road',
-          'street_area': addr['street_area'] ?? addr['street'] ?? 'Gachibowli Main Road',
+          'street':
+              addr['street'] ?? addr['street_area'] ?? 'Gachibowli Main Road',
+          'street_area':
+              addr['street_area'] ?? addr['street'] ?? 'Gachibowli Main Road',
           'city': addr['city'] ?? 'Hyderabad',
           'state': addr['state'] ?? 'Telangana',
           'pin_code': addr['pin_code'] ?? '500032',
           'country': addr['country'] ?? 'India',
           'latitude': (addr['latitude'] as num?)?.toDouble() ?? 17.4401,
           'longitude': (addr['longitude'] as num?)?.toDouble() ?? 78.3489,
-          'coverage_radius_km': (addr['coverage_radius_km'] as num?)?.toDouble() ?? 5.0,
+          'coverage_radius_km':
+              (addr['coverage_radius_km'] as num?)?.toDouble() ?? 5.0,
         };
       }
       final fData = (d['form_data'] is Map) ? d['form_data'] as Map : {};
@@ -150,16 +155,20 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         } else if (fid == 'operating_address') {
           val = addr['street'] ?? '';
         } else if (fid == 'operating_locations') {
-          if (d['operating_locations'] is List && (d['operating_locations'] as List).isNotEmpty) {
+          if (d['operating_locations'] is List &&
+              (d['operating_locations'] as List).isNotEmpty) {
             val = (d['operating_locations'] as List).first.toString();
           }
         }
 
         // Set default value if empty
         if (val == null || (val is String && val.isEmpty)) {
-          if (f['type'] == 'dropdown' && f['options'] is List && (f['options'] as List).isNotEmpty) {
+          if (f['type'] == 'dropdown' &&
+              f['options'] is List &&
+              (f['options'] as List).isNotEmpty) {
             // Check if matching business_type exists
-            final options = (f['options'] as List).map((e) => e.toString()).toList();
+            final options =
+                (f['options'] as List).map((e) => e.toString()).toList();
             if (fid == 'business_type' && d['business_type'] != null) {
               final bt = d['business_type'].toString().toLowerCase();
               val = options.firstWhere(
@@ -184,15 +193,19 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         for (final doc in d['documents'] as List) {
           if (doc is Map) {
             final docType = doc['doc_type']?.toString() ?? 'kyc_document';
-            final docUrl = doc['vault_path']?.toString() ?? doc['url']?.toString() ?? '';
+            final docUrl =
+                doc['vault_path']?.toString() ?? doc['url']?.toString() ?? '';
             _uploadedDocuments.add({
-              if (doc['document_id'] != null) 'document_id': doc['document_id'].toString(),
+              if (doc['document_id'] != null)
+                'document_id': doc['document_id'].toString(),
               'doc_type': docType,
               'url': docUrl,
               'vault_path': docUrl,
               'filename': doc['filename']?.toString() ?? 'document.pdf',
             });
-            if (docUrl.isNotEmpty && (_formValues[docType] == null || _formValues[docType].toString().isEmpty)) {
+            if (docUrl.isNotEmpty &&
+                (_formValues[docType] == null ||
+                    _formValues[docType].toString().isEmpty)) {
               _formValues[docType] = docUrl;
             }
           }
@@ -222,22 +235,33 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
     }
 
     final legalName = (_formValues['legal_name']?.toString() ?? '').trim();
-    final businessName = (_formValues['business_name']?.toString() ?? '').trim();
-    final businessType = _formValues['business_type']?.toString() ?? 'individual';
-    final contactPhone = (_formValues['contact_phone']?.toString() ?? '').trim();
-    final contactEmail = (_formValues['contact_email']?.toString() ?? '').trim();
-    final panNumber = (_formValues['pan_number']?.toString() ?? '').trim().toUpperCase();
-    final gstNumber = (_formValues['gst_number']?.toString() ?? '').trim().toUpperCase();
-    final addressText = (_formValues['operating_address']?.toString() ?? '').trim();
-    final locationText = (_formValues['operating_locations']?.toString() ?? 'Hyderabad').trim();
+    final businessName =
+        (_formValues['business_name']?.toString() ?? '').trim();
+    final businessType =
+        _formValues['business_type']?.toString() ?? 'individual';
+    final contactPhone =
+        (_formValues['contact_phone']?.toString() ?? '').trim();
+    final contactEmail =
+        (_formValues['contact_email']?.toString() ?? '').trim();
+    final panNumber =
+        (_formValues['pan_number']?.toString() ?? '').trim().toUpperCase();
+    final gstNumber =
+        (_formValues['gst_number']?.toString() ?? '').trim().toUpperCase();
+    final addressText =
+        (_formValues['operating_address']?.toString() ?? '').trim();
+    final locationText =
+        (_formValues['operating_locations']?.toString() ?? 'Hyderabad').trim();
 
     final docs = List<Map<String, String>>.from(_uploadedDocuments);
 
     final addressObj = Map<String, dynamic>.from(_businessAddressData);
-    if (addressObj['street'] == null || addressObj['street'].toString().isEmpty) {
-      addressObj['street'] = addressText.isNotEmpty ? addressText : 'Gachibowli Main Road';
+    if (addressObj['street'] == null ||
+        addressObj['street'].toString().isEmpty) {
+      addressObj['street'] =
+          addressText.isNotEmpty ? addressText : 'Gachibowli Main Road';
     }
-    final cityVal = addressObj['city']?.toString() ?? (locationText.isNotEmpty ? locationText : 'Hyderabad');
+    final cityVal = addressObj['city']?.toString() ??
+        (locationText.isNotEmpty ? locationText : 'Hyderabad');
 
     return {
       'legal_name': legalName,
@@ -288,23 +312,34 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
   Future<void> _submitForm() async {
     // 1. Validate form fields
     if (!_formKey.currentState!.validate()) {
-      setState(() => _errorMessage = 'Please complete all required fields indicated with *.');
+      setState(() => _errorMessage =
+          'Please complete all required fields indicated with *.');
       return;
     }
 
     // 2. Validate mandatory business location and coverage radius
     final lat = (_businessAddressData['latitude'] as num?)?.toDouble();
     final lng = (_businessAddressData['longitude'] as num?)?.toDouble();
-    final radius = (_businessAddressData['coverage_radius_km'] as num?)?.toDouble() ?? 0.0;
-    final street = (_businessAddressData['street'] ?? _businessAddressData['street_area'] ?? '').toString().trim();
+    final radius =
+        (_businessAddressData['coverage_radius_km'] as num?)?.toDouble() ?? 0.0;
+    final street = (_businessAddressData['street'] ??
+            _businessAddressData['street_area'] ??
+            '')
+        .toString()
+        .trim();
     final city = (_businessAddressData['city'] ?? '').toString().trim();
 
-    if (lat == null || lng == null || (lat == 0 && lng == 0) || (street.isEmpty && city.isEmpty)) {
-      setState(() => _errorMessage = 'Mandatory: Please select your business store location on OpenStreetMap and confirm the address.');
+    if (lat == null ||
+        lng == null ||
+        (lat == 0 && lng == 0) ||
+        (street.isEmpty && city.isEmpty)) {
+      setState(() => _errorMessage =
+          'Mandatory: Please select your business store location on OpenStreetMap and confirm the address.');
       return;
     }
     if (radius <= 0) {
-      setState(() => _errorMessage = 'Mandatory: Please select a valid service/delivery coverage radius (> 0 KM) around your store.');
+      setState(() => _errorMessage =
+          'Mandatory: Please select a valid service/delivery coverage radius (> 0 KM) around your store.');
       return;
     }
 
@@ -316,9 +351,11 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         final hasDoc = _uploadedDocuments.any((d) =>
             d['doc_type'] == fid &&
             ((d['vault_path'] ?? d['url'] ?? '').trim().isNotEmpty));
-        final hasVal = (_formValues[fid]?.toString().trim().isNotEmpty ?? false);
+        final hasVal =
+            (_formValues[fid]?.toString().trim().isNotEmpty ?? false);
         if (!hasDoc && !hasVal) {
-          setState(() => _errorMessage = 'Mandatory: Please upload "$label" before submitting.');
+          setState(() => _errorMessage =
+              'Mandatory: Please upload "$label" before submitting.');
           return;
         }
       }
@@ -335,7 +372,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Global Vendor Registration submitted for admin approval!'),
+            content: Text(
+                'Global Vendor Registration submitted for admin approval!'),
             backgroundColor: AppTheme.primaryGreen,
           ),
         );
@@ -362,19 +400,22 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           : AppBar(
               title: Text(
                 _formTitle,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               actions: [
                 TextButton.icon(
                   icon: const Icon(Icons.save_outlined, size: 18),
                   label: const Text('Save Draft'),
-                  onPressed: (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
+                  onPressed:
+                      (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
                 ),
                 const SizedBox(width: 8),
               ],
             ),
       body: _isLoadingForm
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppTheme.primaryGreen))
           : ResponsiveContainer(
               maxWidth: 840,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
@@ -394,23 +435,32 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                 children: [
                                   Text(
                                     _formTitle,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: AppTheme.textPrimary),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 20,
+                                        color: AppTheme.textPrimary),
                                   ),
                                   const SizedBox(height: 4),
                                   const Text(
                                     'Step 1 of 2: Global Business Identity & Operating Service Area',
-                                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary),
                                   ),
                                 ],
                               ),
                             ),
                             OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
                               ),
                               icon: const Icon(Icons.save_outlined, size: 16),
-                              label: const Text('Save Draft', style: TextStyle(fontSize: 12)),
-                              onPressed: (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
+                              label: const Text('Save Draft',
+                                  style: TextStyle(fontSize: 12)),
+                              onPressed: (_isLoadingForm || _isSubmitting)
+                                  ? null
+                                  : _saveDraft,
                             ),
                           ],
                         ),
@@ -418,7 +468,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                       ],
                       // Rejection Alert Banner if previously rejected
                       if (widget.initialData?['rejection_reason'] != null &&
-                          widget.initialData!['rejection_reason'].toString().isNotEmpty) ...[
+                          widget.initialData!['rejection_reason']
+                              .toString()
+                              .isNotEmpty) ...[
                         Container(
                           width: double.infinity,
                           margin: const EdgeInsets.only(bottom: 16),
@@ -431,7 +483,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.error_outline, color: Colors.red.shade800, size: 24),
+                              Icon(Icons.error_outline,
+                                  color: Colors.red.shade800, size: 24),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -439,17 +492,24 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                   children: [
                                     Text(
                                       'Registration Needs Correction',
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.red.shade900),
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: Colors.red.shade900),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
                                       'Reason from Admin: ${widget.initialData!['rejection_reason']}',
-                                      style: TextStyle(fontSize: 13, color: Colors.red.shade800, height: 1.3),
+                                      style: TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.red.shade800,
+                                          height: 1.3),
                                     ),
                                     const SizedBox(height: 4),
                                     const Text(
                                       'Please review and update the relevant details below, then click "Submit for Admin Approval" to resubmit.',
-                                      style: TextStyle(fontSize: 11, color: Colors.black87),
+                                      style: TextStyle(
+                                          fontSize: 11, color: Colors.black87),
                                     ),
                                   ],
                                 ),
@@ -460,7 +520,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                       ],
                       // Correction Request Banner
                       if (widget.initialData?['correction_notes'] != null &&
-                          widget.initialData!['correction_notes'].toString().isNotEmpty) ...[
+                          widget.initialData!['correction_notes']
+                              .toString()
+                              .isNotEmpty) ...[
                         Container(
                           width: double.infinity,
                           margin: const EdgeInsets.only(bottom: 16),
@@ -473,7 +535,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.rule_folder_outlined, color: Colors.amber.shade900, size: 24),
+                              Icon(Icons.rule_folder_outlined,
+                                  color: Colors.amber.shade900, size: 24),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -481,12 +544,18 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                   children: [
                                     Text(
                                       'Field Corrections Requested',
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.amber.shade900),
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: Colors.amber.shade900),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
                                       'Admin Notes: ${widget.initialData!['correction_notes']}',
-                                      style: TextStyle(fontSize: 13, color: Colors.amber.shade900, height: 1.3),
+                                      style: TextStyle(
+                                          fontSize: 13,
+                                          color: Colors.amber.shade900,
+                                          height: 1.3),
                                     ),
                                   ],
                                 ),
@@ -512,7 +581,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                 color: AppTheme.primaryGreenLight,
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(Icons.verified_user_outlined, color: AppTheme.primaryGreen, size: 28),
+                              child: const Icon(Icons.verified_user_outlined,
+                                  color: AppTheme.primaryGreen, size: 28),
                             ),
                             const SizedBox(width: 16),
                             Expanded(
@@ -521,12 +591,17 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                 children: [
                                   Text(
                                     _formTitle,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.textPrimary),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 18,
+                                        color: AppTheme.textPrimary),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     'Published Version v$_formVersion • Complete your legal business profile to qualify as a DODO Universe Vendor.',
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary),
                                   ),
                                 ],
                               ),
@@ -548,10 +623,13 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                              const Icon(Icons.error_outline,
+                                  color: Colors.red, size: 20),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(_errorMessage!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                                child: Text(_errorMessage!,
+                                    style: const TextStyle(
+                                        color: Colors.red, fontSize: 13)),
                               ),
                             ],
                           ),
@@ -570,18 +648,24 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           children: [
                             const Text(
                               'Registration Details',
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: AppTheme.textPrimary),
                             ),
                             const SizedBox(height: 6),
                             const Text(
                               'Fields marked with an asterisk (*) are mandatory for final application submission.',
-                              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              style: TextStyle(
+                                  fontSize: 12, color: AppTheme.textSecondary),
                             ),
                             const SizedBox(height: 20),
 
                             // Dynamically render each field configured in the Admin Form Builder (excluding raw text operating_address)
                             ..._fields
-                                .where((f) => f['id'] != 'operating_address' && f['id'] != 'operating_locations')
+                                .where((f) =>
+                                    f['id'] != 'operating_address' &&
+                                    f['id'] != 'operating_locations')
                                 .map((f) => _buildDynamicField(f)),
                           ],
                         ),
@@ -594,10 +678,12 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                         initialAddress: _businessAddressData,
                         onAddressChanged: (addr) {
                           _businessAddressData = addr;
-                          _formValues['operating_address'] = addr['formatted_address'] ?? addr['street'];
+                          _formValues['operating_address'] =
+                              addr['formatted_address'] ?? addr['street'];
                           _formValues['latitude'] = addr['latitude'];
                           _formValues['longitude'] = addr['longitude'];
-                          _formValues['coverage_radius_km'] = addr['coverage_radius_km'];
+                          _formValues['coverage_radius_km'] =
+                              addr['coverage_radius_km'];
                         },
                       ),
 
@@ -609,11 +695,16 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           Expanded(
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                side: const BorderSide(color: AppTheme.primaryGreen),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
+                                side: const BorderSide(
+                                    color: AppTheme.primaryGreen),
                               ),
                               onPressed: _isSubmitting ? null : _saveDraft,
-                              child: const Text('Save Incomplete Draft', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryGreen)),
+                              child: const Text('Save Incomplete Draft',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryGreen)),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -621,12 +712,20 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.primaryGreen,
-                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
                               ),
                               onPressed: _isSubmitting ? null : _submitForm,
                               child: _isSubmitting
-                                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                                  : const Text('Submit Application', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                          color: Colors.white, strokeWidth: 2))
+                                  : const Text('Submit Application',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white)),
                             ),
                           ),
                         ],
@@ -660,15 +759,21 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Enter $label...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {
@@ -689,21 +794,29 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter number...',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Enter number...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {
                     return '$label is required';
                   }
-                  if (val != null && val.isNotEmpty && num.tryParse(val.trim()) == null) {
+                  if (val != null &&
+                      val.isNotEmpty &&
+                      num.tryParse(val.trim()) == null) {
                     return 'Please enter a valid numeric value';
                   }
                   return null;
@@ -716,26 +829,35 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
 
       case 'dropdown':
         final currentVal = _formValues[id]?.toString();
-        final selectedOption = (currentVal != null && options.contains(currentVal))
-            ? currentVal
-            : (options.isNotEmpty ? options.first : null);
+        final selectedOption =
+            (currentVal != null && options.contains(currentVal))
+                ? currentVal
+                : (options.isNotEmpty ? options.first : null);
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: selectedOption,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Select $label',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Select $label',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 items: options
-                    .map((opt) => DropdownMenuItem(value: opt, child: Text(opt, style: const TextStyle(fontSize: 14))))
+                    .map((opt) => DropdownMenuItem(
+                        value: opt,
+                        child: Text(opt, style: const TextStyle(fontSize: 14))))
                     .toList(),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {
@@ -754,13 +876,18 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         );
 
       case 'radio':
-        final currentVal = _formValues[id]?.toString() ?? (options.isNotEmpty ? options.first : '');
+        final currentVal = _formValues[id]?.toString() ??
+            (options.isNotEmpty ? options.first : '');
         return Padding(
           padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(
@@ -773,7 +900,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                     return ListTile(
                       dense: true,
                       leading: Icon(
-                        isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                        isSelected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
                         color: isSelected ? AppTheme.primaryGreen : Colors.grey,
                       ),
                       title: Text(opt, style: const TextStyle(fontSize: 14)),
@@ -798,7 +927,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
               borderRadius: BorderRadius.circular(6),
             ),
             child: CheckboxListTile(
-              title: Text(displayLabel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              title: Text(displayLabel,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w500)),
               value: isChecked,
               activeColor: AppTheme.primaryGreen,
               onChanged: (val) {
@@ -815,7 +946,11 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
@@ -823,8 +958,10 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                 decoration: InputDecoration(
                   hintText: placeholder.isNotEmpty ? placeholder : 'YYYY-MM-DD',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  suffixIcon: const Icon(Icons.calendar_month_outlined, color: AppTheme.primaryGreen),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  suffixIcon: const Icon(Icons.calendar_month_outlined,
+                      color: AppTheme.primaryGreen),
                 ),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {
@@ -840,7 +977,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                     lastDate: DateTime(2050),
                   );
                   if (picked != null) {
-                    final dateStr = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                    final dateStr =
+                        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
                     ctrl.text = dateStr;
                     setState(() => _formValues[id] = dateStr);
                   }
@@ -869,18 +1007,29 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: selected,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Select operating slot',
+                  hintText: placeholder.isNotEmpty
+                      ? placeholder
+                      : 'Select operating slot',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  prefixIcon: const Icon(Icons.access_time, color: AppTheme.primaryGreen),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  prefixIcon: const Icon(Icons.access_time,
+                      color: AppTheme.primaryGreen),
                 ),
                 items: timeSlots
-                    .map((slot) => DropdownMenuItem(value: slot, child: Text(slot, style: const TextStyle(fontSize: 14))))
+                    .map((slot) => DropdownMenuItem(
+                        value: slot,
+                        child:
+                            Text(slot, style: const TextStyle(fontSize: 14))))
                     .toList(),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {
@@ -901,11 +1050,17 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           (doc) => doc['doc_type'] == id,
           orElse: () => const <String, String>{},
         );
-        final hasUploaded = (attachedDoc['vault_path'] ?? attachedDoc['url'] ?? '').trim().isNotEmpty ||
-            (_formValues[id]?.toString().trim().isNotEmpty ?? false);
+        final hasUploaded =
+            (attachedDoc['vault_path'] ?? attachedDoc['url'] ?? '')
+                    .trim()
+                    .isNotEmpty ||
+                (_formValues[id]?.toString().trim().isNotEmpty ?? false);
         final rawAllowed = field['allowed_extensions'];
         final allowedExts = rawAllowed is List
-            ? rawAllowed.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList()
+            ? rawAllowed
+                .map((e) => e.toString())
+                .where((e) => e.trim().isNotEmpty)
+                .toList()
             : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -924,7 +1079,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                 setState(() {
                   _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
                   _uploadedDocuments.add(docRecord);
-                  _formValues[id] = docRecord['vault_path'] ?? docRecord['url'] ?? '';
+                  _formValues[id] =
+                      docRecord['vault_path'] ?? docRecord['url'] ?? '';
                 });
               },
               onRemoved: () {
@@ -953,14 +1109,20 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              Text(displayLabel,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Enter $label...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
                   if (required && (val == null || val.trim().isEmpty)) {

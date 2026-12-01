@@ -89,7 +89,7 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _initAuth() async {
     if (_auth is GoAuthService) {
-      await (_auth as GoAuthService).restoreSession();
+      await (_auth).restoreSession();
       if (!mounted) return;
       _currentUser = _auth.currentUser;
     } else if (widget.authService == null &&

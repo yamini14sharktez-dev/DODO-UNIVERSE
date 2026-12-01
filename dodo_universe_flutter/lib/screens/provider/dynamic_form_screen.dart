@@ -58,7 +58,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   bool _isBookableNode(Map<String, dynamic> node) {
     final rawType = node['category_type']?.toString() ?? '';
-    final rules = node['booking_rules'] is Map ? (node['booking_rules'] as Map) : {};
+    final rules =
+        node['booking_rules'] is Map ? (node['booking_rules'] as Map) : {};
     return rawType == 'bookable_service' ||
         rawType == 'appointment_booking' ||
         rawType == 'hybrid' ||
@@ -68,7 +69,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   List<String> _getDescendantActualServiceIds(Map<String, dynamic> node) {
     final List<String> ids = [];
     void walk(Map<String, dynamic> current) {
-      final children = (current['children'] is List) ? (current['children'] as List) : [];
+      final children =
+          (current['children'] is List) ? (current['children'] as List) : [];
       if (!_isContainerNode(current)) {
         final id = current['id']?.toString() ?? '';
         if (id.isNotEmpty) ids.add(id);
@@ -79,6 +81,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         }
       }
     }
+
     walk(node);
     return ids;
   }
@@ -91,7 +94,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
     final actualIds = _getDescendantActualServiceIds(node);
     if (actualIds.isEmpty) return false;
-    final selectedCount = actualIds.where((id) => _selectedSubcategories.contains(id)).length;
+    final selectedCount =
+        actualIds.where((id) => _selectedSubcategories.contains(id)).length;
     if (selectedCount == 0) return false;
     if (selectedCount == actualIds.length) return true;
     return null;
@@ -116,7 +120,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     int total = 0;
     for (final n in _predefinedSubcategories) {
       if (n is Map) {
-        total += _getDescendantActualServiceIds(Map<String, dynamic>.from(n)).length;
+        total +=
+            _getDescendantActualServiceIds(Map<String, dynamic>.from(n)).length;
       }
     }
     return total;
@@ -157,7 +162,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         String title = widget.service['name'] != null
             ? '${widget.service['name']} Verification Form'
             : 'Service Verification Form';
-        String desc = 'Complete trade credentials and verification requirements for this Main Service.';
+        String desc =
+            'Complete trade credentials and verification requirements for this Main Service.';
         int ver = 1;
 
         if (res is Map) {
@@ -184,9 +190,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         // Fetch mapped service components for this Main Service
         List<Map<String, dynamic>> loadedComponents = [];
         try {
-          final compRes = await _api.listPermittedComponentsForService(serviceId);
+          final compRes =
+              await _api.listPermittedComponentsForService(serviceId);
           if (compRes is Map && compRes['items'] is List) {
-            loadedComponents = List<Map<String, dynamic>>.from(compRes['items']);
+            loadedComponents =
+                List<Map<String, dynamic>>.from(compRes['items']);
           }
         } catch (_) {}
 
@@ -202,13 +210,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             }
           }
         }
+
         expandNodes(subcats);
 
         // Pre-fill existing submission data if available
         if (widget.existingApplication != null) {
           final existing = widget.existingApplication!;
           if (existing['submitted_data'] is Map) {
-            final sData = Map<String, dynamic>.from(existing['submitted_data'] as Map);
+            final sData =
+                Map<String, dynamic>.from(existing['submitted_data'] as Map);
             _formData.addAll(sData);
             if (sData['selected_subcategories'] is List) {
               for (final subId in sData['selected_subcategories'] as List) {
@@ -216,7 +226,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               }
             }
             if (sData['customized_listings'] is Map) {
-              final cMap = Map<String, dynamic>.from(sData['customized_listings'] as Map);
+              final cMap = Map<String, dynamic>.from(
+                  sData['customized_listings'] as Map);
               cMap.forEach((k, v) {
                 if (v is Map) {
                   _customizedListings[k] = Map<String, dynamic>.from(v);
@@ -266,7 +277,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       if (f is Map && f['type'] == 'file_upload' && f['required'] == true) {
         final fid = f['id']?.toString() ?? '';
         final flabel = f['label']?.toString() ?? 'Document';
-        final hasDoc = _uploadedDocuments.any((doc) => doc['doc_type'] == fid) ||
+        final hasDoc = _uploadedDocuments
+                .any((doc) => doc['doc_type'] == fid) ||
             (_formData[fid] != null && _formData[fid].toString().isNotEmpty);
         if (!hasDoc) {
           setState(() {
@@ -329,7 +341,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       });
 
       // Preserve existing customized_listings only for legacy drafts
-      _customizedListings.removeWhere((k, _) => !_selectedSubcategories.contains(k));
+      _customizedListings
+          .removeWhere((k, _) => !_selectedSubcategories.contains(k));
       _formData['selected_subcategories'] = _selectedSubcategories.toList();
       if (_customizedListings.isNotEmpty) {
         _formData['customized_listings'] = _customizedListings;
@@ -377,17 +390,23 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: Text('Apply: $serviceName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text('Apply: $serviceName',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         actions: [
           TextButton.icon(
-            onPressed: _isSubmitting ? null : () => _saveApplication(isDraft: true),
-            icon: const Icon(Icons.save_outlined, color: AppTheme.primaryGreen, size: 18),
-            label: const Text('Save Draft', style: TextStyle(color: AppTheme.primaryGreen, fontWeight: FontWeight.bold)),
+            onPressed:
+                _isSubmitting ? null : () => _saveApplication(isDraft: true),
+            icon: const Icon(Icons.save_outlined,
+                color: AppTheme.primaryGreen, size: 18),
+            label: const Text('Save Draft',
+                style: TextStyle(
+                    color: AppTheme.primaryGreen, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppTheme.primaryGreen))
           : ResponsiveContainer(
               maxWidth: 880,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -414,7 +433,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                 color: AppTheme.primaryGreenLight,
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(Icons.handyman_outlined, color: AppTheme.primaryGreen, size: 28),
+                              child: const Icon(Icons.handyman_outlined,
+                                  color: AppTheme.primaryGreen, size: 28),
                             ),
                             const SizedBox(width: 16),
                             Expanded(
@@ -423,12 +443,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                 children: [
                                   Text(
                                     _formTitle,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textPrimary),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 17,
+                                        color: AppTheme.textPrimary),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     'Published Version v$_formVersion • $_formDescription',
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary),
                                   ),
                                 ],
                               ),
@@ -454,10 +479,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                              const Icon(Icons.error_outline,
+                                  color: Colors.red, size: 20),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                                child: Text(_error!,
+                                    style: const TextStyle(
+                                        color: Colors.red, fontSize: 13)),
                               ),
                             ],
                           ),
@@ -481,24 +509,30 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               children: [
                                 const Text(
                                   'Step 1: Service Verification & Documents',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                      color: AppTheme.textPrimary),
                                 ),
                                 const SizedBox(height: 6),
                                 const Text(
                                   'Fields marked with an asterisk (*) are mandatory for approval review.',
-                                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.textSecondary),
                                 ),
                                 const SizedBox(height: 20),
-
                                 if (_fields.isEmpty)
                                   const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 24),
                                     child: Center(
-                                      child: Text('No specific questions configured for this service.'),
+                                      child: Text(
+                                          'No specific questions configured for this service.'),
                                     ),
                                   )
                                 else
-                                  ..._fields.map((f) => _buildDynamicField(f as Map<String, dynamic>)),
+                                  ..._fields.map((f) => _buildDynamicField(
+                                      f as Map<String, dynamic>)),
                               ],
                             ),
                           ),
@@ -528,24 +562,37 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                         Container(
                                           padding: const EdgeInsets.all(8),
                                           decoration: BoxDecoration(
-                                            color: AppTheme.primaryGreenLight.withValues(alpha: 0.5),
-                                            borderRadius: BorderRadius.circular(8),
+                                            color: AppTheme.primaryGreenLight
+                                                .withValues(alpha: 0.5),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
-                                          child: const Icon(Icons.account_tree_outlined, color: AppTheme.primaryGreenDark, size: 22),
+                                          child: const Icon(
+                                              Icons.account_tree_outlined,
+                                              color: AppTheme.primaryGreenDark,
+                                              size: 22),
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               const Text(
                                                 'Step 2: Select Categories & Subcategories',
-                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 15,
+                                                    color:
+                                                        AppTheme.textPrimary),
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
                                                 'Choose the Admin-defined categories under $serviceName you want to offer. Actual product/service listings are created separately in My Offerings after approval.',
-                                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                                style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color:
+                                                        AppTheme.textSecondary),
                                               ),
                                             ],
                                           ),
@@ -557,10 +604,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                     const SizedBox(height: 12),
                                     if (_predefinedSubcategories.isEmpty)
                                       const Padding(
-                                        padding: EdgeInsets.symmetric(vertical: 16),
+                                        padding:
+                                            EdgeInsets.symmetric(vertical: 16),
                                         child: Text(
                                           'No subcategories are configured under this Main Service yet. You can submit your qualification directly.',
-                                          style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              color: AppTheme.textSecondary),
                                         ),
                                       )
                                     else
@@ -612,7 +662,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             border: Border.all(
               color: isActive
                   ? AppTheme.primaryGreen
-                  : (isCompleted ? AppTheme.primaryGreen.withValues(alpha: 0.5) : Colors.grey.shade300),
+                  : (isCompleted
+                      ? AppTheme.primaryGreen.withValues(alpha: 0.5)
+                      : Colors.grey.shade300),
               width: isActive ? 1.5 : 1,
             ),
           ),
@@ -642,7 +694,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   style: TextStyle(
                     fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
                     fontSize: 13,
-                    color: isActive ? AppTheme.primaryGreenDark : AppTheme.textPrimary,
+                    color: isActive
+                        ? AppTheme.primaryGreenDark
+                        : AppTheme.textPrimary,
                   ),
                 ),
               ),
@@ -695,7 +749,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       onPressed: _isSubmitting ? null : () => _saveApplication(isDraft: true),
       child: const Text(
         'Save Incomplete Draft',
-        style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryGreen),
+        style: TextStyle(
+            fontWeight: FontWeight.bold, color: AppTheme.primaryGreen),
       ),
     );
 
@@ -709,11 +764,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ? const SizedBox(
               width: 20,
               height: 20,
-              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              child: CircularProgressIndicator(
+                  color: Colors.white, strokeWidth: 2),
             )
           : const Text(
               'Submit Service Qualification',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
             ),
     );
 
@@ -723,12 +780,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ? ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryGreen,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
               ),
-              icon: const Icon(Icons.arrow_forward, size: 18, color: Colors.white),
+              icon: const Icon(Icons.arrow_forward,
+                  size: 18, color: Colors.white),
               label: const Text(
                 'Continue to Categories',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                style:
+                    TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
               ),
               onPressed: _isSubmitting
                   ? null
@@ -769,8 +829,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               side: BorderSide(color: Colors.grey.shade400),
             ),
             icon: const Icon(Icons.arrow_back, size: 18),
-            label: const Text('Back to Step 1', style: TextStyle(fontWeight: FontWeight.bold)),
-            onPressed: _isSubmitting ? null : () => setState(() => _currentStep = 0),
+            label: const Text('Back to Step 1',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            onPressed:
+                _isSubmitting ? null : () => setState(() => _currentStep = 0),
           ),
           draftButton,
           submitButton,
@@ -799,18 +861,25 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Enter $label...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
                   return null;
                 },
                 onChanged: (val) => _formData[id] = val.trim(),
@@ -827,19 +896,29 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter numeric value...',
+                  hintText: placeholder.isNotEmpty
+                      ? placeholder
+                      : 'Enter numeric value...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
-                  if (val != null && val.isNotEmpty && num.tryParse(val.trim()) == null) {
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
+                  if (val != null &&
+                      val.isNotEmpty &&
+                      num.tryParse(val.trim()) == null) {
                     return 'Please enter a valid numeric value';
                   }
                   return null;
@@ -852,9 +931,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
       case 'dropdown':
         final currentVal = _formData[id]?.toString();
-        final selectedOption = (currentVal != null && options.contains(currentVal))
-            ? currentVal
-            : (options.isNotEmpty ? options.first : null);
+        final selectedOption =
+            (currentVal != null && options.contains(currentVal))
+                ? currentVal
+                : (options.isNotEmpty ? options.first : null);
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 20),
@@ -862,20 +942,29 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: selectedOption,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Select $label',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Select $label',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 items: options
-                    .map((opt) => DropdownMenuItem(value: opt, child: Text(opt, style: const TextStyle(fontSize: 14))))
+                    .map((opt) => DropdownMenuItem(
+                        value: opt,
+                        child: Text(opt, style: const TextStyle(fontSize: 14))))
                     .toList(),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
                   return null;
                 },
                 onChanged: (val) {
@@ -887,14 +976,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         );
 
       case 'radio':
-        final currentVal = _formData[id]?.toString() ?? (options.isNotEmpty ? options.first : '');
+        final currentVal = _formData[id]?.toString() ??
+            (options.isNotEmpty ? options.first : '');
         return Padding(
           padding: const EdgeInsets.only(bottom: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(
@@ -907,7 +1000,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     return ListTile(
                       dense: true,
                       leading: Icon(
-                        isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                        isSelected
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
                         color: isSelected ? AppTheme.primaryGreen : Colors.grey,
                       ),
                       title: Text(opt, style: const TextStyle(fontSize: 14)),
@@ -932,7 +1027,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               borderRadius: BorderRadius.circular(6),
             ),
             child: CheckboxListTile(
-              title: Text(displayLabel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              title: Text(displayLabel,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w500)),
               value: isChecked,
               activeColor: AppTheme.primaryGreen,
               onChanged: (val) {
@@ -950,7 +1047,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
@@ -958,11 +1058,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 decoration: InputDecoration(
                   hintText: placeholder.isNotEmpty ? placeholder : 'YYYY-MM-DD',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  suffixIcon: const Icon(Icons.calendar_month_outlined, color: AppTheme.primaryGreen),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  suffixIcon: const Icon(Icons.calendar_month_outlined,
+                      color: AppTheme.primaryGreen),
                 ),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
                   return null;
                 },
                 onTap: () async {
@@ -994,7 +1098,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 '06:00 PM - 09:00 PM',
               ];
         final currentVal = _formData[id]?.toString();
-        final selected = (currentVal != null && timeSlots.contains(currentVal)) ? currentVal : timeSlots.first;
+        final selected = (currentVal != null && timeSlots.contains(currentVal))
+            ? currentVal
+            : timeSlots.first;
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 20),
@@ -1002,21 +1108,33 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: selected,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Select operating slot',
+                  hintText: placeholder.isNotEmpty
+                      ? placeholder
+                      : 'Select operating slot',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  prefixIcon: const Icon(Icons.access_time, color: AppTheme.primaryGreen),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  prefixIcon: const Icon(Icons.access_time,
+                      color: AppTheme.primaryGreen),
                 ),
                 items: timeSlots
-                    .map((slot) => DropdownMenuItem(value: slot, child: Text(slot, style: const TextStyle(fontSize: 14))))
+                    .map((slot) => DropdownMenuItem(
+                        value: slot,
+                        child:
+                            Text(slot, style: const TextStyle(fontSize: 14))))
                     .toList(),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
                   return null;
                 },
                 onChanged: (val) {
@@ -1034,7 +1152,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         );
         final rawAllowed = field['allowed_extensions'];
         final allowedExts = rawAllowed is List
-            ? rawAllowed.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList()
+            ? rawAllowed
+                .map((e) => e.toString())
+                .where((e) => e.trim().isNotEmpty)
+                .toList()
             : null;
         return DocumentUploadField(
           fieldId: id,
@@ -1070,17 +1191,24 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(displayLabel,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary)),
               const SizedBox(height: 8),
               TextFormField(
                 controller: ctrl,
                 decoration: InputDecoration(
-                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  hintText:
+                      placeholder.isNotEmpty ? placeholder : 'Enter $label...',
                   border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 ),
                 validator: (val) {
-                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (required && (val == null || val.trim().isEmpty)) {
+                    return '$label is required';
+                  }
                   return null;
                 },
                 onChanged: (val) => _formData[id] = val.trim(),
@@ -1095,12 +1223,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   // SECTION 2 HELPERS: CATALOGUE TREE, SUMMARY & CUSTOMIZATION MODAL
   // ===========================================================================
 
+  // ignore: unused_element
   Widget _buildCatalogueNode(Map<String, dynamic> item, int depth) {
     final itemId = item['id']?.toString() ?? '';
     final itemName = item['name']?.toString() ?? '';
     final rawType = item['category_type']?.toString() ?? '';
-    final children = (item['children'] is List) ? (item['children'] as List) : [];
-    final isGroup = rawType == 'container' || rawType == 'category_only' || children.isNotEmpty;
+    final children =
+        (item['children'] is List) ? (item['children'] as List) : [];
+    final isGroup = rawType == 'container' ||
+        rawType == 'category_only' ||
+        children.isNotEmpty;
     final isExpanded = _expandedCatalogueNodes.contains(itemId);
 
     if (isGroup && children.isNotEmpty) {
@@ -1125,11 +1257,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 });
               },
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Row(
                   children: [
                     Icon(
-                      isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined,
+                      isExpanded
+                          ? Icons.folder_open_outlined
+                          : Icons.folder_outlined,
                       size: 20,
                       color: AppTheme.primaryGreen,
                     ),
@@ -1137,23 +1272,32 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     Expanded(
                       child: Text(
                         itemName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppTheme.textPrimary),
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
                         color: Colors.grey.shade200,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
                         '${children.length} items',
-                        style: TextStyle(fontSize: 10, color: Colors.grey.shade700, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.grey.shade700,
+                            fontWeight: FontWeight.bold),
                       ),
                     ),
                     const SizedBox(width: 6),
                     Icon(
-                      isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                      isExpanded
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
                       size: 18,
                       color: Colors.grey.shade600,
                     ),
@@ -1166,7 +1310,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               Padding(
                 padding: const EdgeInsets.all(8),
                 child: Column(
-                  children: children.map((c) => _buildCatalogueNode(c as Map<String, dynamic>, depth + 1)).toList(),
+                  children: children
+                      .map((c) => _buildCatalogueNode(
+                          c as Map<String, dynamic>, depth + 1))
+                      .toList(),
                 ),
               ),
             ],
@@ -1183,7 +1330,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     if (rawType == 'bookable_service') normType = 'appointment_booking';
     if (rawType == 'hybrid') normType = 'product_installation';
 
-    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final rules =
+        item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
     final moq = rules['min_order_quantity'];
     final unit = rules['pricing_unit'] ?? 'unit';
     final slot = rules['slot_duration_minutes'];
@@ -1215,7 +1363,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Container(
       margin: EdgeInsets.only(left: depth * 12.0, bottom: 8),
       decoration: BoxDecoration(
-        color: isChecked ? AppTheme.primaryGreenLight.withValues(alpha: 0.25) : Colors.white,
+        color: isChecked
+            ? AppTheme.primaryGreenLight.withValues(alpha: 0.25)
+            : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
@@ -1228,27 +1378,37 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           CheckboxListTile(
             value: isChecked,
             activeColor: AppTheme.primaryGreen,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             title: Row(
               children: [
                 Expanded(
                   child: Text(
                     itemName,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(4)),
-                  child: Text(badgeText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: badgeBg, borderRadius: BorderRadius.circular(4)),
+                  child: Text(badgeText,
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: badgeFg)),
                 ),
               ],
             ),
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (item['description'] != null && item['description'].toString().isNotEmpty)
-                  Text(item['description'].toString(), style: const TextStyle(fontSize: 11)),
+                if (item['description'] != null &&
+                    item['description'].toString().isNotEmpty)
+                  Text(item['description'].toString(),
+                      style: const TextStyle(fontSize: 11)),
                 const SizedBox(height: 2),
                 Text(
                   'Admin Reference: ₹${finP ?? regP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
@@ -1278,11 +1438,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
+                        border: Border.all(
+                            color:
+                                AppTheme.primaryGreen.withValues(alpha: 0.5)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.check_circle, color: AppTheme.primaryGreen, size: 18),
+                          const Icon(Icons.check_circle,
+                              color: AppTheme.primaryGreen, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
@@ -1290,24 +1453,35 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               children: [
                                 Text(
                                   'My Price: ₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? unit} (Reg: ₹${custom['regular_price'] ?? '0'}${custom['discount_value'] != null && (double.tryParse(custom['discount_value'].toString()) ?? 0) > 0 ? " -${custom['discount_value']}%" : ""})',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryGreenDark),
                                 ),
                                 Text(
                                   'MOQ: ${custom['min_order_quantity'] ?? 1} • Stock: ${custom['available_stock'] ?? 'Unlimited'} • Delivery: ${custom['delivery_info'] ?? 'Standard'}',
-                                  style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      color: AppTheme.textSecondary),
                                 ),
                               ],
                             ),
                           ),
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: AppTheme.primaryGreen),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              side: const BorderSide(
+                                  color: AppTheme.primaryGreen),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
                               minimumSize: Size.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            icon: const Icon(Icons.edit, size: 12, color: AppTheme.primaryGreen),
-                            label: const Text('Edit Terms', style: TextStyle(fontSize: 11, color: AppTheme.primaryGreen)),
+                            icon: const Icon(Icons.edit,
+                                size: 12, color: AppTheme.primaryGreen),
+                            label: const Text('Edit Terms',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.primaryGreen)),
                             onPressed: () => _showCustomizeListingModal(item),
                           ),
                         ],
@@ -1317,14 +1491,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryGreen,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
                         minimumSize: Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      icon: const Icon(Icons.tune, size: 14, color: Colors.white),
+                      icon:
+                          const Icon(Icons.tune, size: 14, color: Colors.white),
                       label: const Text(
                         'Customize My Price & Details',
-                        style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold),
                       ),
                       onPressed: () => _showCustomizeListingModal(item),
                     ),
@@ -1346,13 +1525,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         final map = Map<String, dynamic>.from(item);
         final itemName = map['name']?.toString() ?? '';
         final rawType = map['category_type']?.toString() ?? '';
-        final children = (map['children'] is List) ? (map['children'] as List) : [];
-        final isContainer = rawType == 'container' || rawType == 'category_only';
+        final children =
+            (map['children'] is List) ? (map['children'] as List) : [];
+        final isContainer =
+            rawType == 'container' || rawType == 'category_only';
         if (!isContainer) {
           map['_category_path'] = currentPath;
           flatOfferings.add(map);
         }
-        final nextPath = currentPath.isNotEmpty ? '$currentPath > $itemName' : itemName;
+        final nextPath =
+            currentPath.isNotEmpty ? '$currentPath > $itemName' : itemName;
         for (final child in children) {
           traverse(child, nextPath);
         }
@@ -1404,12 +1586,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     borderRadius: BorderRadius.circular(6),
                     onTap: () => setState(() => _isPredefinedCardView = false),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: !_isPredefinedCardView ? Colors.white : Colors.transparent,
+                        color: !_isPredefinedCardView
+                            ? Colors.white
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: !_isPredefinedCardView
-                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 3)]
+                            ? [
+                                BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.06),
+                                    blurRadius: 3)
+                              ]
                             : null,
                       ),
                       child: Row(
@@ -1418,7 +1607,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           Icon(
                             Icons.account_tree_outlined,
                             size: 14,
-                            color: !_isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                            color: !_isPredefinedCardView
+                                ? AppTheme.primaryGreenDark
+                                : Colors.grey.shade700,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -1426,7 +1617,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: !_isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                              color: !_isPredefinedCardView
+                                  ? AppTheme.primaryGreenDark
+                                  : Colors.grey.shade700,
                             ),
                           ),
                         ],
@@ -1437,12 +1630,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     borderRadius: BorderRadius.circular(6),
                     onTap: () => setState(() => _isPredefinedCardView = true),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: _isPredefinedCardView ? Colors.white : Colors.transparent,
+                        color: _isPredefinedCardView
+                            ? Colors.white
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(6),
                         boxShadow: _isPredefinedCardView
-                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 3)]
+                            ? [
+                                BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.06),
+                                    blurRadius: 3)
+                              ]
                             : null,
                       ),
                       child: Row(
@@ -1451,7 +1651,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           Icon(
                             Icons.grid_view_outlined,
                             size: 14,
-                            color: _isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                            color: _isPredefinedCardView
+                                ? AppTheme.primaryGreenDark
+                                : Colors.grey.shade700,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -1459,7 +1661,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: _isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                              color: _isPredefinedCardView
+                                  ? AppTheme.primaryGreenDark
+                                  : Colors.grey.shade700,
                             ),
                           ),
                         ],
@@ -1477,42 +1681,59 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 if (!_isPredefinedCardView) ...[
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    icon: const Icon(Icons.unfold_more, size: 15, color: AppTheme.primaryGreenDark),
-                    label: const Text('Expand All', style: TextStyle(fontSize: 11, color: AppTheme.primaryGreenDark)),
+                    icon: const Icon(Icons.unfold_more,
+                        size: 15, color: AppTheme.primaryGreenDark),
+                    label: const Text('Expand All',
+                        style: TextStyle(
+                            fontSize: 11, color: AppTheme.primaryGreenDark)),
                     onPressed: () {
                       setState(() {
                         void addAll(List<dynamic> list) {
                           for (final n in list) {
                             if (n is Map) {
                               final id = n['id']?.toString() ?? '';
-                              if (id.isNotEmpty) _expandedCatalogueNodes.add(id);
-                              if (n['children'] is List) addAll(n['children'] as List);
+                              if (id.isNotEmpty) {
+                                _expandedCatalogueNodes.add(id);
+                              }
+                              if (n['children'] is List) {
+                                addAll(n['children'] as List);
+                              }
                             }
                           }
                         }
+
                         addAll(_predefinedSubcategories);
                       });
                     },
                   ),
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    icon: const Icon(Icons.unfold_less, size: 15, color: Colors.grey),
-                    label: Text('Collapse All', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
-                    onPressed: () => setState(() => _expandedCatalogueNodes.clear()),
+                    icon: const Icon(Icons.unfold_less,
+                        size: 15, color: Colors.grey),
+                    label: Text('Collapse All',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade700)),
+                    onPressed: () =>
+                        setState(() => _expandedCatalogueNodes.clear()),
                   ),
                 ],
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: _selectedSubcategories.isEmpty ? Colors.grey.shade100 : AppTheme.primaryGreenLight,
+                    color: _selectedSubcategories.isEmpty
+                        ? Colors.grey.shade100
+                        : AppTheme.primaryGreenLight,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -1520,7 +1741,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: _selectedSubcategories.isEmpty ? Colors.grey.shade700 : AppTheme.primaryGreenDark,
+                      color: _selectedSubcategories.isEmpty
+                          ? Colors.grey.shade700
+                          : AppTheme.primaryGreenDark,
                     ),
                   ),
                 ),
@@ -1538,7 +1761,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               border: Border.all(color: Colors.grey.shade200),
             ),
             child: Column(
-              children: _predefinedSubcategories.map((sub) => _buildNormalTreeRow(sub as Map<String, dynamic>, 0)).toList(),
+              children: _predefinedSubcategories
+                  .map((sub) =>
+                      _buildNormalTreeRow(sub as Map<String, dynamic>, 0))
+                  .toList(),
             ),
           ),
         ] else ...[
@@ -1547,7 +1773,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             const Padding(
               padding: EdgeInsets.all(16),
               child: Center(
-                child: Text('No selectable products or bookable services in this category yet.',
+                child: Text(
+                    'No selectable products or bookable services in this category yet.',
                     style: TextStyle(fontSize: 13, color: Colors.grey)),
               ),
             )
@@ -1562,7 +1789,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final itemId = item['id']?.toString() ?? '';
     final itemName = item['name']?.toString() ?? '';
     final rawType = item['category_type']?.toString() ?? '';
-    final children = (item['children'] is List) ? (item['children'] as List) : [];
+    final children =
+        (item['children'] is List) ? (item['children'] as List) : [];
     final isContainer = _isContainerNode(item);
     final isBookable = _isBookableNode(item);
     final isExpanded = _expandedCatalogueNodes.contains(itemId);
@@ -1571,7 +1799,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final isChecked = triState == true;
     final isPartial = triState == null;
 
-    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final rules =
+        item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
     final unit = rules['pricing_unit'] ?? 'unit';
     final regP = rules['regular_price'] ?? rules['price'];
     final finP = rules['final_price'] ?? regP;
@@ -1588,7 +1817,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       pillText = depth == 0 ? 'Category' : 'Subcategory';
       pillBg = Colors.blue.shade50;
       pillFg = Colors.blue.shade700;
-      leadingIcon = isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined;
+      leadingIcon =
+          isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined;
     } else if (isBookable) {
       pillText = 'Bookable';
       pillBg = Colors.teal.shade50;
@@ -1621,21 +1851,29 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             decoration: BoxDecoration(
               color: isChecked
                   ? AppTheme.primaryGreenLight.withValues(alpha: 0.15)
-                  : (isPartial ? Colors.amber.shade50.withValues(alpha: 0.35) : Colors.transparent),
+                  : (isPartial
+                      ? Colors.amber.shade50.withValues(alpha: 0.35)
+                      : Colors.transparent),
               border: Border(bottom: BorderSide(color: Colors.grey.shade100)),
             ),
             child: Row(
               children: [
                 if (isContainer && children.isNotEmpty)
                   Icon(
-                    isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                    isExpanded
+                        ? Icons.keyboard_arrow_down
+                        : Icons.keyboard_arrow_right,
                     size: 18,
                     color: Colors.grey.shade600,
                   )
                 else
                   const SizedBox(width: 18),
                 const SizedBox(width: 6),
-                Icon(leadingIcon, size: 18, color: isContainer ? Colors.grey.shade700 : AppTheme.primaryGreenDark),
+                Icon(leadingIcon,
+                    size: 18,
+                    color: isContainer
+                        ? Colors.grey.shade700
+                        : AppTheme.primaryGreenDark),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -1649,52 +1887,79 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           Text(
                             itemName,
                             style: TextStyle(
-                              fontWeight: isContainer ? FontWeight.w600 : FontWeight.bold,
+                              fontWeight: isContainer
+                                  ? FontWeight.w600
+                                  : FontWeight.bold,
                               fontSize: 13,
                               color: AppTheme.textPrimary,
                             ),
                           ),
                           if (isContainer && actualIds.isNotEmpty)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                              decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(10)),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                  color: Colors.grey.shade200,
+                                  borderRadius: BorderRadius.circular(10)),
                               child: Text(
                                 '${actualIds.where((id) => _selectedSubcategories.contains(id)).length}/${actualIds.length}',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.grey.shade700),
                               ),
                             ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
                               color: pillBg,
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: pillFg.withValues(alpha: 0.2)),
+                              border: Border.all(
+                                  color: pillFg.withValues(alpha: 0.2)),
                             ),
-                            child: Text('• $pillText', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: pillFg)),
+                            child: Text('• $pillText',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: pillFg)),
                           ),
                           if (isPartial)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.amber.shade100,
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text('Partially selected', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900)),
+                              child: Text('Partially selected',
+                                  style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber.shade900)),
                             ),
                           if (!isContainer)
                             Text(
-                              hasCustom && (custom['final_price'] != null || custom['regular_price'] != null)
+                              hasCustom &&
+                                      (custom['final_price'] != null ||
+                                          custom['regular_price'] != null)
                                   ? 'My Price: ₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? unit}'
                                   : '₹${finP ?? '0'}/$unit',
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: hasCustom ? FontWeight.bold : FontWeight.normal,
-                                color: hasCustom ? AppTheme.primaryGreenDark : Colors.grey.shade600,
+                                fontWeight: hasCustom
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                                color: hasCustom
+                                    ? AppTheme.primaryGreenDark
+                                    : Colors.grey.shade600,
                               ),
                             ),
                         ],
                       ),
-                      if (!isContainer && isBookable && _buildComponentChips(item).isNotEmpty) ...[
+                      if (!isContainer &&
+                          isBookable &&
+                          _buildComponentChips(item).isNotEmpty) ...[
                         const SizedBox(height: 4),
                         Wrap(
                           spacing: 4,
@@ -1718,7 +1983,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           ),
         ),
         if (isContainer && isExpanded && children.isNotEmpty)
-          ...children.map((c) => _buildNormalTreeRow(c as Map<String, dynamic>, depth + 1)),
+          ...children.map(
+              (c) => _buildNormalTreeRow(c as Map<String, dynamic>, depth + 1)),
       ],
     );
   }
@@ -1728,13 +1994,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final itemName = item['name']?.toString() ?? '';
     final isChecked = _selectedSubcategories.contains(itemId);
     final rawType = item['category_type']?.toString() ?? '';
-    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final rules =
+        item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
     final moq = rules['min_order_quantity'];
     final unit = rules['pricing_unit'] ?? 'unit';
     final regP = rules['regular_price'] ?? rules['price'];
     final finP = rules['final_price'] ?? regP;
     final desc = item['description']?.toString() ?? '';
-    final imgUrl = item['image_url'] ?? item['banner_url'] ?? item['icon_url'] ?? rules['image_url'];
+    final imgUrl = item['image_url'] ??
+        item['banner_url'] ??
+        item['icon_url'] ??
+        rules['image_url'];
 
     String badgeText = 'PRODUCT';
     Color badgeBg = Colors.green.shade50;
@@ -1754,7 +2024,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isChecked ? AppTheme.primaryGreenLight.withValues(alpha: 0.15) : Colors.white,
+        color: isChecked
+            ? AppTheme.primaryGreenLight.withValues(alpha: 0.15)
+            : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
@@ -1779,9 +2051,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         ? Image.network(
                             imgUrl.toString().trim(),
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.inventory_2_outlined, color: AppTheme.primaryGreen),
+                            errorBuilder: (_, __, ___) => const Icon(
+                                Icons.inventory_2_outlined,
+                                color: AppTheme.primaryGreen),
                           )
-                        : const Icon(Icons.inventory_2_outlined, color: AppTheme.primaryGreen, size: 24),
+                        : const Icon(Icons.inventory_2_outlined,
+                            color: AppTheme.primaryGreen, size: 24),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1789,10 +2064,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if ((item['_category_path']?.toString() ?? '').isNotEmpty) ...[
+                      if ((item['_category_path']?.toString() ?? '')
+                          .isNotEmpty) ...[
                         Text(
                           item['_category_path'].toString(),
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.grey.shade600),
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade600),
                         ),
                         const SizedBox(height: 2),
                       ],
@@ -1803,12 +2082,22 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         children: [
                           Text(
                             itemName,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimary),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: AppTheme.textPrimary),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(6)),
-                            child: Text('• $badgeText', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                                color: badgeBg,
+                                borderRadius: BorderRadius.circular(6)),
+                            child: Text('• $badgeText',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: badgeFg)),
                           ),
                         ],
                       ),
@@ -1818,13 +2107,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           desc,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textSecondary),
                         ),
                       ],
                       const SizedBox(height: 4),
                       Text(
                         'Admin Reference: ₹${finP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade800),
                       ),
                     ],
                   ),
@@ -1851,9 +2144,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   List<Widget> _buildComponentChips(Map<String, dynamic> item) {
-    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
-    final specificComps = (rules['service_components'] is List) ? (rules['service_components'] as List) : [];
-    final List<dynamic> compsToDisplay = specificComps.isNotEmpty ? specificComps : _mainServiceComponents;
+    final rules =
+        item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final specificComps = (rules['service_components'] is List)
+        ? (rules['service_components'] as List)
+        : [];
+    final List<dynamic> compsToDisplay =
+        specificComps.isNotEmpty ? specificComps : _mainServiceComponents;
 
     if (compsToDisplay.isEmpty) return [];
 
@@ -1862,11 +2159,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       String mode = 'Mandatory';
       if (c is Map) {
         if (c['component'] is Map) {
-          name = c['component']['display_name']?.toString() ?? c['component']['name']?.toString() ?? 'Component';
+          name = c['component']['display_name']?.toString() ??
+              c['component']['name']?.toString() ??
+              'Component';
         } else {
-          name = c['display_name']?.toString() ?? c['name']?.toString() ?? 'Component';
+          name = c['display_name']?.toString() ??
+              c['name']?.toString() ??
+              'Component';
         }
-        mode = c['fulfillment_mode']?.toString() ?? c['mode']?.toString() ?? 'Mandatory';
+        mode = c['fulfillment_mode']?.toString() ??
+            c['mode']?.toString() ??
+            'Mandatory';
       }
 
       final isMandatory = mode.toLowerCase().contains('mandatory');
@@ -1875,19 +2178,29 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: isMandatory ? Colors.red.shade50 : (isIncluded ? Colors.blue.shade50 : Colors.teal.shade50),
+          color: isMandatory
+              ? Colors.red.shade50
+              : (isIncluded ? Colors.blue.shade50 : Colors.teal.shade50),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isMandatory ? Colors.red.shade200 : (isIncluded ? Colors.blue.shade200 : Colors.teal.shade200),
+            color: isMandatory
+                ? Colors.red.shade200
+                : (isIncluded ? Colors.blue.shade200 : Colors.teal.shade200),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              isMandatory ? Icons.verified : (isIncluded ? Icons.check_circle : Icons.add_circle_outline),
+              isMandatory
+                  ? Icons.verified
+                  : (isIncluded
+                      ? Icons.check_circle
+                      : Icons.add_circle_outline),
               size: 11,
-              color: isMandatory ? Colors.red.shade800 : (isIncluded ? Colors.blue.shade800 : Colors.teal.shade800),
+              color: isMandatory
+                  ? Colors.red.shade800
+                  : (isIncluded ? Colors.blue.shade800 : Colors.teal.shade800),
             ),
             const SizedBox(width: 4),
             Text(
@@ -1895,7 +2208,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
-                color: isMandatory ? Colors.red.shade900 : (isIncluded ? Colors.blue.shade900 : Colors.teal.shade900),
+                color: isMandatory
+                    ? Colors.red.shade900
+                    : (isIncluded
+                        ? Colors.blue.shade900
+                        : Colors.teal.shade900),
               ),
             ),
           ],
@@ -1913,7 +2230,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       final triState = _getNodeTriState(node);
       final name = node['name']?.toString() ?? 'Service';
       final id = node['id']?.toString() ?? '';
-      final children = (node['children'] is List) ? (node['children'] as List) : [];
+      final children =
+          (node['children'] is List) ? (node['children'] as List) : [];
 
       if (isContainer && triState == false) {
         // Show unselected container briefly as unchecked so selected vs unselected is clear
@@ -1946,7 +2264,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   Icon(
                     isPartial ? Icons.indeterminate_check_box : Icons.check_box,
                     size: 16,
-                    color: isPartial ? Colors.amber.shade800 : AppTheme.primaryGreenDark,
+                    color: isPartial
+                        ? Colors.amber.shade800
+                        : AppTheme.primaryGreenDark,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1955,14 +2275,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 12.5,
-                        color: isPartial ? Colors.amber.shade900 : AppTheme.textPrimary,
+                        color: isPartial
+                            ? Colors.amber.shade900
+                            : AppTheme.textPrimary,
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            ...children.whereType<Map>().map((c) => buildSummaryNode(Map<String, dynamic>.from(c), depth + 1)),
+            ...children.whereType<Map>().map((c) =>
+                buildSummaryNode(Map<String, dynamic>.from(c), depth + 1)),
           ],
         );
       }
@@ -1986,14 +2309,21 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 style: TextStyle(
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
                   fontSize: 12.5,
-                  color: isSelected ? AppTheme.textPrimary : Colors.grey.shade500,
+                  color:
+                      isSelected ? AppTheme.textPrimary : Colors.grey.shade500,
                 ),
               ),
             ),
-            if (isSelected && custom != null && (custom['final_price'] != null || custom['regular_price'] != null)) ...[
+            if (isSelected &&
+                custom != null &&
+                (custom['final_price'] != null ||
+                    custom['regular_price'] != null)) ...[
               Text(
                 '₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? 'unit'}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppTheme.primaryGreenDark),
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 11.5,
+                    color: AppTheme.primaryGreenDark),
               ),
               const SizedBox(width: 6),
             ],
@@ -2029,12 +2359,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.account_tree_outlined, color: AppTheme.primaryGreenDark, size: 20),
+                const Icon(Icons.account_tree_outlined,
+                    color: AppTheme.primaryGreenDark, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Selected Catalogue Hierarchy ($selectedActual / $totalActual Actual Services)',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreenDark),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: AppTheme.primaryGreenDark),
                   ),
                 ),
               ],
@@ -2052,31 +2386,51 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   Future<void> _showCustomizeListingModal(Map<String, dynamic> item) async {
     final itemId = item['id']?.toString() ?? '';
     final itemName = item['name']?.toString() ?? 'Product / Service';
-    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final rules =
+        item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
     final existingCustom = _customizedListings[itemId] ?? {};
 
     final regularPriceCtrl = TextEditingController(
-      text: (existingCustom['regular_price'] ?? rules['regular_price'] ?? rules['price'] ?? '').toString(),
+      text: (existingCustom['regular_price'] ??
+              rules['regular_price'] ??
+              rules['price'] ??
+              '')
+          .toString(),
     );
-    String discountType = (existingCustom['discount_type'] ?? rules['discount_type'] ?? 'percentage').toString();
+    String discountType = (existingCustom['discount_type'] ??
+            rules['discount_type'] ??
+            'percentage')
+        .toString();
     final discountValCtrl = TextEditingController(
-      text: (existingCustom['discount_value'] ?? rules['discount_value'] ?? '').toString(),
+      text: (existingCustom['discount_value'] ?? rules['discount_value'] ?? '')
+          .toString(),
     );
     final finalPriceCtrl = TextEditingController(
-      text: (existingCustom['final_price'] ?? rules['final_price'] ?? '').toString(),
+      text: (existingCustom['final_price'] ?? rules['final_price'] ?? '')
+          .toString(),
     );
-    String pricingUnit = (existingCustom['pricing_unit'] ?? rules['pricing_unit'] ?? 'piece').toString();
+    String pricingUnit =
+        (existingCustom['pricing_unit'] ?? rules['pricing_unit'] ?? 'piece')
+            .toString();
     final moqCtrl = TextEditingController(
-      text: (existingCustom['min_order_quantity'] ?? rules['min_order_quantity'] ?? 1).toString(),
+      text: (existingCustom['min_order_quantity'] ??
+              rules['min_order_quantity'] ??
+              1)
+          .toString(),
     );
     final maxOrderQtyCtrl = TextEditingController(
-      text: (existingCustom['max_order_quantity'] ?? rules['max_order_quantity'] ?? '').toString(),
+      text: (existingCustom['max_order_quantity'] ??
+              rules['max_order_quantity'] ??
+              '')
+          .toString(),
     );
     final availableStockCtrl = TextEditingController(
       text: (existingCustom['available_stock'] ?? '').toString(),
     );
     final deliveryInfoCtrl = TextEditingController(
-      text: (existingCustom['delivery_info'] ?? 'Vendor delivery / shipping available').toString(),
+      text: (existingCustom['delivery_info'] ??
+              'Vendor delivery / shipping available')
+          .toString(),
     );
     final customDescCtrl = TextEditingController(
       text: (existingCustom['vendor_description'] ?? '').toString(),
@@ -2095,13 +2449,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         }
       } catch (_) {}
       if (adminMappedComps.isEmpty && _mainServiceComponents.isNotEmpty) {
-        adminMappedComps = List<Map<String, dynamic>>.from(_mainServiceComponents);
+        adminMappedComps =
+            List<Map<String, dynamic>>.from(_mainServiceComponents);
       }
     }
 
     // Track vendor component configs within Admin permissions
     final existingCompList = (existingCustom['service_components'] is List)
-        ? List<Map<String, dynamic>>.from((existingCustom['service_components'] as List).whereType<Map>())
+        ? List<Map<String, dynamic>>.from(
+            (existingCustom['service_components'] as List).whereType<Map>())
         : <Map<String, dynamic>>[];
     final Map<String, String> vendorCompModes = {};
     final Map<String, TextEditingController> vendorCompPrices = {};
@@ -2134,8 +2490,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         (e) => (e['component_id'] ?? '').toString() == compId,
         orElse: () => <String, dynamic>{},
       );
-      vendorCompModes[compId] = prev['offering_mode']?.toString() ?? defaultMode;
-      final adminFixed = m['price_control']?.toString() == 'ADMIN_FIXED' ? (m['admin_fixed_price'] ?? 0) : 0;
+      vendorCompModes[compId] =
+          prev['offering_mode']?.toString() ?? defaultMode;
+      final adminFixed = m['price_control']?.toString() == 'ADMIN_FIXED'
+          ? (m['admin_fixed_price'] ?? 0)
+          : 0;
       vendorCompPrices[compId] = TextEditingController(
         text: (prev['unit_price'] ?? adminFixed).toString(),
       );
@@ -2178,15 +2537,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Row(
             children: [
-              const Icon(Icons.price_change_outlined, color: AppTheme.primaryGreen),
+              const Icon(Icons.price_change_outlined,
+                  color: AppTheme.primaryGreen),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Customize Terms for "$itemName"',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
                 ),
               ),
             ],
@@ -2206,7 +2568,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     ),
                     child: const Text(
                       'Your customized prices, discounts, MOQ, and terms apply exclusively to your vendor listings. Base Admin catalogue prices remain unchanged.',
-                      style: TextStyle(fontSize: 12, color: AppTheme.primaryGreenDark),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.primaryGreenDark),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -2214,21 +2577,37 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: pricingUnit,
-                          decoration: const InputDecoration(labelText: 'Pricing Unit *', border: OutlineInputBorder()),
+                          initialValue: pricingUnit,
+                          decoration: const InputDecoration(
+                              labelText: 'Pricing Unit *',
+                              border: OutlineInputBorder()),
                           items: const [
-                            DropdownMenuItem(value: 'piece', child: Text('piece (Per item)')),
-                            DropdownMenuItem(value: 'ton', child: Text('ton (Metric ton)')),
-                            DropdownMenuItem(value: 'bag', child: Text('bag (50kg bag)')),
-                            DropdownMenuItem(value: 'kg', child: Text('kg (Kilograms)')),
-                            DropdownMenuItem(value: 'box', child: Text('box (Box)')),
-                            DropdownMenuItem(value: 'truck_load', child: Text('load (Full truck)')),
-                            DropdownMenuItem(value: 'sq_ft', child: Text('sq_ft (Square feet)')),
-                            DropdownMenuItem(value: 'hour', child: Text('hour (Per hour)')),
-                            DropdownMenuItem(value: 'trip', child: Text('trip (Per trip)')),
+                            DropdownMenuItem(
+                                value: 'piece',
+                                child: Text('piece (Per item)')),
+                            DropdownMenuItem(
+                                value: 'ton', child: Text('ton (Metric ton)')),
+                            DropdownMenuItem(
+                                value: 'bag', child: Text('bag (50kg bag)')),
+                            DropdownMenuItem(
+                                value: 'kg', child: Text('kg (Kilograms)')),
+                            DropdownMenuItem(
+                                value: 'box', child: Text('box (Box)')),
+                            DropdownMenuItem(
+                                value: 'truck_load',
+                                child: Text('load (Full truck)')),
+                            DropdownMenuItem(
+                                value: 'sq_ft',
+                                child: Text('sq_ft (Square feet)')),
+                            DropdownMenuItem(
+                                value: 'hour', child: Text('hour (Per hour)')),
+                            DropdownMenuItem(
+                                value: 'trip', child: Text('trip (Per trip)')),
                           ],
                           onChanged: (val) {
-                            if (val != null) setModalState(() => pricingUnit = val);
+                            if (val != null) {
+                              setModalState(() => pricingUnit = val);
+                            }
                           },
                         ),
                       ),
@@ -2237,7 +2616,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         child: TextField(
                           controller: moqCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Min Order Qty (MOQ) *', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                              labelText: 'Min Order Qty (MOQ) *',
+                              border: OutlineInputBorder()),
                         ),
                       ),
                     ],
@@ -2248,19 +2629,28 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       Expanded(
                         child: TextField(
                           controller: regularPriceCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(labelText: 'Regular Price (₹) *', border: OutlineInputBorder()),
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Regular Price (₹) *',
+                              border: OutlineInputBorder()),
                           onChanged: (_) => updateFinalPrice(setModalState),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: discountType,
-                          decoration: const InputDecoration(labelText: 'Discount Type', border: OutlineInputBorder()),
+                          initialValue: discountType,
+                          decoration: const InputDecoration(
+                              labelText: 'Discount Type',
+                              border: OutlineInputBorder()),
                           items: const [
-                            DropdownMenuItem(value: 'percentage', child: Text('Percentage (%)')),
-                            DropdownMenuItem(value: 'fixed_amount', child: Text('Fixed Amount (₹)')),
+                            DropdownMenuItem(
+                                value: 'percentage',
+                                child: Text('Percentage (%)')),
+                            DropdownMenuItem(
+                                value: 'fixed_amount',
+                                child: Text('Fixed Amount (₹)')),
                           ],
                           onChanged: (val) {
                             if (val != null) {
@@ -2278,9 +2668,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       Expanded(
                         child: TextField(
                           controller: discountValCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
                           decoration: InputDecoration(
-                            labelText: 'Discount Value (${discountType == 'percentage' ? '%' : '₹'})',
+                            labelText:
+                                'Discount Value (${discountType == 'percentage' ? '%' : '₹'})',
                             border: const OutlineInputBorder(),
                           ),
                           onChanged: (_) => updateFinalPrice(setModalState),
@@ -2290,7 +2682,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       Expanded(
                         child: TextField(
                           controller: finalPriceCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
                           decoration: const InputDecoration(
                             labelText: 'Final Selling Price (₹) *',
                             border: OutlineInputBorder(),
@@ -2332,7 +2725,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     controller: deliveryInfoCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Delivery / Freight Terms',
-                      hintText: 'e.g. Free delivery within 10km, ₹20/km thereafter',
+                      hintText:
+                          'e.g. Free delivery within 10km, ₹20/km thereafter',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -2342,7 +2736,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'Vendor Product Notes / Specs (Optional)',
-                      hintText: 'Specific grade, brand, warranty or delivery notes',
+                      hintText:
+                          'Specific grade, brand, warranty or delivery notes',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -2361,47 +2756,71 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                     const SizedBox(height: 8),
                     const Text(
                       'Admin-Mapped Service Components (Bookable Service)',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryGreenDark),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppTheme.primaryGreenDark),
                     ),
                     const SizedBox(height: 4),
                     const Text(
                       'Configure your offering within the permissions and pricing policies set by Admin.',
-                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary),
                     ),
                     const SizedBox(height: 10),
                     ...adminMappedComps.map((m) {
-                      final comp = m['component'] is Map ? (m['component'] as Map) : m;
-                      final compId = (m['component_id'] ?? comp['id'] ?? '').toString();
-                      final dName = comp['display_name']?.toString() ?? comp['name']?.toString() ?? 'Component';
+                      final comp =
+                          m['component'] is Map ? (m['component'] as Map) : m;
+                      final compId =
+                          (m['component_id'] ?? comp['id'] ?? '').toString();
+                      final dName = comp['display_name']?.toString() ??
+                          comp['name']?.toString() ??
+                          'Component';
                       final isMandatory = m['is_mandatory'] == true;
-                      final isAdminFixed = m['price_control']?.toString() == 'ADMIN_FIXED';
-                      final allowInclusion = m['allow_vendor_inclusion'] != false;
+                      final isAdminFixed =
+                          m['price_control']?.toString() == 'ADMIN_FIXED';
+                      final allowInclusion =
+                          m['allow_vendor_inclusion'] != false;
                       final allowOptional = m['allow_vendor_optional'] != false;
-                      final allowCustomer = m['allow_customer_arranged'] != false;
-                      final allowExclusion = m['allow_exclusion'] != false && !isMandatory;
+                      final allowCustomer =
+                          m['allow_customer_arranged'] != false;
+                      final allowExclusion =
+                          m['allow_exclusion'] != false && !isMandatory;
 
                       final allowedItems = <DropdownMenuItem<String>>[];
                       if (allowOptional) {
-                        allowedItems.add(const DropdownMenuItem(value: 'optional_addon', child: Text('Optional Add-on (Extra Fee)')));
+                        allowedItems.add(const DropdownMenuItem(
+                            value: 'optional_addon',
+                            child: Text('Optional Add-on (Extra Fee)')));
                       }
                       if (allowInclusion) {
-                        allowedItems.add(const DropdownMenuItem(value: 'included_in_base', child: Text('Included in Base Price')));
+                        allowedItems.add(const DropdownMenuItem(
+                            value: 'included_in_base',
+                            child: Text('Included in Base Price')));
                       }
                       if (allowCustomer) {
-                        allowedItems.add(const DropdownMenuItem(value: 'customer_arranged', child: Text('Customer Arranged')));
+                        allowedItems.add(const DropdownMenuItem(
+                            value: 'customer_arranged',
+                            child: Text('Customer Arranged')));
                       }
                       if (allowExclusion) {
-                        allowedItems.add(const DropdownMenuItem(value: 'not_offered', child: Text('Not Offered')));
+                        allowedItems.add(const DropdownMenuItem(
+                            value: 'not_offered', child: Text('Not Offered')));
                       }
                       if (allowedItems.isEmpty) {
-                        allowedItems.add(const DropdownMenuItem(value: 'included_in_base', child: Text('Mandatory / Included')));
+                        allowedItems.add(const DropdownMenuItem(
+                            value: 'included_in_base',
+                            child: Text('Mandatory / Included')));
                       }
 
-                      final currentMode = vendorCompModes[compId] ?? allowedItems.first.value!;
-                      final validMode = allowedItems.any((it) => it.value == currentMode)
-                          ? currentMode
-                          : allowedItems.first.value!;
-                      final priceCtrl = vendorCompPrices[compId] ?? TextEditingController(text: '0');
+                      final currentMode =
+                          vendorCompModes[compId] ?? allowedItems.first.value!;
+                      final validMode =
+                          allowedItems.any((it) => it.value == currentMode)
+                              ? currentMode
+                              : allowedItems.first.value!;
+                      final priceCtrl = vendorCompPrices[compId] ??
+                          TextEditingController(text: '0');
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -2417,13 +2836,23 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text(dName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                  child: Text(dName,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12.5)),
                                 ),
                                 if (isMandatory)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(4)),
-                                    child: Text('Mandatory', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.red.shade800)),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                        color: Colors.red.shade50,
+                                        borderRadius: BorderRadius.circular(4)),
+                                    child: Text('Mandatory',
+                                        style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red.shade800)),
                                   ),
                               ],
                             ),
@@ -2433,16 +2862,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                 Expanded(
                                   flex: 2,
                                   child: DropdownButtonFormField<String>(
-                                    value: validMode,
+                                    initialValue: validMode,
                                     isDense: true,
                                     decoration: const InputDecoration(
                                       labelText: 'Offering Mode',
-                                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                      contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 8),
                                       border: OutlineInputBorder(),
                                     ),
                                     items: allowedItems,
                                     onChanged: (v) {
-                                      if (v != null) setModalState(() => vendorCompModes[compId] = v);
+                                      if (v != null) {
+                                        setModalState(
+                                            () => vendorCompModes[compId] = v);
+                                      }
                                     },
                                   ),
                                 ),
@@ -2452,11 +2885,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                     child: TextField(
                                       controller: priceCtrl,
                                       readOnly: isAdminFixed,
-                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                              decimal: true),
                                       decoration: InputDecoration(
-                                        labelText: isAdminFixed ? 'Fixed (₹)' : 'Rate (₹)',
+                                        labelText: isAdminFixed
+                                            ? 'Fixed (₹)'
+                                            : 'Rate (₹)',
                                         isDense: true,
-                                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 8),
                                         border: const OutlineInputBorder(),
                                       ),
                                     ),
@@ -2479,26 +2918,37 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen),
               onPressed: () {
-                final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+                final reg =
+                    double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
                 final fin = double.tryParse(finalPriceCtrl.text.trim()) ?? reg;
                 final moq = double.tryParse(moqCtrl.text.trim()) ?? 1.0;
                 final stock = int.tryParse(availableStockCtrl.text.trim());
                 final maxQty = double.tryParse(maxOrderQtyCtrl.text.trim());
-                final discVal = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+                final discVal =
+                    double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
 
                 final rawType = item['category_type']?.toString() ?? '';
-                final lType = isBookable ? 'appointment_booking' : (rawType == 'direct_enquiry' ? 'direct_enquiry' : 'direct_order');
+                final lType = isBookable
+                    ? 'appointment_booking'
+                    : (rawType == 'direct_enquiry'
+                        ? 'direct_enquiry'
+                        : 'direct_order');
 
                 final configuredComps = <Map<String, dynamic>>[];
                 if (isBookable) {
                   for (final m in adminMappedComps) {
-                    final comp = m['component'] is Map ? (m['component'] as Map) : m;
-                    final compId = (m['component_id'] ?? comp['id'] ?? '').toString();
+                    final comp =
+                        m['component'] is Map ? (m['component'] as Map) : m;
+                    final compId =
+                        (m['component_id'] ?? comp['id'] ?? '').toString();
                     if (compId.isEmpty) continue;
                     final mode = vendorCompModes[compId] ?? 'optional_addon';
-                    final rate = double.tryParse(vendorCompPrices[compId]?.text.trim() ?? '0') ?? 0.0;
+                    final rate = double.tryParse(
+                            vendorCompPrices[compId]?.text.trim() ?? '0') ??
+                        0.0;
                     configuredComps.add({
                       'component_id': compId,
                       'offering_mode': mode,
@@ -2536,7 +2986,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   SnackBar(content: Text('Custom terms saved for "$itemName"')),
                 );
               },
-              child: const Text('Save & Add to My Listings', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text('Save & Add to My Listings',
+                  style: TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),

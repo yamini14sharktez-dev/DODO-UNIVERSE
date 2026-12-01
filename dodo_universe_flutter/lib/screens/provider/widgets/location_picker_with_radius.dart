@@ -42,7 +42,8 @@ class LocationPickerWithRadius extends StatefulWidget {
   });
 
   @override
-  State<LocationPickerWithRadius> createState() => _LocationPickerWithRadiusState();
+  State<LocationPickerWithRadius> createState() =>
+      _LocationPickerWithRadiusState();
 }
 
 class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
@@ -91,11 +92,14 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
     _coverageRadiusKm = (d['coverage_radius_km'] as num?)?.toDouble() ?? 10.0;
 
     _searchCtrl = TextEditingController();
-    _shopBuildingCtrl = TextEditingController(text: d['shop_building'] ?? d['building_name'] ?? '');
-    _streetAreaCtrl = TextEditingController(text: d['street'] ?? d['street_area'] ?? '');
+    _shopBuildingCtrl = TextEditingController(
+        text: d['shop_building'] ?? d['building_name'] ?? '');
+    _streetAreaCtrl =
+        TextEditingController(text: d['street'] ?? d['street_area'] ?? '');
     _cityCtrl = TextEditingController(text: d['city'] ?? 'Hyderabad');
     _stateCtrl = TextEditingController(text: d['state'] ?? 'Telangana');
-    _pinCodeCtrl = TextEditingController(text: d['pin_code'] ?? d['pincode'] ?? '500032');
+    _pinCodeCtrl =
+        TextEditingController(text: d['pin_code'] ?? d['pincode'] ?? '500032');
     _countryCtrl = TextEditingController(text: d['country'] ?? 'India');
 
     _searchCtrl.addListener(_onSearchQueryChanged);
@@ -152,12 +156,14 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
 
     try {
       // 1. Try Go Backend Proxy first (prevents CORS, enforces rate limiting & caching)
-      final res = await GoAuthService.instance.apiClient.searchLocations(query, limit: 6);
+      final res = await GoAuthService.instance.apiClient
+          .searchLocations(query, limit: 6);
       if (!mounted) return;
 
       if (res is List) {
         final results = res.map<LocationSearchResult>((item) {
-          final m = item is Map ? item as Map<String, dynamic> : <String, dynamic>{};
+          final m =
+              item is Map ? item as Map<String, dynamic> : <String, dynamic>{};
           return LocationSearchResult(
             title: m['title']?.toString() ?? query,
             subtitle: m['subtitle']?.toString() ?? '',
@@ -188,9 +194,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
           'countrycodes=in',
         );
 
-        final response = await http.get(uri, headers: _nominatimHeaders).timeout(
-          const Duration(seconds: 5),
-        );
+        final response =
+            await http.get(uri, headers: _nominatimHeaders).timeout(
+                  const Duration(seconds: 5),
+                );
 
         if (!mounted) return;
 
@@ -200,9 +207,15 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
             final addr = item['address'] as Map<String, dynamic>? ?? {};
             final title = item['name']?.toString().isNotEmpty == true
                 ? item['name'].toString()
-                : (item['display_name']?.toString().split(',').first.trim() ?? query);
+                : (item['display_name']?.toString().split(',').first.trim() ??
+                    query);
 
-            final city = addr['city'] ?? addr['town'] ?? addr['village'] ?? addr['county'] ?? addr['suburb'] ?? '';
+            final city = addr['city'] ??
+                addr['town'] ??
+                addr['village'] ??
+                addr['county'] ??
+                addr['suburb'] ??
+                '';
             final state = addr['state'] ?? '';
             final pinCode = addr['postcode'] ?? '';
             final subtitle = item['display_name'] ?? '';
@@ -230,7 +243,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
         setState(() {
           _isSearching = false;
           _hasSearched = true;
-          _networkErrorMessage = 'Could not reach address search service. You can enter details manually and place the pin on the map.';
+          _networkErrorMessage =
+              'Could not reach address search service. You can enter details manually and place the pin on the map.';
         });
         return;
       }
@@ -249,7 +263,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
     setState(() => _isReverseGeocoding = true);
 
     try {
-      final data = await GoAuthService.instance.apiClient.reverseGeocode(lat, lng);
+      final data =
+          await GoAuthService.instance.apiClient.reverseGeocode(lat, lng);
       if (!mounted) return;
 
       if (data is Map) {
@@ -281,9 +296,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
           'addressdetails=1',
         );
 
-        final response = await http.get(uri, headers: _nominatimHeaders).timeout(
-          const Duration(seconds: 5),
-        );
+        final response =
+            await http.get(uri, headers: _nominatimHeaders).timeout(
+                  const Duration(seconds: 5),
+                );
 
         if (!mounted) return;
 
@@ -291,18 +307,32 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
           final data = jsonDecode(response.body) as Map<String, dynamic>;
           final addr = data['address'] as Map<String, dynamic>? ?? {};
 
-          final road = addr['road'] ?? addr['suburb'] ?? addr['neighbourhood'] ?? addr['residential'] ?? '';
-          final city = addr['city'] ?? addr['town'] ?? addr['village'] ?? addr['county'] ?? '';
+          final road = addr['road'] ??
+              addr['suburb'] ??
+              addr['neighbourhood'] ??
+              addr['residential'] ??
+              '';
+          final city = addr['city'] ??
+              addr['town'] ??
+              addr['village'] ??
+              addr['county'] ??
+              '';
           final state = addr['state'] ?? '';
           final pinCode = addr['postcode'] ?? '';
           final country = addr['country'] ?? 'India';
 
           setState(() {
-            if (road.toString().isNotEmpty) _streetAreaCtrl.text = road.toString();
+            if (road.toString().isNotEmpty) {
+              _streetAreaCtrl.text = road.toString();
+            }
             if (city.toString().isNotEmpty) _cityCtrl.text = city.toString();
             if (state.toString().isNotEmpty) _stateCtrl.text = state.toString();
-            if (pinCode.toString().isNotEmpty) _pinCodeCtrl.text = pinCode.toString();
-            if (country.toString().isNotEmpty) _countryCtrl.text = country.toString();
+            if (pinCode.toString().isNotEmpty) {
+              _pinCodeCtrl.text = pinCode.toString();
+            }
+            if (country.toString().isNotEmpty) {
+              _countryCtrl.text = country.toString();
+            }
             _isReverseGeocoding = false;
           });
           _notifyParent();
@@ -354,7 +384,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('✓ Centered on live location: Hyderabad (17.4401° N, 78.3489° E)'),
+        content: Text(
+            '✓ Centered on live location: Hyderabad (17.4401° N, 78.3489° E)'),
         backgroundColor: AppTheme.primaryGreen,
         duration: Duration(seconds: 2),
       ),
@@ -385,7 +416,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
       });
 
       _reverseGeocodeDebounceTimer?.cancel();
-      _reverseGeocodeDebounceTimer = Timer(const Duration(milliseconds: 800), () {
+      _reverseGeocodeDebounceTimer =
+          Timer(const Duration(milliseconds: 800), () {
         _performRealReverseGeocode(_lat, _lng);
       });
 
@@ -395,10 +427,12 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
 
   void _notifyParent() {
     final formatted = [
-      if (_shopBuildingCtrl.text.trim().isNotEmpty) _shopBuildingCtrl.text.trim(),
+      if (_shopBuildingCtrl.text.trim().isNotEmpty)
+        _shopBuildingCtrl.text.trim(),
       if (_streetAreaCtrl.text.trim().isNotEmpty) _streetAreaCtrl.text.trim(),
       if (_cityCtrl.text.trim().isNotEmpty) _cityCtrl.text.trim(),
-      if (_stateCtrl.text.trim().isNotEmpty) '${_stateCtrl.text.trim()} - ${_pinCodeCtrl.text.trim()}',
+      if (_stateCtrl.text.trim().isNotEmpty)
+        '${_stateCtrl.text.trim()} - ${_pinCodeCtrl.text.trim()}',
       _countryCtrl.text.trim(),
     ].join(', ');
 
@@ -445,7 +479,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                   color: AppTheme.primaryGreenLight,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.location_on_outlined, color: AppTheme.primaryGreen, size: 20),
+                child: const Icon(Icons.location_on_outlined,
+                    color: AppTheme.primaryGreen, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -453,19 +488,25 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      widget.title ?? 'Operating Headquarters / Store Location & Coverage Map',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      widget.title ??
+                          'Operating Headquarters / Store Location & Coverage Map',
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textPrimary),
                     ),
                     const Text(
                       'Powered by live OpenStreetMap. Pan map to place pin and set real geographic coverage.',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
                     ),
                   ],
                 ),
               ),
               if (_isReverseGeocoding)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryGreenLight,
                     borderRadius: BorderRadius.circular(12),
@@ -475,10 +516,15 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                       SizedBox(
                         width: 12,
                         height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: AppTheme.primaryGreen),
                       ),
                       SizedBox(width: 6),
-                      Text('Resolving...', style: TextStyle(fontSize: 11, color: AppTheme.primaryGreen, fontWeight: FontWeight.bold)),
+                      Text('Resolving...',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.primaryGreen,
+                              fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),
@@ -494,17 +540,20 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                   controller: _searchCtrl,
                   decoration: InputDecoration(
                     hintText: 'Search address or place via OpenStreetMap...',
-                    hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                    hintStyle: const TextStyle(
+                        fontSize: 13, color: AppTheme.textMuted),
                     prefixIcon: _isSearching
                         ? const Padding(
                             padding: EdgeInsets.all(12),
                             child: SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: AppTheme.primaryGreen),
                             ),
                           )
-                        : const Icon(Icons.search, size: 18, color: AppTheme.textSecondary),
+                        : const Icon(Icons.search,
+                            size: 18, color: AppTheme.textSecondary),
                     suffixIcon: _searchCtrl.text.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear, size: 16),
@@ -520,14 +569,17 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                     filled: true,
                     fillColor: AppTheme.backgroundLight,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                      borderSide:
+                          const BorderSide(color: AppTheme.borderSubtle),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                      borderSide:
+                          const BorderSide(color: AppTheme.borderSubtle),
                     ),
                   ),
                 ),
@@ -537,12 +589,16 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTheme.primaryGreen,
                   side: const BorderSide(color: AppTheme.primaryGreen),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8)),
                 ),
                 onPressed: _useCurrentLocation,
                 icon: const Icon(Icons.my_location, size: 16),
-                label: const Text('Current Location', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                label: const Text('Current Location',
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -559,12 +615,14 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, size: 14, color: Colors.amber.shade900),
+                  Icon(Icons.info_outline,
+                      size: 14, color: Colors.amber.shade900),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       _networkErrorMessage!,
-                      style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.amber.shade900),
                     ),
                   ),
                 ],
@@ -587,17 +645,23 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                   SizedBox(
                     width: 14,
                     height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppTheme.primaryGreen),
                   ),
                   SizedBox(width: 10),
-                  Text('Searching locations on OpenStreetMap...', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  Text('Searching locations on OpenStreetMap...',
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary)),
                 ],
               ),
             ),
           ],
 
           // Empty results message when query has been searched
-          if (_hasSearched && _searchResults.isEmpty && !_isSearching && _searchCtrl.text.trim().length >= 2) ...[
+          if (_hasSearched &&
+              _searchResults.isEmpty &&
+              !_isSearching &&
+              _searchCtrl.text.trim().length >= 2) ...[
             const SizedBox(height: 6),
             Container(
               width: double.infinity,
@@ -609,12 +673,14 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.location_off_outlined, size: 16, color: Colors.orange),
+                  const Icon(Icons.location_off_outlined,
+                      size: 16, color: Colors.orange),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'No location suggestions found for "${_searchCtrl.text.trim()}". You can manually enter details below and tap on the map.',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textSecondary),
                     ),
                   ),
                 ],
@@ -630,9 +696,13 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
+                border: Border.all(
+                    color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x14000000), blurRadius: 8, offset: Offset(0, 3)),
+                  BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 8,
+                      offset: Offset(0, 3)),
                 ],
               ),
               child: Column(
@@ -640,18 +710,23 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     color: AppTheme.primaryGreenLight,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           '${_searchResults.length} location suggestions found',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.primaryGreenDark),
                         ),
                         InkWell(
                           onTap: () => setState(() => _searchResults = []),
-                          child: const Icon(Icons.close, size: 14, color: AppTheme.primaryGreenDark),
+                          child: const Icon(Icons.close,
+                              size: 14, color: AppTheme.primaryGreenDark),
                         ),
                       ],
                     ),
@@ -665,13 +740,17 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                         final item = _searchResults[idx];
                         return ListTile(
                           dense: true,
-                          leading: const Icon(Icons.place_outlined, color: AppTheme.primaryGreen, size: 18),
-                          title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          leading: const Icon(Icons.place_outlined,
+                              color: AppTheme.primaryGreen, size: 18),
+                          title: Text(item.title,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
                           subtitle: Text(
                             item.subtitle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                            style: const TextStyle(
+                                fontSize: 11, color: AppTheme.textSecondary),
                           ),
                           onTap: () => _selectSearchResult(item),
                         );
@@ -710,7 +789,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                     children: [
                       // OpenStreetMap Standard Raster Tile Layer
                       TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                         userAgentPackageName: 'com.dodouniverse.app',
                         maxZoom: 19,
                       ),
@@ -745,7 +825,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                                   color: Colors.redAccent,
                                   size: 40,
                                   shadows: [
-                                    Shadow(color: Colors.black45, blurRadius: 6, offset: Offset(0, 3)),
+                                    Shadow(
+                                        color: Colors.black45,
+                                        blurRadius: 6,
+                                        offset: Offset(0, 3)),
                                   ],
                                 ),
                               ],
@@ -772,7 +855,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                     right: 0,
                     child: Center(
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
                           color: const Color(0xCC000000),
                           borderRadius: BorderRadius.circular(20),
@@ -782,7 +866,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                         ),
                         child: Text(
                           'Lat ${_lat.toStringAsFixed(4)}°, Lng ${_lng.toStringAsFixed(4)}° • Tap or drag to position',
-                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
                     ),
@@ -798,7 +885,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                           icon: Icons.add,
                           tooltip: 'Zoom In',
                           onPressed: () {
-                            final nextZoom = (_mapController.camera.zoom + 1).clamp(4.0, 19.0);
+                            final nextZoom = (_mapController.camera.zoom + 1)
+                                .clamp(4.0, 19.0);
                             _mapController.move(LatLng(_lat, _lng), nextZoom);
                             setState(() => _zoom = nextZoom);
                           },
@@ -808,7 +896,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                           icon: Icons.remove,
                           tooltip: 'Zoom Out',
                           onPressed: () {
-                            final nextZoom = (_mapController.camera.zoom - 1).clamp(4.0, 19.0);
+                            final nextZoom = (_mapController.camera.zoom - 1)
+                                .clamp(4.0, 19.0);
                             _mapController.move(LatLng(_lat, _lng), nextZoom);
                             setState(() => _zoom = nextZoom);
                           },
@@ -830,7 +919,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                     left: 12,
                     bottom: 12,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: const Color(0xF2FFFFFF),
                         borderRadius: BorderRadius.circular(20),
@@ -873,7 +963,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
           // Coverage Radius Selector
           const Text(
             'How far can you deliver products or provide services?',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 4),
           const Text(
@@ -901,7 +994,10 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
           const Divider(height: 24),
           const Text(
             'Confirmed Store / Warehouse Address',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+            style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AppTheme.textPrimary),
           ),
           const SizedBox(height: 8),
 
@@ -973,17 +1069,25 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.check_circle_outline, size: 14, color: AppTheme.primaryGreen),
+                const Icon(Icons.check_circle_outline,
+                    size: 14, color: AppTheme.primaryGreen),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     'GPS Coordinates: Lat ${_lat.toStringAsFixed(6)} • Lng ${_lng.toStringAsFixed(6)}',
-                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: AppTheme.textSecondary),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: AppTheme.textSecondary),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Text('LOCKED TO OSM PIN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryGreen)),
+                const Text('LOCKED TO OSM PIN',
+                    style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryGreen)),
               ],
             ),
           ),
@@ -1030,7 +1134,9 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: isSelected ? const Color(0xFF1565C0) : AppTheme.borderSubtle),
+        side: BorderSide(
+            color:
+                isSelected ? const Color(0xFF1565C0) : AppTheme.borderSubtle),
       ),
       onSelected: (selected) {
         if (selected) {
@@ -1042,14 +1148,19 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
   }
 
   Widget _customRadiusChip() {
-    final isPreset = [2.0, 5.0, 10.0, 20.0, 50.0].any((p) => (_coverageRadiusKm - p).abs() < 0.1);
+    final isPreset = [2.0, 5.0, 10.0, 20.0, 50.0]
+        .any((p) => (_coverageRadiusKm - p).abs() < 0.1);
     return ActionChip(
       avatar: const Icon(Icons.tune, size: 14),
-      label: Text(isPreset ? 'Custom Radius' : '${_coverageRadiusKm.toStringAsFixed(1)} KM (Custom)'),
-      backgroundColor: !isPreset ? const Color(0x261E88E5) : AppTheme.backgroundLight,
+      label: Text(isPreset
+          ? 'Custom Radius'
+          : '${_coverageRadiusKm.toStringAsFixed(1)} KM (Custom)'),
+      backgroundColor:
+          !isPreset ? const Color(0x261E88E5) : AppTheme.backgroundLight,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: !isPreset ? const Color(0xFF1565C0) : AppTheme.borderSubtle),
+        side: BorderSide(
+            color: !isPreset ? const Color(0xFF1565C0) : AppTheme.borderSubtle),
       ),
       onPressed: _showCustomRadiusDialog,
     );
@@ -1061,14 +1172,18 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDlgState) => AlertDialog(
-          title: const Text('Set Custom Coverage Distance', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          title: const Text('Set Custom Coverage Distance',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 'Current Radius: ${tempVal.toStringAsFixed(1)} KM (${(tempVal * 1000).toInt()} meters)',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1565C0)),
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Color(0xFF1565C0)),
               ),
               const SizedBox(height: 12),
               Slider(
@@ -1084,23 +1199,33 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
               const Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('1 KM', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
-                  Text('50 KM', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
-                  Text('100 KM', style: TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
+                  Text('1 KM',
+                      style: TextStyle(
+                          fontSize: 10, color: AppTheme.textSecondary)),
+                  Text('50 KM',
+                      style: TextStyle(
+                          fontSize: 10, color: AppTheme.textSecondary)),
+                  Text('100 KM',
+                      style: TextStyle(
+                          fontSize: 10, color: AppTheme.textSecondary)),
                 ],
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1565C0)),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1565C0)),
               onPressed: () {
                 setState(() => _coverageRadiusKm = tempVal);
                 _notifyParent();
                 Navigator.pop(ctx);
               },
-              child: const Text('Apply Distance', style: TextStyle(color: Colors.white)),
+              child: const Text('Apply Distance',
+                  style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -1118,7 +1243,11 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+        Text(label,
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textPrimary)),
         const SizedBox(height: 4),
         TextField(
           controller: controller,
@@ -1131,9 +1260,14 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
             isDense: true,
             filled: true,
             fillColor: AppTheme.backgroundLight,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(6)), borderSide: BorderSide(color: AppTheme.borderSubtle)),
-            enabledBorder: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(6)), borderSide: BorderSide(color: AppTheme.borderSubtle)),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            border: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(6)),
+                borderSide: BorderSide(color: AppTheme.borderSubtle)),
+            enabledBorder: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(6)),
+                borderSide: BorderSide(color: AppTheme.borderSubtle)),
           ),
         ),
       ],

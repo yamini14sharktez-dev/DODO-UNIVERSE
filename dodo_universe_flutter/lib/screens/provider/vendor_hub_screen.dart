@@ -55,17 +55,23 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
       setState(() {
         _applications = results[0] is List
             ? List<Map<String, dynamic>>.from(
-                (results[0] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+                (results[0] as List)
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e)),
               )
             : [];
         _listings = results[1] is List
             ? List<Map<String, dynamic>>.from(
-                (results[1] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+                (results[1] as List)
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e)),
               )
             : [];
         _notifications = results[2] is List
             ? List<Map<String, dynamic>>.from(
-                (results[2] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)),
+                (results[2] as List)
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e)),
               )
             : [];
         _isLoading = false;
@@ -86,25 +92,31 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
   int get _pendingTradesCount =>
       _applications.where((a) => a['status']?.toString() == 'pending').length;
 
-  int get _liveListingsCount =>
-      _listings.where((l) => l['approval_status']?.toString() == 'approved').length;
+  int get _liveListingsCount => _listings
+      .where((l) => l['approval_status']?.toString() == 'approved')
+      .length;
 
-  int get _pendingListingsCount =>
-      _listings.where((l) => l['approval_status']?.toString() == 'pending').length;
+  int get _pendingListingsCount => _listings
+      .where((l) => l['approval_status']?.toString() == 'pending')
+      .length;
 
   int get _needsActionListingsCount => _listings.where((l) {
         final s = l['approval_status']?.toString() ?? '';
         return s == 'changes_requested' || s == 'rejected';
       }).length;
 
-  int get _draftListingsCount =>
-      _listings.where((l) => l['approval_status']?.toString() == 'draft').length;
+  int get _draftListingsCount => _listings
+      .where((l) => l['approval_status']?.toString() == 'draft')
+      .length;
 
   @override
   Widget build(BuildContext context) {
-    final legalName = widget.globalRegistration['business_name']?.toString().isNotEmpty == true
-        ? widget.globalRegistration['business_name'].toString()
-        : (widget.globalRegistration['legal_name']?.toString() ?? 'Vendor Partner');
+    final legalName =
+        widget.globalRegistration['business_name']?.toString().isNotEmpty ==
+                true
+            ? widget.globalRegistration['business_name'].toString()
+            : (widget.globalRegistration['legal_name']?.toString() ??
+                'Vendor Partner');
 
     return ResponsiveBuilder(
       mobile: (ctx, _) => _buildCompactShell(legalName),
@@ -122,12 +134,15 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         title: Text(
           'Vendor Hub • $legalName',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
+          style: const TextStyle(
+              fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
         ),
         actions: [
           TextButton.icon(
             icon: const Icon(Icons.receipt_long, color: Colors.white, size: 18),
-            label: const Text('Orders Received', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            label: const Text('Orders Received',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const VendorOrdersScreen()),
@@ -150,7 +165,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
             },
             backgroundColor: Colors.white,
             indicatorColor: AppTheme.primaryGreenLight,
-            selectedIconTheme: const IconThemeData(color: AppTheme.primaryGreenDark),
+            selectedIconTheme:
+                const IconThemeData(color: AppTheme.primaryGreenDark),
             selectedLabelTextStyle: const TextStyle(
               color: AppTheme.primaryGreenDark,
               fontWeight: FontWeight.bold,
@@ -191,7 +207,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
         iconTheme: const IconThemeData(color: Colors.white),
         title: Text(
           'Vendor Hub • $legalName',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+          style: const TextStyle(
+              fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
         ),
         actions: [
           IconButton(
@@ -217,9 +234,12 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
           if (idx == 0) _loadOverview();
         },
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.dashboard_outlined), label: 'Overview'),
-          BottomNavigationBarItem(icon: Icon(Icons.verified_user_outlined), label: 'Trade Access'),
-          BottomNavigationBarItem(icon: Icon(Icons.inventory_2_outlined), label: 'My Offerings'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.dashboard_outlined), label: 'Overview'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.verified_user_outlined), label: 'Trade Access'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.inventory_2_outlined), label: 'My Offerings'),
         ],
       ),
     );
@@ -248,7 +268,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
 
   Widget _buildOverviewTab(String legalName) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen));
+      return const Center(
+          child: CircularProgressIndicator(color: AppTheme.primaryGreen));
     }
     if (_error != null) {
       return Center(
@@ -259,7 +280,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
             children: [
               Text('Error: $_error', style: const TextStyle(color: Colors.red)),
               const SizedBox(height: 12),
-              ElevatedButton(onPressed: _loadOverview, child: const Text('Retry')),
+              ElevatedButton(
+                  onPressed: _loadOverview, child: const Text('Retry')),
             ],
           ),
         ),
@@ -276,29 +298,34 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
 
     if (_approvedTradesCount == 0 && _pendingTradesCount == 0) {
       bannerTitle = 'Step 1: Unlock Your Trade Access';
-      bannerSubtitle = 'Apply for a Main Service (e.g. Construction Materials or Home Services) and select your categories.';
+      bannerSubtitle =
+          'Apply for a Main Service (e.g. Construction Materials or Home Services) and select your categories.';
       ctaLabel = 'Browse Main Services';
       ctaTab = 1;
     } else if (_needsActionListingsCount > 0) {
       bannerTitle = '$_needsActionListingsCount Listing(s) Need Your Attention';
-      bannerSubtitle = 'Admin requested changes or rejected a listing. Review notes and resubmit in My Offerings.';
+      bannerSubtitle =
+          'Admin requested changes or rejected a listing. Review notes and resubmit in My Offerings.';
       ctaLabel = 'Review My Offerings';
       ctaTab = 2;
       bannerColor = Colors.orange.shade50;
       bannerAccent = Colors.orange.shade900;
     } else if (_approvedTradesCount > 0 && _listings.isEmpty) {
       bannerTitle = 'Step 2: Create Your First Offering';
-      bannerSubtitle = 'Your trade access is approved! Create products or services under your approved categories.';
+      bannerSubtitle =
+          'Your trade access is approved! Create products or services under your approved categories.';
       ctaLabel = 'Go to My Offerings';
       ctaTab = 2;
     } else if (_pendingTradesCount > 0 && _approvedTradesCount == 0) {
       bannerTitle = 'Main Service Application Under Review';
-      bannerSubtitle = 'You have $_pendingTradesCount Main Service application(s) pending Admin approval.';
+      bannerSubtitle =
+          'You have $_pendingTradesCount Main Service application(s) pending Admin approval.';
       ctaLabel = 'View Trade Access';
       ctaTab = 1;
     } else {
       bannerTitle = 'Welcome back, $legalName';
-      bannerSubtitle = 'Manage your approved trades under Trade Access and your products/services under My Offerings.';
+      bannerSubtitle =
+          'Manage your approved trades under Trade Access and your products/services under My Offerings.';
       ctaLabel = 'Manage Offerings';
       ctaTab = 2;
     }
@@ -327,13 +354,21 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(bannerTitle, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: bannerAccent)),
+                      Text(bannerTitle,
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: bannerAccent)),
                       const SizedBox(height: 4),
-                      Text(bannerSubtitle, style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
+                      Text(bannerSubtitle,
+                          style: const TextStyle(
+                              fontSize: 13, color: AppTheme.textSecondary)),
                     ],
                   ),
                   ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen, foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
+                        foregroundColor: Colors.white),
                     onPressed: () => setState(() => _selectedIndex = ctaTab),
                     child: Text(ctaLabel),
                   ),
@@ -347,16 +382,42 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
               spacing: 12,
               runSpacing: 12,
               children: [
-                _kpiCard('Approved Trades', '$_approvedTradesCount', Icons.verified_outlined, AppTheme.primaryGreen, () => setState(() => _selectedIndex = 1)),
-                _kpiCard('Live Offerings', '$_liveListingsCount', Icons.check_circle_outline, Colors.green.shade700, () => setState(() => _selectedIndex = 2)),
-                _kpiCard('Pending Review', '$_pendingListingsCount', Icons.hourglass_top, Colors.amber.shade800, () => setState(() => _selectedIndex = 2)),
-                _kpiCard('Needs Action', '$_needsActionListingsCount', Icons.edit_note, Colors.orange.shade800, () => setState(() => _selectedIndex = 2)),
-                _kpiCard('Drafts', '$_draftListingsCount', Icons.drafts_outlined, Colors.blueGrey, () => setState(() => _selectedIndex = 2)),
+                _kpiCard(
+                    'Approved Trades',
+                    '$_approvedTradesCount',
+                    Icons.verified_outlined,
+                    AppTheme.primaryGreen,
+                    () => setState(() => _selectedIndex = 1)),
+                _kpiCard(
+                    'Live Offerings',
+                    '$_liveListingsCount',
+                    Icons.check_circle_outline,
+                    Colors.green.shade700,
+                    () => setState(() => _selectedIndex = 2)),
+                _kpiCard(
+                    'Pending Review',
+                    '$_pendingListingsCount',
+                    Icons.hourglass_top,
+                    Colors.amber.shade800,
+                    () => setState(() => _selectedIndex = 2)),
+                _kpiCard(
+                    'Needs Action',
+                    '$_needsActionListingsCount',
+                    Icons.edit_note,
+                    Colors.orange.shade800,
+                    () => setState(() => _selectedIndex = 2)),
+                _kpiCard(
+                    'Drafts',
+                    '$_draftListingsCount',
+                    Icons.drafts_outlined,
+                    Colors.blueGrey,
+                    () => setState(() => _selectedIndex = 2)),
               ],
             ),
             const SizedBox(height: 24),
 
-            const Text('Recent Updates & Notifications', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const Text('Recent Updates & Notifications',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 10),
             if (_notifications.isEmpty)
               Container(
@@ -367,7 +428,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Colors.grey.shade200),
                 ),
-                child: const Text('No notifications yet.', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                child: const Text('No notifications yet.',
+                    style: TextStyle(color: Colors.grey, fontSize: 13)),
               )
             else
               ..._notifications.take(5).map((n) {
@@ -377,15 +439,23 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(color: isRead ? Colors.grey.shade200 : AppTheme.primaryGreen.withValues(alpha: 0.4)),
+                    side: BorderSide(
+                        color: isRead
+                            ? Colors.grey.shade200
+                            : AppTheme.primaryGreen.withValues(alpha: 0.4)),
                   ),
                   child: ListTile(
                     leading: Icon(
-                      isRead ? Icons.notifications_none : Icons.notifications_active,
+                      isRead
+                          ? Icons.notifications_none
+                          : Icons.notifications_active,
                       color: isRead ? Colors.grey : AppTheme.primaryGreen,
                     ),
-                    title: Text(n['title']?.toString() ?? 'Notification', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                    subtitle: Text(n['message']?.toString() ?? '', style: const TextStyle(fontSize: 12)),
+                    title: Text(n['title']?.toString() ?? 'Notification',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13.5)),
+                    subtitle: Text(n['message']?.toString() ?? '',
+                        style: const TextStyle(fontSize: 12)),
                     onTap: () async {
                       final id = n['id']?.toString() ?? '';
                       if (!isRead && id.isNotEmpty) {
@@ -404,7 +474,8 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
     );
   }
 
-  Widget _kpiCard(String label, String value, IconData icon, Color color, VoidCallback onTap) {
+  Widget _kpiCard(String label, String value, IconData icon, Color color,
+      VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -431,8 +502,12 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                  Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                  Text(value,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text(label,
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary)),
                 ],
               ),
             ),

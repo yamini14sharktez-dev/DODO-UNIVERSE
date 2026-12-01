@@ -63,7 +63,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     if (state == AppLifecycleState.resumed) {
       _loadOrders(isBackground: true);
       _startPolling();
-    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       _pollingTimer?.cancel();
     }
   }
@@ -170,36 +171,49 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
               child: SizedBox(
                 width: double.maxFinite,
                 child: loading
-                    ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                    ? const Center(
+                        child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: CircularProgressIndicator()))
                     : history.isEmpty
                         ? const Text('No historical transitions recorded.')
                         : ListView.separated(
                             shrinkWrap: true,
                             itemCount: history.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
                             itemBuilder: (ctx, i) {
                               final h = history[i] as Map<String, dynamic>;
-                              final prev = h['previous_status']?.toString() ?? 'NEW';
+                              final prev =
+                                  h['previous_status']?.toString() ?? 'NEW';
                               final current = h['new_status']?.toString() ?? '';
                               final reason = h['reason']?.toString() ?? 'N/A';
-                              final actor = h['actor_type']?.toString() ?? 'system';
-                              final date = (h['created_at']?.toString() ?? '').replaceAll('T', ' ');
+                              final actor =
+                                  h['actor_type']?.toString() ?? 'system';
+                              final date = (h['created_at']?.toString() ?? '')
+                                  .replaceAll('T', ' ');
 
                               return ListTile(
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
                                   '${prev.isEmpty ? "NEW" : prev.toUpperCase()} ➔ ${current.toUpperCase()}',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12),
                                 ),
-                                subtitle: Text('By: $actor | Reason: $reason\n$date', style: const TextStyle(fontSize: 11)),
+                                subtitle: Text(
+                                    'By: $actor | Reason: $reason\n$date',
+                                    style: const TextStyle(fontSize: 11)),
                               );
                             },
                           ),
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close')),
             ],
           );
         },
@@ -214,11 +228,14 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         title: const Text('Cancel Order'),
         content: const Text('Are you sure you want to cancel this order?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Yes, Cancel', style: TextStyle(color: Colors.white)),
+            child: const Text('Yes, Cancel',
+                style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -232,12 +249,14 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           'reason': 'Cancelled by customer',
         });
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order cancelled.')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Order cancelled.')));
           _loadOrders();
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Error: $e'), backgroundColor: Colors.red));
         }
       }
     }
@@ -248,7 +267,10 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final count = (booking['reschedule_count'] as num?)?.toInt() ?? 0;
     if (count >= 3) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Maximum 3 reschedules allowed for this appointment.'), backgroundColor: Colors.red),
+        const SnackBar(
+            content:
+                Text('Maximum 3 reschedules allowed for this appointment.'),
+            backgroundColor: Colors.red),
       );
       return;
     }
@@ -273,8 +295,11 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('New Date', style: TextStyle(fontSize: 12)),
-                    subtitle: Text('${pickedDate.day}/${pickedDate.month}/${pickedDate.year}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    title:
+                        const Text('New Date', style: TextStyle(fontSize: 12)),
+                    subtitle: Text(
+                        '${pickedDate.day}/${pickedDate.month}/${pickedDate.year}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     trailing: const Icon(Icons.edit_calendar),
                     onTap: () async {
                       final d = await showDatePicker(
@@ -289,12 +314,18 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   const SizedBox(height: 8),
                   DropdownButtonFormField<int>(
                     initialValue: pickedHour,
-                    decoration: const InputDecoration(labelText: 'New Time Slot', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'New Time Slot',
+                        border: OutlineInputBorder()),
                     items: const [
-                      DropdownMenuItem(value: 9, child: Text('09:00 - 11:00 AM')),
-                      DropdownMenuItem(value: 11, child: Text('11:00 AM - 01:00 PM')),
-                      DropdownMenuItem(value: 14, child: Text('02:00 - 04:00 PM')),
-                      DropdownMenuItem(value: 16, child: Text('04:00 - 06:00 PM')),
+                      DropdownMenuItem(
+                          value: 9, child: Text('09:00 - 11:00 AM')),
+                      DropdownMenuItem(
+                          value: 11, child: Text('11:00 AM - 01:00 PM')),
+                      DropdownMenuItem(
+                          value: 14, child: Text('02:00 - 04:00 PM')),
+                      DropdownMenuItem(
+                          value: 16, child: Text('04:00 - 06:00 PM')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => pickedHour = val);
@@ -303,18 +334,24 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   const SizedBox(height: 12),
                   TextField(
                     controller: reasonCtrl,
-                    decoration: const InputDecoration(labelText: 'Reason for Reschedule', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                        labelText: 'Reason for Reschedule',
+                        border: OutlineInputBorder()),
                   ),
                 ],
               ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirm Reschedule', style: TextStyle(color: Colors.white)),
+              child: const Text('Confirm Reschedule',
+                  style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -323,9 +360,11 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
 
     if (confirmed == true) {
       try {
-        final startAt = DateTime.utc(pickedDate.year, pickedDate.month, pickedDate.day, pickedHour, 0);
+        final startAt = DateTime.utc(
+            pickedDate.year, pickedDate.month, pickedDate.day, pickedHour, 0);
         final endAt = startAt.add(const Duration(hours: 2));
-        final dateStr = '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}';
+        final dateStr =
+            '${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}';
 
         await _api.rescheduleBooking(bookingId, {
           'new_date': dateStr,
@@ -336,12 +375,14 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Appointment successfully rescheduled!')));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Appointment successfully rescheduled!')));
           _loadOrders();
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Error: $e'), backgroundColor: Colors.red));
         }
       }
     }
@@ -352,7 +393,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('Orders & Services', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const Text('Orders & Services',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         elevation: 0,
         centerTitle: false,
         actions: [
@@ -369,28 +411,35 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(_selectedOrderPerspective == 0 ? 104 : 56),
+          preferredSize:
+              Size.fromHeight(_selectedOrderPerspective == 0 ? 104 : 56),
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: SizedBox(
                   width: double.infinity,
                   child: SegmentedButton<int>(
                     style: SegmentedButton.styleFrom(
-                      selectedBackgroundColor: AppTheme.primaryGreen.withOpacity(0.12),
+                      selectedBackgroundColor:
+                          AppTheme.primaryGreen.withValues(alpha: 0.12),
                       selectedForegroundColor: AppTheme.primaryGreen,
                     ),
                     segments: const [
                       ButtonSegment<int>(
                         value: 0,
                         icon: Icon(Icons.shopping_bag_outlined, size: 16),
-                        label: Text('My Orders', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        label: Text('My Orders',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 12)),
                       ),
                       ButtonSegment<int>(
                         value: 1,
                         icon: Icon(Icons.storefront_outlined, size: 16),
-                        label: Text('My Service Orders', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        label: Text('My Service Orders',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 12)),
                       ),
                     ],
                     selected: {_selectedOrderPerspective},
@@ -406,8 +455,13 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   labelColor: AppTheme.primaryGreen,
                   indicatorColor: AppTheme.primaryGreen,
                   tabs: [
-                    Tab(icon: const Icon(Icons.inventory_2_outlined, size: 18), text: 'Products (${_productOrders.length})'),
-                    Tab(icon: const Icon(Icons.event_available_outlined, size: 18), text: 'Appointments (${_serviceBookings.length})'),
+                    Tab(
+                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                        text: 'Products (${_productOrders.length})'),
+                    Tab(
+                        icon: const Icon(Icons.event_available_outlined,
+                            size: 18),
+                        text: 'Appointments (${_serviceBookings.length})'),
                   ],
                 ),
             ],
@@ -417,9 +471,13 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
       body: _selectedOrderPerspective == 1
           ? const VendorOrdersScreen(isEmbedded: true)
           : _isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+              ? const Center(
+                  child:
+                      CircularProgressIndicator(color: AppTheme.primaryGreen))
               : _error != null
-                  ? Center(child: Text('Error: $_error', style: const TextStyle(color: Colors.red)))
+                  ? Center(
+                      child: Text('Error: $_error',
+                          style: const TextStyle(color: Colors.red)))
                   : TabBarView(
                       controller: _tabController,
                       children: [
@@ -447,15 +505,22 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   child: FilterChip(
                     label: Text(f['label']!),
                     selected: isSelected,
-                    selectedColor: AppTheme.primaryGreen.withOpacity(0.15),
+                    selectedColor:
+                        AppTheme.primaryGreen.withValues(alpha: 0.15),
                     checkmarkColor: AppTheme.primaryGreen,
                     labelStyle: TextStyle(
-                      color: isSelected ? AppTheme.primaryGreen : AppTheme.textPrimary,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                      color: isSelected
+                          ? AppTheme.primaryGreen
+                          : AppTheme.textPrimary,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.normal,
                       fontSize: 12,
                     ),
                     backgroundColor: Colors.grey.shade100,
-                    side: BorderSide(color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade300),
+                    side: BorderSide(
+                        color: isSelected
+                            ? AppTheme.primaryGreen
+                            : Colors.grey.shade300),
                     onSelected: (_) {
                       setState(() => _selectedStatusFilter = f['key']!);
                     },
@@ -473,13 +538,15 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.shopping_bag_outlined, size: 54, color: Colors.grey.shade400),
+                        Icon(Icons.shopping_bag_outlined,
+                            size: 54, color: Colors.grey.shade400),
                         const SizedBox(height: 12),
                         Text(
                           _selectedStatusFilter == 'all'
                               ? 'You have not placed any product orders yet.'
                               : 'No orders found matching "${_statusFilters.firstWhere((f) => f['key'] == _selectedStatusFilter)['label']}".',
-                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14),
+                          style: const TextStyle(
+                              color: AppTheme.textSecondary, fontSize: 14),
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -495,19 +562,23 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                       if (isWide) {
                         return GridView.builder(
                           itemCount: _filteredProductOrders.length,
-                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 520,
                             mainAxisExtent: 255,
                             crossAxisSpacing: 14,
                             mainAxisSpacing: 14,
                           ),
-                          itemBuilder: (ctx, i) => _buildProductOrderCard(_filteredProductOrders[i] as Map<String, dynamic>),
+                          itemBuilder: (ctx, i) => _buildProductOrderCard(
+                              _filteredProductOrders[i]
+                                  as Map<String, dynamic>),
                         );
                       }
                       return ListView.separated(
                         itemCount: _filteredProductOrders.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (ctx, i) => _buildProductOrderCard(_filteredProductOrders[i] as Map<String, dynamic>),
+                        itemBuilder: (ctx, i) => _buildProductOrderCard(
+                            _filteredProductOrders[i] as Map<String, dynamic>),
                       );
                     },
                   ),
@@ -523,7 +594,10 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
     final vendorName = order['vendor_name']?.toString() ?? 'Vendor';
     final title = order['listing_title']?.toString() ?? 'Product Item';
-    final date = (order['created_at']?.toString() ?? '').replaceAll('T', ' ').split('.').first;
+    final date = (order['created_at']?.toString() ?? '')
+        .replaceAll('T', ' ')
+        .split('.')
+        .first;
     final qty = (order['quantity'] as num?)?.toDouble() ?? 1.0;
     final unit = order['pricing_unit']?.toString() ?? 'piece';
 
@@ -559,22 +633,31 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                     children: [
                       Text(
                         '#${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppTheme.textPrimary),
                       ),
                       _statusBadge(status),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(title,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.storefront_outlined, size: 14, color: AppTheme.textSecondary),
+                      const Icon(Icons.storefront_outlined,
+                          size: 14, color: AppTheme.textSecondary),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
                           'Vendor: $vendorName',
-                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                          style: const TextStyle(
+                              color: AppTheme.textSecondary, fontSize: 12),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -584,7 +667,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   const SizedBox(height: 2),
                   Text(
                     'Qty: ${qty.toInt()} $unit • Date: $date',
-                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                    style: const TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 11),
                   ),
                 ],
               ),
@@ -598,8 +682,16 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
-                          const Text('PAID via UPI', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
+                          Text('₹${total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: AppTheme.primaryGreen)),
+                          const Text('PAID via UPI',
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.green,
+                                  fontWeight: FontWeight.w600)),
                         ],
                       ),
                       Flexible(
@@ -612,29 +704,44 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.primaryGreen,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
                                 elevation: 0,
                               ),
-                              icon: const Icon(Icons.alt_route, size: 14, color: Colors.white),
-                              label: const Text('Track Stages', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+                              icon: const Icon(Icons.alt_route,
+                                  size: 14, color: Colors.white),
+                              label: const Text('Track Stages',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold)),
                               onPressed: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute(
-                                    builder: (_) => OrderDynamicTrackingScreen(order: order),
+                                    builder: (_) => OrderDynamicTrackingScreen(
+                                        order: order),
                                   ),
                                 );
                               },
                             ),
                             OutlinedButton.icon(
                               icon: const Icon(Icons.history, size: 14),
-                              label: const Text('History', style: TextStyle(fontSize: 11)),
-                              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6)),
+                              label: const Text('History',
+                                  style: TextStyle(fontSize: 11)),
+                              style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 6)),
                               onPressed: () => _showStatusHistory(orderId),
                             ),
-                            if (status == 'pending' || status == 'confirmed') ...[
+                            if (status == 'pending' ||
+                                status == 'confirmed') ...[
                               TextButton(
-                                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4)),
-                                child: const Text('Cancel', style: TextStyle(color: Colors.red, fontSize: 11)),
+                                style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 4)),
+                                child: const Text('Cancel',
+                                    style: TextStyle(
+                                        color: Colors.red, fontSize: 11)),
                                 onPressed: () => _cancelOrder(orderId, status),
                               ),
                             ],
@@ -654,7 +761,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
 
   Widget _buildServiceBookingsList() {
     if (_serviceBookings.isEmpty) {
-      return const Center(child: Text('You have no booked service appointments.'));
+      return const Center(
+          child: Text('You have no booked service appointments.'));
     }
 
     return ResponsiveContainer(
@@ -672,13 +780,15 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
               ),
-              itemBuilder: (ctx, i) => _buildServiceBookingCard(_serviceBookings[i] as Map<String, dynamic>),
+              itemBuilder: (ctx, i) => _buildServiceBookingCard(
+                  _serviceBookings[i] as Map<String, dynamic>),
             );
           }
           return ListView.separated(
             itemCount: _serviceBookings.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _buildServiceBookingCard(_serviceBookings[i] as Map<String, dynamic>),
+            itemBuilder: (ctx, i) => _buildServiceBookingCard(
+                _serviceBookings[i] as Map<String, dynamic>),
           );
         },
       ),
@@ -691,7 +801,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
     final vendorName = order['vendor_name']?.toString() ?? 'Provider';
     final title = order['listing_title']?.toString() ?? 'Service Appointment';
-    final booking = (order['booking'] is Map) ? order['booking'] as Map<String, dynamic> : <String, dynamic>{};
+    final booking = (order['booking'] is Map)
+        ? order['booking'] as Map<String, dynamic>
+        : <String, dynamic>{};
 
     final slotDate = booking['service_date']?.toString() ?? 'Scheduled';
     final startAt = booking['start_at']?.toString() ?? '';
@@ -716,13 +828,24 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Appointment #${orderId.length >= 8 ? orderId.substring(0, 8) : orderId}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text(
+                        'Appointment #${orderId.length >= 8 ? orderId.substring(0, 8) : orderId}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     _statusBadge(status),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('Provider: $vendorName', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                Text('Provider: $vendorName',
+                    style: const TextStyle(
+                        color: AppTheme.textSecondary, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(8),
@@ -732,17 +855,23 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.event, color: AppTheme.primaryGreen, size: 18),
+                      const Icon(Icons.event,
+                          color: AppTheme.primaryGreen, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Slot: $slotDate (${startAt.length >= 16 ? startAt.substring(11, 16) : ""} - ${endAt.length >= 16 ? endAt.substring(11, 16) : ""})',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: AppTheme.primaryGreenDark),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                              color: AppTheme.primaryGreenDark),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       if (rescheduleCount > 0)
-                        Text(' ($rescheduleCount/3)', style: TextStyle(fontSize: 10, color: Colors.orange.shade800)),
+                        Text(' ($rescheduleCount/3)',
+                            style: TextStyle(
+                                fontSize: 10, color: Colors.orange.shade800)),
                     ],
                   ),
                 ),
@@ -755,7 +884,11 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Total: ₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
+                    Text('Total: ₹${total.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppTheme.primaryGreen)),
                     Flexible(
                       child: Wrap(
                         alignment: WrapAlignment.end,
@@ -766,31 +899,44 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primaryGreen,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
                             ),
-                            icon: const Icon(Icons.alt_route, size: 14, color: Colors.white),
-                            label: const Text('Track Stages', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+                            icon: const Icon(Icons.alt_route,
+                                size: 14, color: Colors.white),
+                            label: const Text('Track Stages',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold)),
                             onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => OrderDynamicTrackingScreen(order: order),
+                                  builder: (_) =>
+                                      OrderDynamicTrackingScreen(order: order),
                                 ),
                               );
                             },
                           ),
                           OutlinedButton.icon(
                             icon: const Icon(Icons.history, size: 14),
-                            label: const Text('History', style: TextStyle(fontSize: 12)),
+                            label: const Text('History',
+                                style: TextStyle(fontSize: 12)),
                             onPressed: () => _showStatusHistory(orderId),
                           ),
-                          if (booking.isNotEmpty && (status == 'confirmed' || status == 'rescheduled')) ...[
+                          if (booking.isNotEmpty &&
+                              (status == 'confirmed' ||
+                                  status == 'rescheduled')) ...[
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.primaryGreen,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
                               ),
                               onPressed: () => _rescheduleAppointment(booking),
-                              child: const Text('Reschedule', style: TextStyle(color: Colors.white, fontSize: 11)),
+                              child: const Text('Reschedule',
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 11)),
                             ),
                           ],
                         ],
@@ -836,8 +982,11 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status.toUpperCase(), style: TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.bold)),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      child: Text(status.toUpperCase(),
+          style:
+              TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.bold)),
     );
   }
 }

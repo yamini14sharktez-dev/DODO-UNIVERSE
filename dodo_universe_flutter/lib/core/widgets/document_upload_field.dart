@@ -182,7 +182,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
         return;
       }
 
-      final vaultPath = (res['vault_path'] ?? res['url'] ?? '').toString().trim();
+      final vaultPath =
+          (res['vault_path'] ?? res['url'] ?? '').toString().trim();
       if (vaultPath.isEmpty) {
         throw Exception('Server did not return a valid document reference.');
       }
@@ -193,7 +194,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
               : picked.name;
 
       final docRecord = <String, String>{
-        if (res['document_id'] != null) 'document_id': res['document_id'].toString(),
+        if (res['document_id'] != null)
+          'document_id': res['document_id'].toString(),
         'doc_type': widget.fieldId,
         'label': widget.label,
         'url': vaultPath,
@@ -212,7 +214,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Document "${widget.label}" uploaded ($uploadedFilename)'),
+          content:
+              Text('Document "${widget.label}" uploaded ($uploadedFilename)'),
           backgroundColor: AppTheme.primaryGreen,
           duration: const Duration(seconds: 2),
         ),
@@ -374,7 +377,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                             vertical: 8,
                           ),
                         ),
-                        icon: Icon(Icons.close, size: 16, color: Colors.red.shade700),
+                        icon: Icon(Icons.close,
+                            size: 16, color: Colors.red.shade700),
                         label: Text(
                           'Cancel',
                           style: TextStyle(

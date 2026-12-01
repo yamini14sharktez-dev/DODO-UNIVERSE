@@ -43,7 +43,10 @@ void main() {
             'id': 'sub-clean',
             'name': 'Cleaning',
             'category_type': 'bookable_service',
-            'permitted_listing_types': ['appointment_booking', 'direct_enquiry'],
+            'permitted_listing_types': [
+              'appointment_booking',
+              'direct_enquiry'
+            ],
             'allow_listings': true,
             'is_active': true,
             'children': [],
@@ -64,7 +67,8 @@ void main() {
 
   ApiClient buildMockApi({
     required void Function(Map<String, dynamic> payload) onCreateListing,
-    required void Function(String listingId, List<dynamic> components) onSaveComponents,
+    required void Function(String listingId, List<dynamic> components)
+        onSaveComponents,
   }) {
     final mockHttp = MockClient((request) async {
       if (request.url.path.endsWith('/permitted-components')) {
@@ -112,7 +116,8 @@ void main() {
           200,
         );
       }
-      if (request.url.path.endsWith('/api/v1/vendor/listings') && request.method == 'POST') {
+      if (request.url.path.endsWith('/api/v1/vendor/listings') &&
+          request.method == 'POST') {
         final decoded = jsonDecode(request.body) as Map<String, dynamic>;
         onCreateListing(decoded);
         return http.Response(
@@ -125,7 +130,8 @@ void main() {
       }
       if (request.url.path.endsWith('/components') && request.method == 'PUT') {
         final decoded = jsonDecode(request.body) as Map<String, dynamic>;
-        onSaveComponents('listing-new-1', decoded['components'] as List<dynamic>);
+        onSaveComponents(
+            'listing-new-1', decoded['components'] as List<dynamic>);
         return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
       }
       return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
@@ -139,7 +145,9 @@ void main() {
   }
 
   group('CreateListingScreen Wizard Tests', () {
-    testWidgets('Product flow: permitted types, live preview, save draft & submit', (tester) async {
+    testWidgets(
+        'Product flow: permitted types, live preview, save draft & submit',
+        (tester) async {
       Map<String, dynamic>? lastPayload;
       List<dynamic>? savedComponents;
       final api = buildMockApi(
@@ -155,13 +163,15 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+      await tester
+          .runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
       // Step 1: Enter Listing Name
-      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'), 'Red Bricks Premium');
+      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'),
+          'Red Bricks Premium');
       await tester.pump();
       expect(find.text('Red Bricks Premium'), findsWidgets);
 
@@ -193,7 +203,9 @@ void main() {
       expect(savedComponents, isNotNull);
     });
 
-    testWidgets('Bookable & Rental type switching renders type-specific fields and component requirement fields', (tester) async {
+    testWidgets(
+        'Bookable & Rental type switching renders type-specific fields and component requirement fields',
+        (tester) async {
       Map<String, dynamic>? lastPayload;
       final api = buildMockApi(
         onCreateListing: (p) => lastPayload = p,
@@ -213,7 +225,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'), 'Home Cleaning Service');
+      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'),
+          'Home Cleaning Service');
       await tester.pump();
 
       // Cleaning permits Bookable Service & Enquiry
@@ -228,7 +241,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
       expect(find.text('Booking Price (₹) *'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextField, 'Booking Price (₹) *'), '999');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Booking Price (₹) *'), '999');
 
       // Step 3: Components & dynamic requirement fields
       await tester.ensureVisible(find.text('Continue'));

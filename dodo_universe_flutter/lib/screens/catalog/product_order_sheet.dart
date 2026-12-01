@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/cart/cart_service.dart';
-import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_theme.dart';
 import '../cart/multi_vendor_cart_screen.dart';
 
@@ -67,7 +66,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
     try {
       final res = await _api.getListingComponents(listingId);
-      final rawList = res['components'] as List? ?? (res['items'] as List? ?? []);
+      final rawList =
+          res['components'] as List? ?? (res['items'] as List? ?? []);
       final comps = rawList.cast<Map<String, dynamic>>();
 
       final selected = <String>{};
@@ -76,17 +76,26 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       for (final c in comps) {
         final id = c['component_id']?.toString() ?? (c['id']?.toString() ?? '');
         final isMandatory = c['is_mandatory'] == true;
-        final offeringMode = c['offering_mode']?.toString() ?? (c['provision_mode'] == 'CUSTOMER_ARRANGED' ? 'CUSTOMER_ARRANGED' : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
-        final isNotOffered = offeringMode == 'NOT_OFFERED' || c['is_offered'] == false || c['is_enabled'] == false;
+        final offeringMode = c['offering_mode']?.toString() ??
+            (c['provision_mode'] == 'CUSTOMER_ARRANGED'
+                ? 'CUSTOMER_ARRANGED'
+                : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+        final isNotOffered = offeringMode == 'NOT_OFFERED' ||
+            c['is_offered'] == false ||
+            c['is_enabled'] == false;
         if (isNotOffered) continue;
 
         available.add(c);
 
         final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
-        final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' || c['provision_mode'] == 'CUSTOMER_ARRANGED';
+        final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
+            c['provision_mode'] == 'CUSTOMER_ARRANGED';
 
         // Auto-select if INCLUDED_IN_BASE, CUSTOMER_ARRANGED, isMandatory or is_default_selected
-        if (isIncluded || isCustomerArranged || isMandatory || c['is_default_selected'] == true) {
+        if (isIncluded ||
+            isCustomerArranged ||
+            isMandatory ||
+            c['is_default_selected'] == true) {
           if (id.isNotEmpty) selected.add(id);
         }
       }
@@ -146,8 +155,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     }
   }
 
-  void _onComponentToggled(String compId, bool? val, bool isMandatory, String offeringMode) {
-    if (isMandatory || offeringMode == 'INCLUDED_IN_BASE' || offeringMode == 'CUSTOMER_ARRANGED') return; // Cannot toggle included or customer-arranged
+  void _onComponentToggled(
+      String compId, bool? val, bool isMandatory, String offeringMode) {
+    if (isMandatory ||
+        offeringMode == 'INCLUDED_IN_BASE' ||
+        offeringMode == 'CUSTOMER_ARRANGED') {
+      return; // Cannot toggle included or customer-arranged
+    }
     setState(() {
       if (val == true) {
         _selectedComponentIds.add(compId);
@@ -167,17 +181,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   bool _validateCustomerInputs() {
     for (final comp in _availableComponents) {
-      final compId = comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
+      final compId =
+          comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
       final isMandatory = comp['is_mandatory'] == true;
-      final offeringMode = comp['offering_mode']?.toString() ?? (comp['provision_mode'] == 'CUSTOMER_ARRANGED' ? 'CUSTOMER_ARRANGED' : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+      final offeringMode = comp['offering_mode']?.toString() ??
+          (comp['provision_mode'] == 'CUSTOMER_ARRANGED'
+              ? 'CUSTOMER_ARRANGED'
+              : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
       if (offeringMode == 'NOT_OFFERED') continue;
 
-      final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' || comp['provision_mode'] == 'CUSTOMER_ARRANGED';
+      final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
+          comp['provision_mode'] == 'CUSTOMER_ARRANGED';
       final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
       final isSelected = _selectedComponentIds.contains(compId);
       if (!isIncluded && !isCustomerArranged && !isSelected) continue;
 
-      final allFields = (comp['requirement_fields'] as List? ?? []).cast<Map<String, dynamic>>();
+      final allFields = (comp['requirement_fields'] as List? ?? [])
+          .cast<Map<String, dynamic>>();
       final fields = allFields.where((f) {
         final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
         if (isCustomerArranged) {
@@ -211,7 +231,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         }
 
         if (strVal.isNotEmpty && !isBool) {
-          final rules = f['validation_rules'] is Map ? (f['validation_rules'] as Map) : {};
+          final rules = f['validation_rules'] is Map
+              ? (f['validation_rules'] as Map)
+              : {};
           final minLen = int.tryParse(rules['min_length']?.toString() ?? '');
           final maxLen = int.tryParse(rules['max_length']?.toString() ?? '');
           final pattern = rules['pattern']?.toString() ?? '';
@@ -256,12 +278,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   CartItem _buildCartItem() {
     final listingId = widget.listing['id']?.toString() ?? '';
     final title = widget.listing['title']?.toString() ?? 'Material/Service';
-    final vendorId = widget.listing['vendor_id']?.toString() ?? 'vendor-unknown';
+    final vendorId =
+        widget.listing['vendor_id']?.toString() ?? 'vendor-unknown';
     final vendorName = widget.listing['vendor_name']?.toString() ?? 'Vendor';
     final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
 
     final selComps = _availableComponents
-        .where((c) => _selectedComponentIds.contains(c['component_id']?.toString()))
+        .where((c) =>
+            _selectedComponentIds.contains(c['component_id']?.toString()))
         .toList();
 
     return CartItem(
@@ -322,9 +346,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
     final isDesktop = MediaQuery.sizeOf(context).width >= 800;
 
-    final quoteTotal = (_liveQuote?['grand_total'] ?? _liveQuote?['total_amount']) as num?;
+    final quoteTotal =
+        (_liveQuote?['grand_total'] ?? _liveQuote?['total_amount']) as num?;
     final fallbackTotal = _quantity * _unitPrice;
-    final displayTotal = quoteTotal != null ? quoteTotal.toDouble() : fallbackTotal;
+    final displayTotal =
+        quoteTotal != null ? quoteTotal.toDouble() : fallbackTotal;
 
     return Container(
       decoration: const BoxDecoration(
@@ -350,14 +376,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 18),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 2),
                       Text(
                         'Base Price: ₹${_unitPrice.toStringAsFixed(2)} / $pricingUnit',
-                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                        style: TextStyle(
+                            color: Colors.grey.shade600, fontSize: 13),
                       ),
                     ],
                   ),
@@ -373,7 +401,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           // Scrollable Body
           Expanded(
             child: _loadingComponents
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+                ? const Center(
+                    child:
+                        CircularProgressIndicator(color: AppTheme.primaryGreen))
                 : SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -387,23 +417,27 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         if (_availableComponents.isNotEmpty) ...[
                           Row(
                             children: [
-                              const Icon(Icons.tune, size: 20, color: AppTheme.primaryGreen),
+                              const Icon(Icons.tune,
+                                  size: 20, color: AppTheme.primaryGreen),
                               const SizedBox(width: 8),
                               const Text(
                                 'Customize Service Package',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 16),
                               ),
                               const Spacer(),
                               Text(
                                 '${_selectedComponentIds.length} selected',
-                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.grey.shade600),
                               ),
                             ],
                           ),
                           const SizedBox(height: 6),
                           Text(
                             'Select only the components you need from this vendor (e.g. transport, loading, unloading).',
-                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade600),
                           ),
                           const SizedBox(height: 12),
                           ..._availableComponents.map(_buildComponentTile),
@@ -424,7 +458,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               color: Colors.white,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
+                  color: Colors.black.withValues(alpha: 0.06),
                   blurRadius: 10,
                   offset: const Offset(0, -3),
                 ),
@@ -437,12 +471,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppTheme.primaryGreen,
-                        side: const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
+                        side: const BorderSide(
+                            color: AppTheme.primaryGreen, width: 1.5),
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
                       ),
                       icon: const Icon(Icons.add_shopping_cart, size: 20),
-                      label: const Text('Add to Cart', style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: const Text('Add to Cart',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _addToCart,
                     ),
                   ),
@@ -453,10 +490,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         backgroundColor: AppTheme.primaryGreen,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
                       ),
                       icon: const Icon(Icons.flash_on, size: 20),
-                      label: const Text('Buy Now', style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: const Text('Buy Now',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _buyNow,
                     ),
                   ),
@@ -471,7 +510,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   Widget _buildQuantityAndDistanceRow(String pricingUnit, bool isDesktop) {
     final hasVendorTransport = _availableComponents.any((c) {
-      final code = (c['code'] ?? c['component_key'] ?? '').toString().toLowerCase();
+      final code =
+          (c['code'] ?? c['component_key'] ?? '').toString().toLowerCase();
       final provMode = c['provision_mode']?.toString() ?? 'VENDOR_PROVIDED';
       return code.contains('transport') && provMode == 'VENDOR_PROVIDED';
     });
@@ -492,9 +532,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Order Quantity ($pricingUnit)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text('Order Quantity ($pricingUnit)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     if (_moq > 1)
-                      Text('Minimum: ${_moq.toInt()} $pricingUnit', style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
+                      Text('Minimum: ${_moq.toInt()} $pricingUnit',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.orange.shade800)),
                   ],
                 ),
               ),
@@ -513,7 +557,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
                       '${_quantity.toInt()}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                   ),
                   IconButton.filledTonal(
@@ -536,8 +581,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Delivery Distance (km)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      const Text('Used for accurate transport quote', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      const Text('Delivery Distance (km)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13)),
+                      const Text('Used for accurate transport quote',
+                          style: TextStyle(fontSize: 11, color: Colors.grey)),
                       Row(
                         children: [
                           Expanded(
@@ -556,7 +604,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                           ),
                           Text(
                             '${_distanceKm.toInt()} km',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                         ],
                       ),
@@ -569,8 +618,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Delivery Distance (km)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text('Used for accurate transport quote', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                          Text('Delivery Distance (km)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text('Used for accurate transport quote',
+                              style:
+                                  TextStyle(fontSize: 11, color: Colors.grey)),
                         ],
                       ),
                     ),
@@ -591,7 +644,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     ),
                     Text(
                       '${_distanceKm.toInt()} km',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                   ],
                 );
@@ -600,12 +654,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           else
             Row(
               children: [
-                const Icon(Icons.storefront_outlined, size: 18, color: AppTheme.primaryGreen),
+                const Icon(Icons.storefront_outlined,
+                    size: 18, color: AppTheme.primaryGreen),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Vendor Logistics: Materials only or Customer-Arranged Pickup (₹0 transport fee)',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w500),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade700,
+                        fontWeight: FontWeight.w500),
                   ),
                 ),
               ],
@@ -616,29 +674,53 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   Widget _buildComponentTile(Map<String, dynamic> comp) {
-    final compId = comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
+    final compId =
+        comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
     final innerComp = comp['component'] as Map<String, dynamic>? ?? {};
-    final code = (comp['code'] ?? comp['component_key'] ?? innerComp['component_key'] ?? '').toString();
-    final name = (comp['name'] ?? comp['display_name'] ?? innerComp['display_name'] ?? code).toString();
-    final desc = (comp['description'] ?? innerComp['description'] ?? '').toString();
+    final code = (comp['code'] ??
+            comp['component_key'] ??
+            innerComp['component_key'] ??
+            '')
+        .toString();
+    final name = (comp['name'] ??
+            comp['display_name'] ??
+            innerComp['display_name'] ??
+            code)
+        .toString();
+    final desc =
+        (comp['description'] ?? innerComp['description'] ?? '').toString();
     final isMandatory = comp['is_mandatory'] == true;
-    final offeringMode = comp['offering_mode']?.toString() ?? (comp['provision_mode'] == 'CUSTOMER_ARRANGED' ? 'CUSTOMER_ARRANGED' : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+    final offeringMode = comp['offering_mode']?.toString() ??
+        (comp['provision_mode'] == 'CUSTOMER_ARRANGED'
+            ? 'CUSTOMER_ARRANGED'
+            : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
     if (offeringMode == 'NOT_OFFERED' || comp['is_offered'] == false) {
       return const SizedBox.shrink();
     }
 
     final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
-    final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' || comp['provision_mode'] == 'CUSTOMER_ARRANGED';
-    final isOptional = offeringMode == 'OPTIONAL_ADDON';
-    final isSelected = isIncluded || isCustomerArranged || _selectedComponentIds.contains(compId);
+    final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
+        comp['provision_mode'] == 'CUSTOMER_ARRANGED';
+    final isSelected = isIncluded ||
+        isCustomerArranged ||
+        _selectedComponentIds.contains(compId);
 
-    final pType = comp['pricing_type']?.toString() ?? innerComp['pricing_type']?.toString() ?? 'fixed_flat';
+    final pType = comp['pricing_type']?.toString() ??
+        innerComp['pricing_type']?.toString() ??
+        'fixed_flat';
     final pricingConfig = comp['pricing_config'] as Map<String, dynamic>? ?? {};
-    final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ?? ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ?? 0.0;
-    final rate = (pricingConfig['unit_rate'] ?? pricingConfig['per_km_rate'] ?? comp['rate']) as num? ?? 0.0;
-    final serviceRadius = (comp['service_radius_km'] as num?)?.toDouble() ?? 25.0;
+    final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ??
+        ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ??
+        0.0;
+    final rate = (pricingConfig['unit_rate'] ??
+            pricingConfig['per_km_rate'] ??
+            comp['rate']) as num? ??
+        0.0;
+    final serviceRadius =
+        (comp['service_radius_km'] as num?)?.toDouble() ?? 25.0;
 
-    final allFields = (comp['requirement_fields'] as List? ?? []).cast<Map<String, dynamic>>();
+    final allFields = (comp['requirement_fields'] as List? ?? [])
+        .cast<Map<String, dynamic>>();
     final fields = allFields.where((f) {
       final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
       if (isCustomerArranged) {
@@ -653,9 +735,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: Colors.green.shade50.withOpacity(0.35),
+          color: Colors.green.shade50.withValues(alpha: 0.35),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTheme.primaryGreen.withOpacity(0.5), width: 1.5),
+          border: Border.all(
+              color: AppTheme.primaryGreen.withValues(alpha: 0.5), width: 1.5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -688,15 +771,22 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       children: [
                         Row(
                           children: [
-                            Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            Text(name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14)),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.green.shade100,
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: const Text('INCLUDED IN BASE PRICE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark)),
+                              child: const Text('INCLUDED IN BASE PRICE',
+                                  style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryGreenDark)),
                             ),
                           ],
                         ),
@@ -705,15 +795,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                           code.contains('transport')
                               ? 'Delivery up to ${serviceRadius.toInt()} km is fully included in the listing price. Customer pays ₹0 extra at checkout.'
                               : 'Included in your base product price. ₹0 extra charge.',
-                          style: const TextStyle(fontSize: 11, color: AppTheme.primaryGreenDark),
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.primaryGreenDark),
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: Colors.green.shade100, borderRadius: BorderRadius.circular(6)),
-                    child: const Text('₹0 Extra', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark)),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                        color: Colors.green.shade100,
+                        borderRadius: BorderRadius.circular(6)),
+                    child: const Text('₹0 Extra',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryGreenDark)),
                   ),
                 ],
               ),
@@ -725,7 +823,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Delivery / Details for $name:', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark)),
+                    Text('Delivery / Details for $name:',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryGreenDark)),
                     const SizedBox(height: 8),
                     ...fields.map((f) => _buildRequirementField(compId, f)),
                   ],
@@ -742,7 +844,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       return Container(
         margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
-          color: Colors.blue.shade50.withOpacity(0.35),
+          color: Colors.blue.shade50.withValues(alpha: 0.35),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.blue.shade300, width: 1.5),
         ),
@@ -777,17 +879,25 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       children: [
                         Row(
                           children: [
-                            Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black87)),
+                            Text(name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                    color: Colors.black87)),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.blue.shade100,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 'CUSTOMER RESPONSIBILITY / SELF-ARRANGED',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.amber.shade900),
                               ),
                             ),
                           ],
@@ -795,18 +905,24 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         const SizedBox(height: 3),
                         Text(
                           'Service without vendor $name: The vendor does not provide $name for this service. You are responsible for sending your own transport to pick up materials from the vendor premises.',
-                          style: TextStyle(fontSize: 11, color: Colors.blue.shade900),
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.blue.shade900),
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.blue.shade100,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Text('₹0 Vendor Fee', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
+                    child: const Text('₹0 Vendor Fee',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue)),
                   ),
                 ],
               ),
@@ -820,7 +936,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   children: [
                     Text(
                       '$name Details:',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade900),
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue.shade900),
                     ),
                     const SizedBox(height: 8),
                     ...fields.map((f) => _buildRequirementField(compId, f)),
@@ -835,7 +954,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
     // 3. OPTIONAL ADD-ON Component Card
     String priceTag = 'Free';
-    final compCosts = (_liveQuote?['component_costs'] as Map<String, dynamic>?) ?? {};
+    final compCosts =
+        (_liveQuote?['component_costs'] as Map<String, dynamic>?) ?? {};
     final quotedCost = (compCosts[code] as num?)?.toDouble();
 
     if (quotedCost != null && quotedCost > 0) {
@@ -855,7 +975,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isSelected ? AppTheme.primaryGreen.withOpacity(0.04) : Colors.white,
+        color: isSelected
+            ? AppTheme.primaryGreen.withValues(alpha: 0.04)
+            : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade300,
@@ -878,14 +1000,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
-                      color: isSelected ? AppTheme.primaryGreen : Colors.black87,
+                      color:
+                          isSelected ? AppTheme.primaryGreen : Colors.black87,
                     ),
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppTheme.primaryGreen.withOpacity(0.1) : Colors.grey.shade100,
+                    color: isSelected
+                        ? AppTheme.primaryGreen.withValues(alpha: 0.1)
+                        : Colors.grey.shade100,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -893,14 +1019,20 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: isSelected ? AppTheme.primaryGreenDark : Colors.black87,
+                      color: isSelected
+                          ? AppTheme.primaryGreenDark
+                          : Colors.black87,
                     ),
                   ),
                 ),
               ],
             ),
-            subtitle: desc.isNotEmpty ? Text(desc, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)) : null,
-            onChanged: (val) => _onComponentToggled(compId, val, isMandatory, offeringMode),
+            subtitle: desc.isNotEmpty
+                ? Text(desc,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600))
+                : null,
+            onChanged: (val) =>
+                _onComponentToggled(compId, val, isMandatory, offeringMode),
           ),
 
           // Dynamic requirements inputs if component selected
@@ -913,7 +1045,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 children: [
                   Text(
                     'Details for $name:',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 8),
                   ...fields.map((f) => _buildRequirementField(compId, f)),
@@ -934,7 +1069,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final placeholder = field['placeholder']?.toString() ?? '';
     final helpText = field['help_text']?.toString() ?? '';
     final options = (field['options'] is List)
-        ? (field['options'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        ? (field['options'] as List)
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList()
         : <String>[];
     final inputKey = '${compId}_$key';
 
@@ -950,11 +1088,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     if (fType == 'boolean') {
       final currentVal = _customerInputs[inputKey] == true;
       return SwitchListTile(
-        title: Text('$label${isReq ? ' *' : ''}', style: const TextStyle(fontSize: 13)),
-        subtitle: helpText.isNotEmpty ? Text(helpText, style: const TextStyle(fontSize: 11)) : null,
+        title: Text('$label${isReq ? ' *' : ''}',
+            style: const TextStyle(fontSize: 13)),
+        subtitle: helpText.isNotEmpty
+            ? Text(helpText, style: const TextStyle(fontSize: 11))
+            : null,
         value: currentVal,
         dense: true,
-        activeColor: AppTheme.primaryGreen,
+        activeThumbColor: AppTheme.primaryGreen,
         onChanged: (val) => _updateCustomerInput(compId, key, val),
       );
     }
@@ -965,9 +1106,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: DropdownButtonFormField<String>(
-          value: val,
+          initialValue: val,
           decoration: decoration,
-          items: options.map((opt) => DropdownMenuItem(value: opt, child: Text(opt, style: const TextStyle(fontSize: 13)))).toList(),
+          items: options
+              .map((opt) => DropdownMenuItem(
+                  value: opt,
+                  child: Text(opt, style: const TextStyle(fontSize: 13))))
+              .toList(),
           onChanged: (v) {
             if (v != null) _updateCustomerInput(compId, key, v);
           },
@@ -988,15 +1133,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               lastDate: DateTime.now().add(const Duration(days: 365)),
             );
             if (picked != null) {
-              final formatted = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+              final formatted =
+                  '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
               _updateCustomerInput(compId, key, formatted);
             }
           },
           child: InputDecorator(
-            decoration: decoration.copyWith(suffixIcon: const Icon(Icons.calendar_today, size: 16)),
+            decoration: decoration.copyWith(
+                suffixIcon: const Icon(Icons.calendar_today, size: 16)),
             child: Text(
-              curStr.isNotEmpty ? curStr : (placeholder.isNotEmpty ? placeholder : 'Select date'),
-              style: TextStyle(fontSize: 13, color: curStr.isNotEmpty ? Colors.black87 : Colors.grey.shade600),
+              curStr.isNotEmpty
+                  ? curStr
+                  : (placeholder.isNotEmpty ? placeholder : 'Select date'),
+              style: TextStyle(
+                  fontSize: 13,
+                  color: curStr.isNotEmpty
+                      ? Colors.black87
+                      : Colors.grey.shade600),
             ),
           ),
         ),
@@ -1018,10 +1171,17 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             }
           },
           child: InputDecorator(
-            decoration: decoration.copyWith(suffixIcon: const Icon(Icons.access_time, size: 16)),
+            decoration: decoration.copyWith(
+                suffixIcon: const Icon(Icons.access_time, size: 16)),
             child: Text(
-              curStr.isNotEmpty ? curStr : (placeholder.isNotEmpty ? placeholder : 'Select time'),
-              style: TextStyle(fontSize: 13, color: curStr.isNotEmpty ? Colors.black87 : Colors.grey.shade600),
+              curStr.isNotEmpty
+                  ? curStr
+                  : (placeholder.isNotEmpty ? placeholder : 'Select time'),
+              style: TextStyle(
+                  fontSize: 13,
+                  color: curStr.isNotEmpty
+                      ? Colors.black87
+                      : Colors.grey.shade600),
             ),
           ),
         ),
@@ -1047,7 +1207,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       padding: const EdgeInsets.only(bottom: 8),
       child: TextFormField(
         initialValue: _customerInputs[inputKey]?.toString(),
-        keyboardType: fType == 'phone' ? TextInputType.phone : TextInputType.text,
+        keyboardType:
+            fType == 'phone' ? TextInputType.phone : TextInputType.text,
         decoration: decoration,
         onChanged: (val) => _updateCustomerInput(compId, key, val),
       ),
@@ -1055,12 +1216,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   Widget _buildQuotationCard(double displayTotal, String pricingUnit) {
-    final lineItems = (_liveQuote?['line_items'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final compCosts = _liveQuote?['component_costs'] as Map<String, dynamic>? ?? {};
+    final lineItems =
+        (_liveQuote?['line_items'] as List?)?.cast<Map<String, dynamic>>() ??
+            [];
+    final compCosts =
+        _liveQuote?['component_costs'] as Map<String, dynamic>? ?? {};
     final surcharges = _liveQuote?['surcharges'] as Map<String, dynamic>? ?? {};
-    final platformFee = (_liveQuote?['platform_fee'] as num?)?.toDouble() ?? 0.0;
+    final platformFee =
+        (_liveQuote?['platform_fee'] as num?)?.toDouble() ?? 0.0;
     final taxAmount = (_liveQuote?['tax_amount'] as num?)?.toDouble() ?? 0.0;
-    final basePrice = (_liveQuote?['base_material_price'] as num?)?.toDouble() ?? (_quantity * _unitPrice);
+    final basePrice =
+        (_liveQuote?['base_material_price'] as num?)?.toDouble() ??
+            (_quantity * _unitPrice);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1083,12 +1250,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryGreen),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppTheme.primaryGreen),
                 ),
             ],
           ),
           const SizedBox(height: 10),
-
           if (lineItems.isNotEmpty) ...[
             ...lineItems.map((item) {
               final title = item['title']?.toString() ?? '';
@@ -1105,11 +1272,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         children: [
                           Text(title, style: const TextStyle(fontSize: 13)),
                           if (desc.isNotEmpty)
-                            Text(desc, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                            Text(desc,
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.grey.shade600)),
                         ],
                       ),
                     ),
-                    Text('₹${sub.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                    Text('₹${sub.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w500)),
                   ],
                 ),
               );
@@ -1120,8 +1291,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Base Material (${_quantity.toInt()} $pricingUnit):', style: const TextStyle(fontSize: 13)),
-                  Text('₹${basePrice.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
+                  Text('Base Material (${_quantity.toInt()} $pricingUnit):',
+                      style: const TextStyle(fontSize: 13)),
+                  Text('₹${basePrice.toStringAsFixed(2)}',
+                      style: const TextStyle(fontSize: 13)),
                 ],
               ),
             ),
@@ -1131,8 +1304,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Service: ${e.key.replaceAll('_', ' ').toUpperCase()}', style: const TextStyle(fontSize: 13)),
-                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
+                    Text('Service: ${e.key.replaceAll('_', ' ').toUpperCase()}',
+                        style: const TextStyle(fontSize: 13)),
+                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 13)),
                   ],
                 ),
               );
@@ -1143,8 +1318,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Surcharge: ${e.key.replaceAll('_', ' ')}', style: const TextStyle(fontSize: 13)),
-                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
+                    Text('Surcharge: ${e.key.replaceAll('_', ' ')}',
+                        style: const TextStyle(fontSize: 13)),
+                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 13)),
                   ],
                 ),
               );
@@ -1155,8 +1332,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Platform Fee (5%):', style: TextStyle(fontSize: 13)),
-                    Text('₹${platformFee.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
+                    const Text('Platform Fee (5%):',
+                        style: TextStyle(fontSize: 13)),
+                    Text('₹${platformFee.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 13)),
                   ],
                 ),
               ),
@@ -1166,13 +1345,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Estimated Taxes & GST (5%):', style: TextStyle(fontSize: 13)),
-                    Text('₹${taxAmount.toStringAsFixed(2)}', style: const TextStyle(fontSize: 13)),
+                    const Text('Estimated Taxes & GST (5%):',
+                        style: TextStyle(fontSize: 13)),
+                    Text('₹${taxAmount.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 13)),
                   ],
                 ),
               ),
           ],
-
           if (_quoteError != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -1180,15 +1360,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
             ),
           ],
-
           const Divider(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Estimated Total:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const Text('Estimated Total:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
               Text(
                 '₹${displayTotal.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.primaryGreen),
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: AppTheme.primaryGreen),
               ),
             ],
           ),

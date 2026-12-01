@@ -30,7 +30,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
   ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
-  int _currentStep = 0; // 0: Basic & Type, 1: Type Fields, 2: Components, 3: Review
+  int _currentStep =
+      0; // 0: Basic & Type, 1: Type Fields, 2: Components, 3: Review
   bool _isSaving = false;
   bool _isLoadingComponents = false;
   bool _showMobilePreview = false;
@@ -134,7 +135,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (existing['available_stock'] != null) {
         _stockCtrl.text = existing['available_stock'].toString();
       }
-      _selectedListingType = existing['listing_type']?.toString() ?? 'direct_order';
+      _selectedListingType =
+          existing['listing_type']?.toString() ?? 'direct_order';
     }
 
     if (widget.lockedMainService != null) {
@@ -188,7 +190,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   List<String> _permittedTypesForNode(Map<String, dynamic> node) {
     final rawList = node['permitted_listing_types'];
     if (rawList is List && rawList.isNotEmpty) {
-      return rawList.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+      return rawList
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList();
     }
     final catType = node['category_type']?.toString().trim() ?? '';
     switch (catType) {
@@ -206,7 +211,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       case 'product_installation':
         return const ['product_installation'];
       case 'hybrid':
-        return const ['product_installation', 'direct_order', 'appointment_booking'];
+        return const [
+          'product_installation',
+          'direct_order',
+          'appointment_booking'
+        ];
       case 'direct_order':
       case 'product_category':
         return const ['direct_order'];
@@ -215,7 +224,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _collectEligibleNodes(Map<String, dynamic> root, {String? prefix}) {
+  List<Map<String, dynamic>> _collectEligibleNodes(Map<String, dynamic> root,
+      {String? prefix}) {
     final List<Map<String, dynamic>> out = [];
     void walk(Map<String, dynamic> node, String? parentPath) {
       if (node['is_active'] == false) return;
@@ -224,7 +234,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final catType = node['category_type']?.toString().trim() ?? '';
       final isContainer = catType == 'container' || catType == 'category_only';
       final permitted = _permittedTypesForNode(node);
-      if (!isContainer && (node['allow_listings'] == true || permitted.isNotEmpty)) {
+      if (!isContainer &&
+          (node['allow_listings'] == true || permitted.isNotEmpty)) {
         final copy = Map<String, dynamic>.from(node);
         copy['display_path'] = path;
         out.add(copy);
@@ -240,7 +251,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     return out;
   }
 
-  Future<void> _loadPermittedComponents(String categoryId, {bool showSpinner = true}) async {
+  Future<void> _loadPermittedComponents(String categoryId,
+      {bool showSpinner = true}) async {
     if (categoryId.isEmpty) return;
     if (showSpinner && mounted) {
       setState(() => _isLoadingComponents = true);
@@ -249,22 +261,28 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final res = await _api.listPermittedComponentsForService(categoryId);
       var items = (res is Map && res['items'] is List)
           ? List<Map<String, dynamic>>.from(
-              (res['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)),
+              (res['items'] as List)
+                  .map((e) => Map<String, dynamic>.from(e as Map)),
             )
           : <Map<String, dynamic>>[];
 
       // Respect subcategory-level Admin component selection in booking_rules['service_components'] if configured
       final rules = _selectedSubcategoryNode?['booking_rules'];
-      if (rules is Map && rules['service_components'] is List && (rules['service_components'] as List).isNotEmpty) {
+      if (rules is Map &&
+          rules['service_components'] is List &&
+          (rules['service_components'] as List).isNotEmpty) {
         final enabledIds = <String>{};
         for (final sc in (rules['service_components'] as List)) {
-          if (sc is Map && sc['is_enabled'] != false && sc['component_id'] != null) {
+          if (sc is Map &&
+              sc['is_enabled'] != false &&
+              sc['component_id'] != null) {
             enabledIds.add(sc['component_id'].toString());
           }
         }
         items = items.where((m) {
           final comp = m['component'] is Map ? m['component'] as Map : {};
-          final cid = comp['id']?.toString() ?? m['component_id']?.toString() ?? '';
+          final cid =
+              comp['id']?.toString() ?? m['component_id']?.toString() ?? '';
           return enabledIds.contains(cid);
         }).toList();
       }
@@ -272,8 +290,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (!mounted) return;
       _componentState.clear();
       for (final m in items) {
-        final comp = (m['component'] is Map) ? Map<String, dynamic>.from(m['component'] as Map) : <String, dynamic>{};
-        final compId = comp['id']?.toString() ?? m['component_id']?.toString() ?? '';
+        final comp = (m['component'] is Map)
+            ? Map<String, dynamic>.from(m['component'] as Map)
+            : <String, dynamic>{};
+        final compId =
+            comp['id']?.toString() ?? m['component_id']?.toString() ?? '';
         if (compId.isEmpty) continue;
 
         final isMandatory = m['is_mandatory'] == true;
@@ -302,7 +323,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           'mapping': m,
           'component': comp,
           'offering_mode': defaultMode,
-          'base_fee_ctrl': TextEditingController(text: fixedPrice > 0 ? fixedPrice.toStringAsFixed(2) : '0'),
+          'base_fee_ctrl': TextEditingController(
+              text: fixedPrice > 0 ? fixedPrice.toStringAsFixed(2) : '0'),
           'rate_ctrl': TextEditingController(text: '0'),
           'radius_ctrl': TextEditingController(text: '25'),
         };
@@ -325,15 +347,40 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   Map<String, dynamic> _typeMeta(String listingType) {
     switch (listingType) {
       case 'appointment_booking':
-        return {'label': 'Bookable Service', 'desc': 'Date, time slots & capacity', 'icon': Icons.calendar_month_outlined, 'color': AppTheme.primaryGreenDark};
+        return {
+          'label': 'Bookable Service',
+          'desc': 'Date, time slots & capacity',
+          'icon': Icons.calendar_month_outlined,
+          'color': AppTheme.primaryGreenDark
+        };
       case 'direct_enquiry':
-        return {'label': 'Enquiry', 'desc': 'Custom quote & consultation', 'icon': Icons.request_quote_outlined, 'color': AppTheme.primaryGreenDark};
+        return {
+          'label': 'Enquiry',
+          'desc': 'Custom quote & consultation',
+          'icon': Icons.request_quote_outlined,
+          'color': AppTheme.primaryGreenDark
+        };
       case 'rental':
-        return {'label': 'Rental', 'desc': 'Hourly, daily or weekly rental', 'icon': Icons.vpn_key_outlined, 'color': AppTheme.primaryGreenDark};
+        return {
+          'label': 'Rental',
+          'desc': 'Hourly, daily or weekly rental',
+          'icon': Icons.vpn_key_outlined,
+          'color': AppTheme.primaryGreenDark
+        };
       case 'product_installation':
-        return {'label': 'Product + Setup', 'desc': 'Product with installation', 'icon': Icons.build_circle_outlined, 'color': AppTheme.primaryGreenDark};
+        return {
+          'label': 'Product + Setup',
+          'desc': 'Product with installation',
+          'icon': Icons.build_circle_outlined,
+          'color': AppTheme.primaryGreenDark
+        };
       default:
-        return {'label': 'Product', 'desc': 'Direct order with MOQ & stock', 'icon': Icons.inventory_2_outlined, 'color': AppTheme.primaryGreenDark};
+        return {
+          'label': 'Product',
+          'desc': 'Direct order with MOQ & stock',
+          'icon': Icons.inventory_2_outlined,
+          'color': AppTheme.primaryGreenDark
+        };
     }
   }
 
@@ -356,9 +403,13 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     for (final st in _componentState.values) {
       final comp = st['component'] as Map<String, dynamic>;
       final mode = st['offering_mode']?.toString() ?? 'NOT_OFFERED';
-      final fee = double.tryParse((st['base_fee_ctrl'] as TextEditingController).text.trim()) ?? 0.0;
+      final fee = double.tryParse(
+              (st['base_fee_ctrl'] as TextEditingController).text.trim()) ??
+          0.0;
       list.add({
-        'name': comp['display_name']?.toString() ?? comp['component_key']?.toString() ?? 'Component',
+        'name': comp['display_name']?.toString() ??
+            comp['component_key']?.toString() ??
+            'Component',
         'offering_mode': mode,
         'fee': fee,
       });
@@ -374,7 +425,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       return;
     }
     if (_selectedSubcategoryNode == null) {
-      setState(() => _error = 'Please select an Admin-approved Category / Subcategory.');
+      setState(() =>
+          _error = 'Please select an Admin-approved Category / Subcategory.');
       return;
     }
     final catId = _selectedSubcategoryNode!['id']?.toString() ?? '';
@@ -393,12 +445,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final serviceRules = <String, dynamic>{
         'is_available': _isAvailable,
       };
-      if (_selectedListingType == 'appointment_booking' || _selectedListingType == 'product_installation') {
+      if (_selectedListingType == 'appointment_booking' ||
+          _selectedListingType == 'product_installation') {
         serviceRules.addAll({
-          'slot_duration_minutes': int.tryParse(_slotDurationCtrl.text.trim()) ?? 60,
-          'booking_capacity': int.tryParse(_bookingCapacityCtrl.text.trim()) ?? 1,
-          'max_advance_booking_days': int.tryParse(_advanceDaysCtrl.text.trim()) ?? 30,
-          'cancellation_lead_hours': int.tryParse(_cancellationHoursCtrl.text.trim()) ?? 12,
+          'slot_duration_minutes':
+              int.tryParse(_slotDurationCtrl.text.trim()) ?? 60,
+          'booking_capacity':
+              int.tryParse(_bookingCapacityCtrl.text.trim()) ?? 1,
+          'max_advance_booking_days':
+              int.tryParse(_advanceDaysCtrl.text.trim()) ?? 30,
+          'cancellation_lead_hours':
+              int.tryParse(_cancellationHoursCtrl.text.trim()) ?? 12,
           'available_days': _availableDays.toList(),
           'available_slots': _availableSlots.toList(),
         });
@@ -411,7 +468,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       } else if (_selectedListingType == 'rental') {
         serviceRules.addAll({
           'rental_duration': _rentalDuration,
-          'security_deposit': double.tryParse(_securityDepositCtrl.text.trim()) ?? 0.0,
+          'security_deposit':
+              double.tryParse(_securityDepositCtrl.text.trim()) ?? 0.0,
           'rental_rules': _rentalRulesCtrl.text.trim(),
         });
       }
@@ -455,9 +513,15 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         final compPayloads = _componentState.entries.map((e) {
           final st = e.value;
           final mode = st['offering_mode']?.toString() ?? 'NOT_OFFERED';
-          final baseFee = double.tryParse((st['base_fee_ctrl'] as TextEditingController).text.trim()) ?? 0.0;
-          final rate = double.tryParse((st['rate_ctrl'] as TextEditingController).text.trim()) ?? 0.0;
-          final radius = double.tryParse((st['radius_ctrl'] as TextEditingController).text.trim()) ?? 25.0;
+          final baseFee = double.tryParse(
+                  (st['base_fee_ctrl'] as TextEditingController).text.trim()) ??
+              0.0;
+          final rate = double.tryParse(
+                  (st['rate_ctrl'] as TextEditingController).text.trim()) ??
+              0.0;
+          final radius = double.tryParse(
+                  (st['radius_ctrl'] as TextEditingController).text.trim()) ??
+              25.0;
           String provMode = 'NOT_APPLICABLE';
           if (mode == 'INCLUDED_IN_BASE' || mode == 'OPTIONAL_ADDON') {
             provMode = 'VENDOR_PROVIDED';
@@ -520,14 +584,19 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         foregroundColor: Colors.white,
         iconTheme: const IconThemeData(color: Colors.white),
         title: Text(
-          widget.existingListing != null ? 'Edit Listing' : 'Create Service Listing',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+          widget.existingListing != null
+              ? 'Edit Listing'
+              : 'Create Service Listing',
+          style: const TextStyle(
+              fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
         ),
         actions: [
           if (MediaQuery.of(context).size.width < 1024)
             TextButton.icon(
               icon: Icon(
-                _showMobilePreview ? Icons.edit_outlined : Icons.visibility_outlined,
+                _showMobilePreview
+                    ? Icons.edit_outlined
+                    : Icons.visibility_outlined,
                 color: Colors.white,
                 size: 18,
               ),
@@ -535,7 +604,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 _showMobilePreview ? 'Back to Form' : 'Preview',
                 style: const TextStyle(color: Colors.white),
               ),
-              onPressed: () => setState(() => _showMobilePreview = !_showMobilePreview),
+              onPressed: () =>
+                  setState(() => _showMobilePreview = !_showMobilePreview),
             ),
         ],
       ),
@@ -564,7 +634,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: [
               const Text(
                 'LISTING SETUP',
-                style: TextStyle(color: AppTheme.textSecondary, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.1),
+                style: TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.1),
               ),
               const SizedBox(height: 16),
               ...List.generate(steps.length, (i) {
@@ -575,9 +649,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: active ? _purpleLight.withValues(alpha: 0.6) : Colors.transparent,
+                      color: active
+                          ? _purpleLight.withValues(alpha: 0.6)
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                       border: active ? Border.all(color: _purple) : null,
                     ),
@@ -585,14 +662,18 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       children: [
                         CircleAvatar(
                           radius: 11,
-                          backgroundColor: active || done ? _purple : Colors.grey.shade300,
+                          backgroundColor:
+                              active || done ? _purple : Colors.grey.shade300,
                           child: done
-                              ? const Icon(Icons.check, size: 13, color: Colors.white)
+                              ? const Icon(Icons.check,
+                                  size: 13, color: Colors.white)
                               : Text(
                                   '${i + 1}',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: active ? Colors.white : AppTheme.textPrimary,
+                                    color: active
+                                        ? Colors.white
+                                        : AppTheme.textPrimary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -603,8 +684,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                             steps[i],
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                              color: active ? AppTheme.primaryGreenDark : AppTheme.textPrimary,
+                              fontWeight:
+                                  active ? FontWeight.bold : FontWeight.w500,
+                              color: active
+                                  ? AppTheme.primaryGreenDark
+                                  : AppTheme.textPrimary,
                             ),
                           ),
                         ),
@@ -648,7 +732,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 children: [
                   Text(
                     'Step ${_currentStep + 1} of ${steps.length}: ${steps[_currentStep]}',
-                    style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.bold, fontSize: 13),
+                    style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13),
                   ),
                 ],
               ),
@@ -664,7 +751,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: _showMobilePreview ? _buildPreviewPanel() : _buildStepCard(steps),
+            child: _showMobilePreview
+                ? _buildPreviewPanel()
+                : _buildStepCard(steps),
           ),
         ),
       ],
@@ -687,7 +776,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       discountType: _discountType,
       discountValue: double.tryParse(_discountValCtrl.text.trim()) ?? 0.0,
       finalPrice: _computedFinalPrice,
-      pricingUnit: _unitCtrl.text.trim().isEmpty ? 'piece' : _unitCtrl.text.trim(),
+      pricingUnit:
+          _unitCtrl.text.trim().isEmpty ? 'piece' : _unitCtrl.text.trim(),
       isAvailable: _isAvailable,
       configuredComponents: _previewComponents,
     );
@@ -714,7 +804,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: Colors.red.shade200),
               ),
-              child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 12.5)),
+              child: Text(_error!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12.5)),
             ),
           if (stepName == 'Basic Info & Type') _buildStep1BasicAndType(),
           if (stepName == 'Service Details') _buildStep2ServiceDetails(),
@@ -730,7 +821,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: [
               if (_currentStep > 0)
                 OutlinedButton(
-                  onPressed: _isSaving ? null : () => setState(() => _currentStep--),
+                  onPressed:
+                      _isSaving ? null : () => setState(() => _currentStep--),
                   child: const Text('Back'),
                 )
               else
@@ -745,19 +837,25 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   ),
                   if (_currentStep < steps.length - 1)
                     ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: _purple, foregroundColor: Colors.white),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: _purple,
+                          foregroundColor: Colors.white),
                       onPressed: () => setState(() => _currentStep++),
                       child: const Text('Continue'),
                     )
                   else
                     ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: _purple, foregroundColor: Colors.white),
-                      onPressed: _isSaving ? null : () => _submit(asDraft: false),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: _purple,
+                          foregroundColor: Colors.white),
+                      onPressed:
+                          _isSaving ? null : () => _submit(asDraft: false),
                       child: _isSaving
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
                           : const Text('Submit for Approval'),
                     ),
@@ -781,7 +879,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Basic Service Information', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const Text('Basic Service Information',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 12),
         TextField(
           controller: _titleCtrl,
@@ -794,7 +893,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _selectedMainService?['id']?.toString(),
+          initialValue: _selectedMainService?['id']?.toString(),
           isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'Approved Category (Main Service) *',
@@ -810,24 +909,30 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               ? null
               : (val) {
                   if (val == null) return;
-                  final match = widget.approvedMainServices.firstWhere((m) => m['id']?.toString() == val);
+                  final match = widget.approvedMainServices
+                      .firstWhere((m) => m['id']?.toString() == val);
                   final subLeaves = _collectEligibleNodes(match);
                   setState(() {
                     _selectedMainService = match;
-                    _selectedSubcategoryNode = subLeaves.isNotEmpty ? subLeaves.first : null;
+                    _selectedSubcategoryNode =
+                        subLeaves.isNotEmpty ? subLeaves.first : null;
                     if (_selectedSubcategoryNode != null) {
-                      final allowed = _permittedTypesForNode(_selectedSubcategoryNode!);
-                      if (allowed.isNotEmpty) _selectedListingType = allowed.first;
+                      final allowed =
+                          _permittedTypesForNode(_selectedSubcategoryNode!);
+                      if (allowed.isNotEmpty) {
+                        _selectedListingType = allowed.first;
+                      }
                     }
                   });
                   if (_selectedSubcategoryNode != null) {
-                    _loadPermittedComponents(_selectedSubcategoryNode!['id']?.toString() ?? '');
+                    _loadPermittedComponents(
+                        _selectedSubcategoryNode!['id']?.toString() ?? '');
                   }
                 },
         ),
         const SizedBox(height: 14),
         DropdownButtonFormField<String>(
-          value: _selectedSubcategoryNode?['id']?.toString(),
+          initialValue: _selectedSubcategoryNode?['id']?.toString(),
           isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'Subcategory / Service Node *',
@@ -837,18 +942,22 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               .map((n) => DropdownMenuItem<String>(
                     value: n['id']?.toString(),
                     child: Text(
-                      n['display_path']?.toString() ?? n['name']?.toString() ?? 'Node',
+                      n['display_path']?.toString() ??
+                          n['name']?.toString() ??
+                          'Node',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ))
               .toList(),
           onChanged: (val) {
             if (val == null) return;
-            final match = eligibleNodes.firstWhere((n) => n['id']?.toString() == val);
+            final match =
+                eligibleNodes.firstWhere((n) => n['id']?.toString() == val);
             final allowed = _permittedTypesForNode(match);
             setState(() {
               _selectedSubcategoryNode = match;
-              if (allowed.isNotEmpty && !allowed.contains(_selectedListingType)) {
+              if (allowed.isNotEmpty &&
+                  !allowed.contains(_selectedListingType)) {
                 _selectedListingType = allowed.first;
               }
             });
@@ -856,7 +965,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           },
         ),
         const SizedBox(height: 16),
-        const Text('Permitted Service Type *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        const Text('Permitted Service Type *',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         const SizedBox(height: 4),
         const Text(
           'Only service types permitted by Admin for this category are shown.',
@@ -864,7 +974,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         ),
         const SizedBox(height: 8),
         if (permittedTypes.isEmpty)
-          const Text('No listing types permitted for this node.', style: TextStyle(color: Colors.red, fontSize: 12))
+          const Text('No listing types permitted for this node.',
+              style: TextStyle(color: Colors.red, fontSize: 12))
         else
           Wrap(
             spacing: 10,
@@ -881,19 +992,28 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   decoration: BoxDecoration(
                     color: selected ? _purpleLight : Colors.grey.shade50,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: selected ? _purple : Colors.grey.shade300, width: selected ? 1.5 : 1),
+                    border: Border.all(
+                        color: selected ? _purple : Colors.grey.shade300,
+                        width: selected ? 1.5 : 1),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(meta['icon'] as IconData, color: selected ? _purple : meta['color'] as Color, size: 20),
+                      Icon(meta['icon'] as IconData,
+                          color: selected ? _purple : meta['color'] as Color,
+                          size: 20),
                       const SizedBox(height: 6),
                       Text(
                         meta['label'] as String,
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: selected ? _purple : _navy),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                            color: selected ? _purple : _navy),
                       ),
                       const SizedBox(height: 2),
-                      Text(meta['desc'] as String, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                      Text(meta['desc'] as String,
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey.shade600)),
                     ],
                   ),
                 ),
@@ -926,7 +1046,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             ),
             const SizedBox(width: 8),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: _purple, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: _purple, foregroundColor: Colors.white),
               onPressed: () {
                 final url = _imageUrlCtrl.text.trim();
                 if (url.isNotEmpty) {
@@ -947,7 +1068,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             runSpacing: 8,
             children: _images
                 .map((url) => Chip(
-                      label: Text(url.split('/').last, overflow: TextOverflow.ellipsis),
+                      label: Text(url.split('/').last,
+                          overflow: TextOverflow.ellipsis),
                       onDeleted: () => setState(() => _images.remove(url)),
                     ))
                 .toList(),
@@ -966,23 +1088,29 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 12),
-        if (_selectedListingType == 'direct_order' || _selectedListingType == 'product_installation') ...[
+        if (_selectedListingType == 'direct_order' ||
+            _selectedListingType == 'product_installation') ...[
           ResponsiveRowColumn(
             spacing: 12,
             children: [
               Expanded(
                 child: TextField(
                   controller: _regularPriceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Selling Price (₹) *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Selling Price (₹) *',
+                      border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
                 child: TextField(
                   controller: _unitCtrl,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Pricing Unit *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Pricing Unit *',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],
@@ -993,11 +1121,13 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _discountType,
-                  decoration: const InputDecoration(labelText: 'Discount Type', border: OutlineInputBorder()),
+                  initialValue: _discountType,
+                  decoration: const InputDecoration(
+                      labelText: 'Discount Type', border: OutlineInputBorder()),
                   items: const [
                     DropdownMenuItem(value: 'none', child: Text('None')),
-                    DropdownMenuItem(value: 'percentage', child: Text('% Percent')),
+                    DropdownMenuItem(
+                        value: 'percentage', child: Text('% Percent')),
                     DropdownMenuItem(value: 'fixed', child: Text('₹ Fixed')),
                   ],
                   onChanged: (v) => setState(() => _discountType = v ?? 'none'),
@@ -1006,9 +1136,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               Expanded(
                 child: TextField(
                   controller: _discountValCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Discount Value', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Discount Value',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],
@@ -1020,15 +1153,21 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               Expanded(
                 child: TextField(
                   controller: _moqCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Minimum Order Quantity', border: OutlineInputBorder()),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'Minimum Order Quantity',
+                      border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
                 child: TextField(
                   controller: _stockCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Stock Available', border: OutlineInputBorder()),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'Stock Available',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],
@@ -1040,16 +1179,21 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               Expanded(
                 child: TextField(
                   controller: _regularPriceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Booking Price (₹) *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Booking Price (₹) *',
+                      border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
                 child: TextField(
                   controller: _slotDurationCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Booking Duration (mins)', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Booking Duration (mins)',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],
@@ -1062,75 +1206,103 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 child: TextField(
                   controller: _bookingCapacityCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Booking Capacity per Slot', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Booking Capacity per Slot',
+                      border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
                 child: TextField(
                   controller: _advanceDaysCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Advance Booking Window (days)', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Advance Booking Window (days)',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          const Text('Available Days', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+          const Text('Available Days',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
-            children: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) {
+            children:
+                ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) {
               final sel = _availableDays.contains(d);
               return FilterChip(
                 label: Text(d),
                 selected: sel,
-                onSelected: (v) => setState(() => v ? _availableDays.add(d) : _availableDays.remove(d)),
+                onSelected: (v) => setState(
+                    () => v ? _availableDays.add(d) : _availableDays.remove(d)),
               );
             }).toList(),
           ),
           const SizedBox(height: 12),
-          const Text('Available Time Slots', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+          const Text('Available Time Slots',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
-            children: ['09:00 - 12:00', '12:00 - 14:00', '14:00 - 17:00', '17:00 - 20:00'].map((s) {
+            children: [
+              '09:00 - 12:00',
+              '12:00 - 14:00',
+              '14:00 - 17:00',
+              '17:00 - 20:00'
+            ].map((s) {
               final sel = _availableSlots.contains(s);
               return FilterChip(
                 label: Text(s),
                 selected: sel,
-                onSelected: (v) => setState(() => v ? _availableSlots.add(s) : _availableSlots.remove(s)),
+                onSelected: (v) => setState(() =>
+                    v ? _availableSlots.add(s) : _availableSlots.remove(s)),
               );
             }).toList(),
           ),
         ] else if (_selectedListingType == 'direct_enquiry') ...[
           DropdownButtonFormField<String>(
-            value: _enquiryPricingMethod,
-            decoration: const InputDecoration(labelText: 'Enquiry Pricing Mode', border: OutlineInputBorder()),
+            initialValue: _enquiryPricingMethod,
+            decoration: const InputDecoration(
+                labelText: 'Enquiry Pricing Mode',
+                border: OutlineInputBorder()),
             items: const [
-              DropdownMenuItem(value: 'quotation_required', child: Text('Custom Quotation Required')),
-              DropdownMenuItem(value: 'starting_price', child: Text('Starting Price + Custom Quote')),
+              DropdownMenuItem(
+                  value: 'quotation_required',
+                  child: Text('Custom Quotation Required')),
+              DropdownMenuItem(
+                  value: 'starting_price',
+                  child: Text('Starting Price + Custom Quote')),
             ],
-            onChanged: (v) => setState(() => _enquiryPricingMethod = v ?? 'quotation_required'),
+            onChanged: (v) => setState(
+                () => _enquiryPricingMethod = v ?? 'quotation_required'),
           ),
           if (_enquiryPricingMethod == 'starting_price') ...[
             const SizedBox(height: 12),
             TextField(
               controller: _regularPriceCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Starting Price (₹)', border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                  labelText: 'Starting Price (₹)',
+                  border: OutlineInputBorder()),
             ),
           ],
           const SizedBox(height: 12),
           TextField(
             controller: _serviceAreaCtrl,
-            decoration: const InputDecoration(labelText: 'Service Area / Coverage', border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+                labelText: 'Service Area / Coverage',
+                border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _customerInfoReqCtrl,
             maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Customer Information Requirements', border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+                labelText: 'Customer Information Requirements',
+                border: OutlineInputBorder()),
           ),
         ] else if (_selectedListingType == 'rental') ...[
           ResponsiveRowColumn(
@@ -1139,15 +1311,20 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               Expanded(
                 child: TextField(
                   controller: _regularPriceCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(labelText: 'Rental Price (₹) *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                      labelText: 'Rental Price (₹) *',
+                      border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: _rentalDuration,
-                  decoration: const InputDecoration(labelText: 'Pricing Duration', border: OutlineInputBorder()),
+                  initialValue: _rentalDuration,
+                  decoration: const InputDecoration(
+                      labelText: 'Pricing Duration',
+                      border: OutlineInputBorder()),
                   items: const [
                     DropdownMenuItem(value: 'hour', child: Text('Per Hour')),
                     DropdownMenuItem(value: 'day', child: Text('Per Day')),
@@ -1167,13 +1344,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           TextField(
             controller: _securityDepositCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Security Deposit (₹)', border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+                labelText: 'Security Deposit (₹)',
+                border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _rentalRulesCtrl,
             maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Rental Rules & Terms', border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+                labelText: 'Rental Rules & Terms',
+                border: OutlineInputBorder()),
           ),
         ],
         const SizedBox(height: 12),
@@ -1181,7 +1362,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           color: Colors.transparent,
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Listing Available for Ordering / Booking', style: TextStyle(fontSize: 13)),
+            title: const Text('Listing Available for Ordering / Booking',
+                style: TextStyle(fontSize: 13)),
             value: _isAvailable,
             onChanged: (v) => setState(() => _isAvailable = v),
           ),
@@ -1192,12 +1374,15 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
   Widget _buildStep3Components() {
     if (_isLoadingComponents) {
-      return const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
+      return const Center(
+          child: Padding(
+              padding: EdgeInsets.all(24), child: CircularProgressIndicator()));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Admin-Mapped Service Components', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const Text('Admin-Mapped Service Components',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
         const Text(
           'Configure offering modes and pricing within Admin policies. Dynamic requirement fields update based on your selection.',
@@ -1210,7 +1395,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           final comp = st['component'] as Map<String, dynamic>;
           final name = comp['display_name']?.toString() ?? 'Component';
           final mode = st['offering_mode']?.toString() ?? 'NOT_OFFERED';
-          final priceControl = mapping['price_control']?.toString() ?? 'VENDOR_CONFIGURED';
+          final priceControl =
+              mapping['price_control']?.toString() ?? 'VENDOR_CONFIGURED';
           final isMandatory = mapping['is_mandatory'] == true;
           final allowInc = mapping['allow_vendor_inclusion'] != false;
           final allowOpt = mapping['allow_vendor_optional'] != false;
@@ -1219,11 +1405,15 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
           final rawReqFields = comp['requirement_fields'];
           final reqFields = rawReqFields is List
-              ? rawReqFields.whereType<Map>().map((f) => Map<String, dynamic>.from(f)).where((f) {
+              ? rawReqFields
+                  .whereType<Map>()
+                  .map((f) => Map<String, dynamic>.from(f))
+                  .where((f) {
                   final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
                   if (appliesTo == 'ALWAYS') return mode != 'NOT_OFFERED';
                   if (appliesTo == 'WHEN_VENDOR_PROVIDES') {
-                    return mode == 'INCLUDED_IN_BASE' || mode == 'OPTIONAL_ADDON';
+                    return mode == 'INCLUDED_IN_BASE' ||
+                        mode == 'OPTIONAL_ADDON';
                   }
                   if (appliesTo == 'WHEN_CUSTOMER_ARRANGES') {
                     return mode == 'CUSTOMER_ARRANGED';
@@ -1243,7 +1433,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(name,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -1255,7 +1447,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                         selected: mode == 'INCLUDED_IN_BASE',
                         selectedColor: AppTheme.primaryGreenLight,
                         checkmarkColor: AppTheme.primaryGreenDark,
-                        onSelected: (_) => setState(() => st['offering_mode'] = 'INCLUDED_IN_BASE'),
+                        onSelected: (_) => setState(
+                            () => st['offering_mode'] = 'INCLUDED_IN_BASE'),
                       ),
                     if (allowOpt)
                       ChoiceChip(
@@ -1263,7 +1456,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                         selected: mode == 'OPTIONAL_ADDON',
                         selectedColor: AppTheme.primaryGreenLight,
                         checkmarkColor: AppTheme.primaryGreenDark,
-                        onSelected: (_) => setState(() => st['offering_mode'] = 'OPTIONAL_ADDON'),
+                        onSelected: (_) => setState(
+                            () => st['offering_mode'] = 'OPTIONAL_ADDON'),
                       ),
                     if (allowCust)
                       ChoiceChip(
@@ -1271,14 +1465,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                         selected: mode == 'CUSTOMER_ARRANGED',
                         selectedColor: AppTheme.primaryGreenLight,
                         checkmarkColor: AppTheme.primaryGreenDark,
-                        onSelected: (_) => setState(() => st['offering_mode'] = 'CUSTOMER_ARRANGED'),
+                        onSelected: (_) => setState(
+                            () => st['offering_mode'] = 'CUSTOMER_ARRANGED'),
                       ),
                     if (allowExcl)
                       ChoiceChip(
                         label: const Text('Not Offered'),
                         selected: mode == 'NOT_OFFERED',
                         selectedColor: Colors.grey.shade300,
-                        onSelected: (_) => setState(() => st['offering_mode'] = 'NOT_OFFERED'),
+                        onSelected: (_) =>
+                            setState(() => st['offering_mode'] = 'NOT_OFFERED'),
                       ),
                   ],
                 ),
@@ -1286,14 +1482,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   const SizedBox(height: 8),
                   const Text(
                     'Not provided by vendor — customer arranges this and fills the Admin-configured form during booking.',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                    style: TextStyle(
+                        fontSize: 11.5, color: AppTheme.textSecondary),
                   ),
                 ],
-                if (mode == 'OPTIONAL_ADDON' && priceControl == 'VENDOR_CONFIGURED') ...[
+                if (mode == 'OPTIONAL_ADDON' &&
+                    priceControl == 'VENDOR_CONFIGURED') ...[
                   const SizedBox(height: 10),
                   TextField(
                     controller: st['base_fee_ctrl'] as TextEditingController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Add-on Base Fee (₹)',
@@ -1306,7 +1505,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   const SizedBox(height: 10),
                   Text(
                     'Dynamic Fields Shown to Customer (${reqFields.length}):',
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _purple),
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _purple),
                   ),
                   const SizedBox(height: 4),
                   Wrap(
@@ -1336,20 +1538,23 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Review & Submit', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const Text('Review & Submit',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
         const Text(
           'Verify all details before saving as draft or submitting for Admin approval.',
           style: TextStyle(fontSize: 12, color: Colors.grey),
         ),
         const SizedBox(height: 14),
-        _reviewRow('Listing Name', _titleCtrl.text.trim(), () => setState(() => _currentStep = 0)),
+        _reviewRow('Listing Name', _titleCtrl.text.trim(),
+            () => setState(() => _currentStep = 0)),
         _reviewRow(
           'Category / Subcategory',
           _selectedSubcategoryNode?['display_path']?.toString() ?? '-',
           () => setState(() => _currentStep = 0),
         ),
-        _reviewRow('Service Type', meta['label'] as String, () => setState(() => _currentStep = 0)),
+        _reviewRow('Service Type', meta['label'] as String,
+            () => setState(() => _currentStep = 0)),
         _reviewRow(
           'Price',
           '₹${_computedFinalPrice.toStringAsFixed(2)} / ${_unitCtrl.text.trim()}',
@@ -1380,9 +1585,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(label,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 const SizedBox(height: 2),
-                Text(value.isEmpty ? '-' : value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                Text(value.isEmpty ? '-' : value,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 13)),
               ],
             ),
           ),

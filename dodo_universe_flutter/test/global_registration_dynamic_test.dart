@@ -9,8 +9,10 @@ import 'package:dodo_universe/core/auth/go_auth_service.dart';
 import 'package:dodo_universe/screens/provider/global_registration_screen.dart';
 
 void main() {
-  group('GlobalRegistrationScreen - Dynamic Form Loading & Rendering Tests', () {
-    testWidgets('Loads published Admin form and renders all fields dynamically', (tester) async {
+  group('GlobalRegistrationScreen - Dynamic Form Loading & Rendering Tests',
+      () {
+    testWidgets('Loads published Admin form and renders all fields dynamically',
+        (tester) async {
       // Mock published global form with custom fields
       final mockResponse = {
         'success': true,
