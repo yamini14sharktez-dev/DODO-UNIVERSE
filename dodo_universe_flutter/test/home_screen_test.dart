@@ -107,7 +107,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          home: HomeScreen(authService: auth),
+          home: HomeScreen(authService: auth, initialIndex: 3),
         ),
       );
       await tester.pumpAndSettle();
@@ -137,7 +137,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
-          home: HomeScreen(authService: auth),
+          home: HomeScreen(authService: auth, initialIndex: 3),
         ),
       );
       await tester.pumpAndSettle();
@@ -190,6 +190,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
+
+      // Switch to Account tab to view account body actions
+      final accountTab = find.text('Account');
+      await tester.tap(accountTab);
+      await tester.pumpAndSettle();
 
       // Tap body logout button
       final bodyLogoutBtn =

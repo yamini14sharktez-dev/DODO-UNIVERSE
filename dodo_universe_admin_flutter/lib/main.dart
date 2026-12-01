@@ -20,17 +20,34 @@ class _DodoUniverseAdminAppState extends State<DodoUniverseAdminApp> {
   final _authState = AdminAuthState();
 
   @override
+  void initState() {
+    super.initState();
+    _authState.checkSession();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _authState,
       builder: (context, _) {
+        Widget content;
+        if (!_authState.isInitialized) {
+          content = const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(color: AdminTheme.pine700),
+            ),
+          );
+        } else if (_authState.isAuthenticated) {
+          content = AdminShellScreen(authState: _authState);
+        } else {
+          content = LoginScreen(authState: _authState);
+        }
+
         return MaterialApp(
           title: 'DODO Universe – Admin Panel',
           debugShowCheckedModeBanner: false,
           theme: AdminTheme.lightTheme,
-          home: _authState.isAuthenticated
-              ? AdminShellScreen(authState: _authState)
-              : LoginScreen(authState: _authState),
+          home: content,
         );
       },
     );

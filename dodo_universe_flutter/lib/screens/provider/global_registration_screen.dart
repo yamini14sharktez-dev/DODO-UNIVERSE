@@ -3,15 +3,23 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/document_upload_field.dart';
+import 'widgets/location_picker_with_radius.dart';
 
 class GlobalRegistrationScreen extends StatefulWidget {
   final Map<String, dynamic>? initialData;
   final VoidCallback onSaved;
+  final bool isEmbedded;
+  final ApiClient? apiClient;
+  final DocumentFilePicker? documentPicker;
 
   const GlobalRegistrationScreen({
     super.key,
     this.initialData,
     required this.onSaved,
+    this.isEmbedded = false,
+    this.apiClient,
+    this.documentPicker,
   });
 
   @override
@@ -21,7 +29,7 @@ class GlobalRegistrationScreen extends StatefulWidget {
 
 class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
-  ApiClient get _api => GoAuthService.instance.apiClient;
+  ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   bool _isLoadingForm = true;
   bool _isSubmitting = false;
@@ -33,6 +41,18 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
   final Map<String, dynamic> _formValues = {};
   final Map<String, TextEditingController> _controllers = {};
   final List<Map<String, String>> _uploadedDocuments = [];
+  Map<String, dynamic> _businessAddressData = {
+    'shop_building': '',
+    'street': 'Gachibowli Main Road',
+    'street_area': 'Gachibowli Main Road',
+    'city': 'Hyderabad',
+    'state': 'Telangana',
+    'pin_code': '500032',
+    'country': 'India',
+    'latitude': 17.4401,
+    'longitude': 78.3489,
+    'coverage_radius_km': 5.0,
+  };
 
   @override
   void initState() {
@@ -87,7 +107,21 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
 
       // Populate values from initialData (draft or existing profile)
       final d = widget.initialData ?? {};
-      final addr = (d['business_address'] is Map) ? d['business_address'] as Map : {};
+      final addr = (d['business_address'] is Map) ? Map<String, dynamic>.from(d['business_address'] as Map) : <String, dynamic>{};
+      if (addr.isNotEmpty) {
+        _businessAddressData = {
+          'shop_building': addr['shop_building'] ?? '',
+          'street': addr['street'] ?? addr['street_area'] ?? 'Gachibowli Main Road',
+          'street_area': addr['street_area'] ?? addr['street'] ?? 'Gachibowli Main Road',
+          'city': addr['city'] ?? 'Hyderabad',
+          'state': addr['state'] ?? 'Telangana',
+          'pin_code': addr['pin_code'] ?? '500032',
+          'country': addr['country'] ?? 'India',
+          'latitude': (addr['latitude'] as num?)?.toDouble() ?? 17.4401,
+          'longitude': (addr['longitude'] as num?)?.toDouble() ?? 78.3489,
+          'coverage_radius_km': (addr['coverage_radius_km'] as num?)?.toDouble() ?? 5.0,
+        };
+      }
       final fData = (d['form_data'] is Map) ? d['form_data'] as Map : {};
 
       // Seed initial values
@@ -149,11 +183,18 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
       if (d['documents'] is List) {
         for (final doc in d['documents'] as List) {
           if (doc is Map) {
+            final docType = doc['doc_type']?.toString() ?? 'kyc_document';
+            final docUrl = doc['vault_path']?.toString() ?? doc['url']?.toString() ?? '';
             _uploadedDocuments.add({
-              'doc_type': doc['doc_type']?.toString() ?? 'kyc_document',
-              'url': doc['url']?.toString() ?? doc['vault_path']?.toString() ?? '',
+              if (doc['document_id'] != null) 'document_id': doc['document_id'].toString(),
+              'doc_type': docType,
+              'url': docUrl,
+              'vault_path': docUrl,
               'filename': doc['filename']?.toString() ?? 'document.pdf',
             });
+            if (docUrl.isNotEmpty && (_formValues[docType] == null || _formValues[docType].toString().isEmpty)) {
+              _formValues[docType] = docUrl;
+            }
           }
         }
       }
@@ -191,23 +232,19 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
     final locationText = (_formValues['operating_locations']?.toString() ?? 'Hyderabad').trim();
 
     final docs = List<Map<String, String>>.from(_uploadedDocuments);
-    if (docs.isEmpty) {
-      docs.add({
-        'doc_type': 'kyc_document',
-        'url': 'vault/kyc_verified.pdf',
-        'filename': 'kyc_certificate.pdf',
-      });
+
+    final addressObj = Map<String, dynamic>.from(_businessAddressData);
+    if (addressObj['street'] == null || addressObj['street'].toString().isEmpty) {
+      addressObj['street'] = addressText.isNotEmpty ? addressText : 'Gachibowli Main Road';
     }
+    final cityVal = addressObj['city']?.toString() ?? (locationText.isNotEmpty ? locationText : 'Hyderabad');
 
     return {
       'legal_name': legalName,
       'business_name': businessName.isNotEmpty ? businessName : legalName,
       'business_type': businessType,
-      'business_address': {
-        'street': addressText.isNotEmpty ? addressText : 'Campus Operational Hub',
-        'city': locationText,
-      },
-      'operating_locations': [locationText.isNotEmpty ? locationText : 'Hyderabad'],
+      'business_address': addressObj,
+      'operating_locations': [cityVal],
       'contact_phone': contactPhone,
       'contact_email': contactEmail,
       'pan_number': panNumber,
@@ -235,7 +272,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           ),
         );
         widget.onSaved();
-        Navigator.pop(context);
+        if (!widget.isEmbedded && Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -247,10 +286,42 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
   }
 
   Future<void> _submitForm() async {
-    // Validate form fields
+    // 1. Validate form fields
     if (!_formKey.currentState!.validate()) {
       setState(() => _errorMessage = 'Please complete all required fields indicated with *.');
       return;
+    }
+
+    // 2. Validate mandatory business location and coverage radius
+    final lat = (_businessAddressData['latitude'] as num?)?.toDouble();
+    final lng = (_businessAddressData['longitude'] as num?)?.toDouble();
+    final radius = (_businessAddressData['coverage_radius_km'] as num?)?.toDouble() ?? 0.0;
+    final street = (_businessAddressData['street'] ?? _businessAddressData['street_area'] ?? '').toString().trim();
+    final city = (_businessAddressData['city'] ?? '').toString().trim();
+
+    if (lat == null || lng == null || (lat == 0 && lng == 0) || (street.isEmpty && city.isEmpty)) {
+      setState(() => _errorMessage = 'Mandatory: Please select your business store location on OpenStreetMap and confirm the address.');
+      return;
+    }
+    if (radius <= 0) {
+      setState(() => _errorMessage = 'Mandatory: Please select a valid service/delivery coverage radius (> 0 KM) around your store.');
+      return;
+    }
+
+    // 3. Validate mandatory file_upload fields
+    for (final f in _fields) {
+      if (f['type'] == 'file_upload' && f['required'] == true) {
+        final fid = f['id']?.toString() ?? '';
+        final label = f['label']?.toString() ?? fid;
+        final hasDoc = _uploadedDocuments.any((d) =>
+            d['doc_type'] == fid &&
+            ((d['vault_path'] ?? d['url'] ?? '').trim().isNotEmpty));
+        final hasVal = (_formValues[fid]?.toString().trim().isNotEmpty ?? false);
+        if (!hasDoc && !hasVal) {
+          setState(() => _errorMessage = 'Mandatory: Please upload "$label" before submitting.');
+          return;
+        }
+      }
     }
 
     setState(() {
@@ -269,7 +340,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           ),
         );
         widget.onSaved();
-        Navigator.pop(context);
+        if (!widget.isEmbedded && Navigator.canPop(context)) {
+          Navigator.pop(context);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -284,20 +357,22 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
-      appBar: AppBar(
-        title: Text(
-          _formTitle,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.save_outlined, size: 18),
-            label: const Text('Save Draft'),
-            onPressed: (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+      appBar: widget.isEmbedded
+          ? null
+          : AppBar(
+              title: Text(
+                _formTitle,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              actions: [
+                TextButton.icon(
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Save Draft'),
+                  onPressed: (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
       body: _isLoadingForm
           ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
           : ResponsiveContainer(
@@ -309,6 +384,117 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (widget.isEmbedded) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _formTitle,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: AppTheme.textPrimary),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Step 1 of 2: Global Business Identity & Operating Service Area',
+                                    style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                              icon: const Icon(Icons.save_outlined, size: 16),
+                              label: const Text('Save Draft', style: TextStyle(fontSize: 12)),
+                              onPressed: (_isLoadingForm || _isSubmitting) ? null : _saveDraft,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                      // Rejection Alert Banner if previously rejected
+                      if (widget.initialData?['rejection_reason'] != null &&
+                          widget.initialData!['rejection_reason'].toString().isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.red.shade300),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.error_outline, color: Colors.red.shade800, size: 24),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Registration Needs Correction',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.red.shade900),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Reason from Admin: ${widget.initialData!['rejection_reason']}',
+                                      style: TextStyle(fontSize: 13, color: Colors.red.shade800, height: 1.3),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    const Text(
+                                      'Please review and update the relevant details below, then click "Submit for Admin Approval" to resubmit.',
+                                      style: TextStyle(fontSize: 11, color: Colors.black87),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      // Correction Request Banner
+                      if (widget.initialData?['correction_notes'] != null &&
+                          widget.initialData!['correction_notes'].toString().isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.amber.shade400),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.rule_folder_outlined, color: Colors.amber.shade900, size: 24),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Field Corrections Requested',
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.amber.shade900),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Admin Notes: ${widget.initialData!['correction_notes']}',
+                                      style: TextStyle(fontSize: 13, color: Colors.amber.shade900, height: 1.3),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       // Header card
                       Container(
                         width: double.infinity,
@@ -393,10 +579,26 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                             ),
                             const SizedBox(height: 20),
 
-                            // Dynamically render each field configured in the Admin Form Builder
-                            ..._fields.map((f) => _buildDynamicField(f)),
+                            // Dynamically render each field configured in the Admin Form Builder (excluding raw text operating_address)
+                            ..._fields
+                                .where((f) => f['id'] != 'operating_address' && f['id'] != 'operating_locations')
+                                .map((f) => _buildDynamicField(f)),
                           ],
                         ),
+                      ),
+
+                      const SizedBox(height: 24),
+
+                      // Interactive Location Map & Service Coverage Radius
+                      LocationPickerWithRadius(
+                        initialAddress: _businessAddressData,
+                        onAddressChanged: (addr) {
+                          _businessAddressData = addr;
+                          _formValues['operating_address'] = addr['formatted_address'] ?? addr['street'];
+                          _formValues['latitude'] = addr['latitude'];
+                          _formValues['longitude'] = addr['longitude'];
+                          _formValues['coverage_radius_km'] = addr['coverage_radius_km'];
+                        },
                       ),
 
                       const SizedBox(height: 30),
@@ -695,99 +897,52 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         );
 
       case 'file_upload':
-        final hasUploaded = _uploadedDocuments.any((doc) => doc['doc_type'] == id || doc['doc_type'] == 'kyc_document');
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(displayLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceMuted,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: hasUploaded ? AppTheme.primaryGreen : Colors.grey.shade400, width: 1.5),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: hasUploaded ? AppTheme.primaryGreenLight : Colors.grey.shade200,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        hasUploaded ? Icons.check_circle : Icons.upload_file,
-                        color: hasUploaded ? AppTheme.primaryGreen : Colors.grey.shade700,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            hasUploaded ? 'Document Attached' : (placeholder.isNotEmpty ? placeholder : 'Upload $label'),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                              color: hasUploaded ? AppTheme.primaryGreen : AppTheme.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            hasUploaded ? 'Verified file ready for submission (PDF, PNG, JPG)' : 'Supported: PDF, JPG, PNG (Max 5MB)',
-                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: hasUploaded ? Colors.grey.shade200 : AppTheme.primaryGreen,
-                        foregroundColor: hasUploaded ? Colors.black87 : Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      ),
-                      icon: Icon(hasUploaded ? Icons.refresh : Icons.cloud_upload_outlined, size: 16),
-                      label: Text(hasUploaded ? 'Replace' : 'Upload'),
-                      onPressed: () {
-                        // Simulate or attach file
-                        setState(() {
-                          _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
-                          final docItem = {
-                            'doc_type': id,
-                            'url': 'vault/${id}_sample.pdf',
-                            'filename': '${id}_document.pdf',
-                          };
-                          _uploadedDocuments.add(docItem);
-                          _formValues[id] = docItem['url'];
-                        });
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('$label uploaded successfully!'),
-                            backgroundColor: AppTheme.primaryGreen,
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+        final attachedDoc = _uploadedDocuments.firstWhere(
+          (doc) => doc['doc_type'] == id,
+          orElse: () => const <String, String>{},
+        );
+        final hasUploaded = (attachedDoc['vault_path'] ?? attachedDoc['url'] ?? '').trim().isNotEmpty ||
+            (_formValues[id]?.toString().trim().isNotEmpty ?? false);
+        final rawAllowed = field['allowed_extensions'];
+        final allowedExts = rawAllowed is List
+            ? rawAllowed.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList()
+            : null;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DocumentUploadField(
+              fieldId: id,
+              label: label,
+              isRequired: required,
+              placeholder: placeholder,
+              allowedExtensions: allowedExts,
+              attachedDocument: attachedDoc,
+              fallbackPath: _formValues[id]?.toString(),
+              apiClient: _api,
+              documentPicker: widget.documentPicker,
+              onUploaded: (docRecord) {
+                setState(() {
+                  _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
+                  _uploadedDocuments.add(docRecord);
+                  _formValues[id] = docRecord['vault_path'] ?? docRecord['url'] ?? '';
+                });
+              },
+              onRemoved: () {
+                setState(() {
+                  _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
+                  _formValues[id] = '';
+                });
+              },
+            ),
+            if (required && !hasUploaded)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12, left: 4),
+                child: Text(
+                  '* $label document upload is required for submission',
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 11),
                 ),
               ),
-              if (required && !hasUploaded)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, left: 4),
-                  child: Text(
-                    '* $label document upload is required for submission',
-                    style: TextStyle(color: Colors.red.shade700, fontSize: 11),
-                  ),
-                ),
-            ],
-          ),
+          ],
         );
 
       case 'text':

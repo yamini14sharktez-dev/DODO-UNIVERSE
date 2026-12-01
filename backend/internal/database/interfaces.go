@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -26,18 +27,27 @@ type Store interface {
 	Admin() AdminRepository
 	Vendor() VendorRepository
 	Orders() OrderRepository
+	Packages() PackageRepository
 	WithTx(ctx context.Context, fn func(tx Store) error) error
 	Close() error
 	Ping(ctx context.Context) error
 }
 
-// UserRepository handles persistence for user accounts.
+// UserRepository handles persistence for user accounts and customer address books.
 type UserRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	FindByPhone(ctx context.Context, phone string) (*models.User, error)
 	FindByEmail(ctx context.Context, email string) (*models.User, error)
 	Create(ctx context.Context, user *models.User) error
 	Update(ctx context.Context, user *models.User) error
+
+	// Customer Addresses
+	ListCustomerAddresses(ctx context.Context, customerID uuid.UUID) ([]*models.CustomerAddress, error)
+	GetCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) (*models.CustomerAddress, error)
+	CreateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error
+	UpdateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error
+	DeleteCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error
+	SetDefaultCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error
 }
 
 // PendingRegistrationRepository manages unverified registration sessions.
@@ -97,9 +107,18 @@ type AdminRepository interface {
 	ListVendorApplications(ctx context.Context, status string, limit, offset int) ([]*models.VendorApplication, int64, error)
 	GetVendorApplication(ctx context.Context, id uuid.UUID) (*models.VendorApplication, error)
 	UpdateVendorApplication(ctx context.Context, app *models.VendorApplication) error
+	DeleteVendorApplication(ctx context.Context, id uuid.UUID) error
 	ListGlobalVendorRegistrations(ctx context.Context, status string, limit, offset int) ([]*models.GlobalVendorRegistration, int64, error)
 	GetGlobalVendorRegistration(ctx context.Context, id uuid.UUID) (*models.GlobalVendorRegistration, error)
 	ReviewGlobalVendorRegistration(ctx context.Context, id uuid.UUID, status, rejectionReason, reviewNotes string, adminID uuid.UUID) error
+	SuspendGlobalVendorRegistration(ctx context.Context, id uuid.UUID, reason string, adminID uuid.UUID) error
+	UnsuspendGlobalVendorRegistration(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error
+	RequestGlobalVendorCorrection(ctx context.Context, req *models.GlobalVendorCorrectionRequest) error
+	ListGlobalVendorCorrections(ctx context.Context, registrationID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error)
+	ReviewGlobalVendorCorrection(ctx context.Context, correctionID uuid.UUID, confirmed bool, adminID uuid.UUID) error
+	DirectEditGlobalVendorRegistration(ctx context.Context, registrationID uuid.UUID, reason string, changes map[string]interface{}, adminID uuid.UUID, adminName string) error
+	ListGlobalVendorHistory(ctx context.Context, registrationID uuid.UUID) ([]*models.GlobalVendorRegistrationHistory, error)
+	TriggerGlobalFormReverification(ctx context.Context, formVersion int, deadline *time.Time, reason string, adminID uuid.UUID) (int, error)
 	ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error)
 	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error)
 	RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error
@@ -111,13 +130,23 @@ type AdminRepository interface {
 	DeleteCategory(ctx context.Context, id uuid.UUID) error
 
 	// 6. Dynamic Form Definitions
+	ListFormDefinitions(ctx context.Context) ([]*models.FormDefinition, error)
 	GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error)
+	GetComponentFormDefinition(ctx context.Context, componentID uuid.UUID) (*models.FormDefinition, error)
 	SaveFormDefinition(ctx context.Context, form *models.FormDefinition) error
+	UpdateFormStatus(ctx context.Context, formID uuid.UUID, status string) error
 
 	// 7. Products & Listings
 	ListListings(ctx context.Context, status string, limit, offset int) ([]*models.ProductListing, int64, error)
+	GetListing(ctx context.Context, id uuid.UUID) (*models.ProductListing, error)
+	CreateListing(ctx context.Context, listing *models.ProductListing) error
+	UpdateListing(ctx context.Context, id uuid.UUID, listing *models.ProductListing) error
+	DeleteListing(ctx context.Context, id uuid.UUID) error
 	UpdateListingApproval(ctx context.Context, id uuid.UUID, status string) error
+	UpdateListingApprovalWithNotes(ctx context.Context, id uuid.UUID, status, notes string) error
 	UpdateListingActiveStatus(ctx context.Context, id uuid.UUID, isActive bool) error
+	AddListingImage(ctx context.Context, id uuid.UUID, imageURL string) error
+	RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string) error
 
 	// 8. Bookings & Orders
 	ListOrders(ctx context.Context, status string, search string, limit, offset int) ([]*models.AdminOrder, int64, error)
@@ -140,6 +169,16 @@ type AdminRepository interface {
 	// 12. Settings
 	GetSettings(ctx context.Context) (map[string]interface{}, error)
 	UpdateSetting(ctx context.Context, key string, val interface{}, adminID uuid.UUID) error
+
+	// 13. Notifications
+	ListNotifications(ctx context.Context, limit, offset int) ([]*models.AdminNotification, int64, error)
+	CreateNotification(ctx context.Context, notif *models.AdminNotification) error
+	MarkNotificationRead(ctx context.Context, id uuid.UUID) error
+
+	// 14. Listing & Price Change Requests
+	ListListingUpdateRequests(ctx context.Context, status string, limit, offset int) ([]*models.ListingUpdateRequest, int64, error)
+	GetListingUpdateRequest(ctx context.Context, id uuid.UUID) (*models.ListingUpdateRequest, error)
+	ReviewListingUpdateRequest(ctx context.Context, id uuid.UUID, status, adminNotes string, adminID uuid.UUID) error
 }
 
 // VendorRepository provides vendor-facing data access for onboarding and service applications.
@@ -149,6 +188,7 @@ type VendorRepository interface {
 	SubmitGlobalVendorRegistration(ctx context.Context, reg *models.GlobalVendorRegistration) error
 	GetGlobalVendorForm(ctx context.Context) (*models.FormDefinition, error)
 	ListAvailableMainServices(ctx context.Context) ([]*models.ServiceCategory, error)
+	GetServiceCategoryByID(ctx context.Context, id uuid.UUID) (*models.ServiceCategory, error)
 	GetServiceForm(ctx context.Context, serviceID uuid.UUID) (*models.FormDefinition, error)
 	CreateServiceApplication(ctx context.Context, app *models.VendorApplication) error
 	ListVendorServiceApplications(ctx context.Context, userID uuid.UUID) ([]*models.VendorApplication, error)
@@ -158,6 +198,16 @@ type VendorRepository interface {
 	GetRootServiceAncestor(ctx context.Context, categoryID uuid.UUID) (uuid.UUID, error)
 	CreateListing(ctx context.Context, listing *models.ProductListing) error
 	ListVendorListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error)
+	GetListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error)
+	CreateListingUpdateRequest(ctx context.Context, req *models.ListingUpdateRequest) error
+	ListVendorListingUpdateRequests(ctx context.Context, vendorID uuid.UUID) ([]*models.ListingUpdateRequest, error)
+	ListVendorNotifications(ctx context.Context, userID uuid.UUID) ([]*models.VendorNotification, error)
+	CreateNotification(ctx context.Context, n *models.VendorNotification) error
+	MarkVendorNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error
+	MarkAllVendorNotificationsRead(ctx context.Context, userID uuid.UUID) error
+	ListPendingCorrectionsForVendor(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error)
+	SubmitVendorCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error
+	ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, reg *models.GlobalVendorRegistration) error
 }
 
 // OrderRepository handles commercial product orders, service bookings, and append-only status trails.
@@ -171,4 +221,67 @@ type OrderRepository interface {
 	TransitionBookingStatus(ctx context.Context, bookingID uuid.UUID, fromStatus, toStatus string, actorType string, actorID *uuid.UUID, reason string) error
 	RescheduleBooking(ctx context.Context, bookingID uuid.UUID, newDate string, newStart, newEnd time.Time, timezone string, actorType string, actorID *uuid.UUID, reason string) error
 	GetStatusHistory(ctx context.Context, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
+	UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error
 }
+
+// PackageRepository handles persistence for reusable components, dynamic schemas,
+// offerings, multi-vendor master orders, dynamic stage instances, trips, and additional requests.
+type PackageRepository interface {
+	// Service Components
+	CreateServiceComponent(ctx context.Context, comp *models.ServiceComponent) error
+	GetServiceComponent(ctx context.Context, id uuid.UUID) (*models.ServiceComponent, error)
+	GetServiceComponentByKey(ctx context.Context, key string) (*models.ServiceComponent, error)
+	ListServiceComponents(ctx context.Context, onlyActive bool) ([]*models.ServiceComponent, error)
+	UpdateServiceComponent(ctx context.Context, comp *models.ServiceComponent) error
+	DeleteServiceComponent(ctx context.Context, id uuid.UUID) (bool, error)
+
+	// Component Mappings
+	MapComponentToService(ctx context.Context, mapping *models.ServiceComponentMapping) error
+	ListComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error)
+	ListServicesForComponent(ctx context.Context, componentID uuid.UUID) ([]map[string]interface{}, error)
+	RemoveComponentFromService(ctx context.Context, serviceID, componentID uuid.UUID) error
+
+	// Requirement Fields
+	CreateRequirementField(ctx context.Context, field *models.ComponentRequirementField) error
+	ListRequirementFields(ctx context.Context, componentID uuid.UUID) ([]*models.ComponentRequirementField, error)
+	UpdateRequirementField(ctx context.Context, field *models.ComponentRequirementField) error
+	ReorderRequirementFields(ctx context.Context, componentID uuid.UUID, fieldIDs []uuid.UUID) error
+	DeleteRequirementField(ctx context.Context, id uuid.UUID) error
+
+	// Vendor Listing Components
+	SaveVendorListingComponent(ctx context.Context, vlc *models.VendorListingComponent) error
+	ListComponentsForListing(ctx context.Context, listingID uuid.UUID) ([]*models.VendorListingComponent, error)
+
+	// Master Orders
+	CreateMasterOrder(ctx context.Context, mo *models.MasterOrder) error
+	GetMasterOrder(ctx context.Context, id uuid.UUID) (*models.MasterOrder, error)
+	ListCustomerMasterOrders(ctx context.Context, customerID uuid.UUID) ([]*models.MasterOrder, error)
+
+	// Order Selected Components
+	SaveOrderSelectedComponents(ctx context.Context, orderID uuid.UUID, components []*models.OrderSelectedComponent) error
+	ListOrderSelectedComponents(ctx context.Context, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
+
+	// Order Dynamic Stages
+	CreateOrderStageInstances(ctx context.Context, stages []*models.OrderStageInstance) error
+	ListOrderStageInstances(ctx context.Context, orderID uuid.UUID) ([]*models.OrderStageInstance, error)
+	UpdateOrderStageStatus(ctx context.Context, stageID uuid.UUID, status string, completedBy *uuid.UUID, metadata json.RawMessage) error
+
+	// Fulfillment Trips
+	CreateFulfillmentTrip(ctx context.Context, trip *models.OrderFulfillmentTrip) error
+	GetFulfillmentTrip(ctx context.Context, tripID uuid.UUID) (*models.OrderFulfillmentTrip, error)
+	ListFulfillmentTrips(ctx context.Context, orderID uuid.UUID) ([]*models.OrderFulfillmentTrip, error)
+	UpdateFulfillmentTripStatus(ctx context.Context, tripID uuid.UUID, status string, proofPhotos json.RawMessage) error
+
+	// Additional Requests (Foundations for Phase 6)
+	CreateAdditionalRequest(ctx context.Context, req *models.OrderAdditionalRequest) error
+	GetAdditionalRequest(ctx context.Context, reqID uuid.UUID) (*models.OrderAdditionalRequest, error)
+	ListAdditionalRequests(ctx context.Context, orderID uuid.UUID) ([]*models.OrderAdditionalRequest, error)
+	UpdateAdditionalRequestStatus(ctx context.Context, reqID uuid.UUID, status string, resolutionMode string, fee float64, auxiliaryVendorID *uuid.UUID) error
+
+	// Incident Support Services (Catalog & Main Service Mappings)
+	ListIncidentSupportServices(ctx context.Context, onlyActive bool) ([]*models.IncidentSupportService, error)
+	GetIncidentSupportServicesForService(ctx context.Context, serviceID uuid.UUID) ([]*models.MainServiceIncidentMapping, error)
+	MapIncidentServiceToMainService(ctx context.Context, mapping *models.MainServiceIncidentMapping) error
+	RemoveIncidentServiceFromMainService(ctx context.Context, mainServiceID, incidentServiceID uuid.UUID) error
+}
+

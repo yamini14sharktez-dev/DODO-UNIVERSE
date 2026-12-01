@@ -1,43 +1,88 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_theme.dart';
+import '../provider/vendor_orders_screen.dart';
+import 'order_details_screen.dart';
+import 'order_dynamic_tracking_screen.dart';
 
 class OrdersBookingsScreen extends StatefulWidget {
-  const OrdersBookingsScreen({super.key});
+  final int initialPerspective; // 0 = My Orders, 1 = My Service Orders
+  const OrdersBookingsScreen({super.key, this.initialPerspective = 0});
 
   @override
   State<OrdersBookingsScreen> createState() => _OrdersBookingsScreenState();
 }
 
 class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
   ApiClient get _api => GoAuthService.instance.apiClient;
 
+  int _selectedOrderPerspective = 0; // 0: My Orders, 1: My Service Orders
   List<dynamic> _allOrders = [];
   bool _isLoading = true;
   String? _error;
+  String _selectedStatusFilter = 'all';
+  Timer? _pollingTimer;
+
+  final List<Map<String, String>> _statusFilters = [
+    {'key': 'all', 'label': 'All Orders'},
+    {'key': 'pending', 'label': 'Pending Confirmation'},
+    {'key': 'confirmed', 'label': 'Confirmed'},
+    {'key': 'processing', 'label': 'Processing'},
+    {'key': 'ready_for_delivery', 'label': 'Ready for Delivery'},
+    {'key': 'out_for_delivery', 'label': 'Out for Delivery'},
+    {'key': 'completed', 'label': 'Completed'},
+    {'key': 'cancelled', 'label': 'Cancelled'},
+  ];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _selectedOrderPerspective = widget.initialPerspective;
     _tabController = TabController(length: 2, vsync: this);
     _loadOrders();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && !_isLoading && _selectedOrderPerspective == 0) {
+        _loadOrders(isBackground: true);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadOrders(isBackground: true);
+      _startPolling();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _pollingTimer?.cancel();
+    }
   }
 
   @override
   void dispose() {
+    _pollingTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadOrders() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadOrders({bool isBackground = false}) async {
+    if (!isBackground) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final res = await _api.getCustomerOrders();
@@ -48,7 +93,7 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !isBackground) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
@@ -62,6 +107,28 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         final type = (o['order_type'] ?? 'product_order').toString();
         return type == 'product_order' || o['booking'] == null;
       }).toList();
+
+  List<dynamic> get _filteredProductOrders {
+    final list = _productOrders;
+    if (_selectedStatusFilter == 'all') return list;
+    return list.where((o) {
+      if (o is! Map) return false;
+      final st = (o['status'] ?? '').toString().toLowerCase();
+      if (_selectedStatusFilter == 'processing') {
+        return st == 'processing' || st == 'in_service';
+      }
+      if (_selectedStatusFilter == 'ready_for_delivery') {
+        return st == 'ready_for_delivery';
+      }
+      if (_selectedStatusFilter == 'out_for_delivery') {
+        return st == 'out_for_delivery' || st == 'shipped';
+      }
+      if (_selectedStatusFilter == 'cancelled') {
+        return st == 'cancelled' || st == 'rejected';
+      }
+      return st == _selectedStatusFilter;
+    }).toList();
+  }
 
   List<dynamic> get _serviceBookings => _allOrders.where((o) {
         if (o is! Map) return false;
@@ -285,64 +352,168 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('My Orders & Appointments', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppTheme.primaryGreen,
-          indicatorColor: AppTheme.primaryGreen,
-          tabs: [
-            Tab(icon: const Icon(Icons.shopping_bag_outlined, size: 20), text: 'Products (${_productOrders.length})'),
-            Tab(icon: const Icon(Icons.event_available_outlined, size: 20), text: 'Appointments (${_serviceBookings.length})'),
-          ],
-        ),
+        title: const Text('Orders & Services', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        elevation: 0,
+        centerTitle: false,
         actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadOrders),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              if (_selectedOrderPerspective == 0) {
+                _loadOrders();
+              } else {
+                setState(() {});
+              }
+            },
+          ),
+          const SizedBox(width: 8),
         ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
-          : _error != null
-              ? Center(child: Text('Error: $_error', style: const TextStyle(color: Colors.red)))
-              : TabBarView(
+        bottom: PreferredSize(
+          preferredSize: Size.fromHeight(_selectedOrderPerspective == 0 ? 104 : 56),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    style: SegmentedButton.styleFrom(
+                      selectedBackgroundColor: AppTheme.primaryGreen.withOpacity(0.12),
+                      selectedForegroundColor: AppTheme.primaryGreen,
+                    ),
+                    segments: const [
+                      ButtonSegment<int>(
+                        value: 0,
+                        icon: Icon(Icons.shopping_bag_outlined, size: 16),
+                        label: Text('My Orders', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                      ),
+                      ButtonSegment<int>(
+                        value: 1,
+                        icon: Icon(Icons.storefront_outlined, size: 16),
+                        label: Text('My Service Orders', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                      ),
+                    ],
+                    selected: {_selectedOrderPerspective},
+                    onSelectionChanged: (val) {
+                      setState(() => _selectedOrderPerspective = val.first);
+                    },
+                  ),
+                ),
+              ),
+              if (_selectedOrderPerspective == 0)
+                TabBar(
                   controller: _tabController,
-                  children: [
-                    _buildProductOrdersList(),
-                    _buildServiceBookingsList(),
+                  labelColor: AppTheme.primaryGreen,
+                  indicatorColor: AppTheme.primaryGreen,
+                  tabs: [
+                    Tab(icon: const Icon(Icons.inventory_2_outlined, size: 18), text: 'Products (${_productOrders.length})'),
+                    Tab(icon: const Icon(Icons.event_available_outlined, size: 18), text: 'Appointments (${_serviceBookings.length})'),
                   ],
                 ),
+            ],
+          ),
+        ),
+      ),
+      body: _selectedOrderPerspective == 1
+          ? const VendorOrdersScreen(isEmbedded: true)
+          : _isLoading
+              ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+              : _error != null
+                  ? Center(child: Text('Error: $_error', style: const TextStyle(color: Colors.red)))
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildProductOrdersList(),
+                        _buildServiceBookingsList(),
+                      ],
+                    ),
     );
   }
 
   Widget _buildProductOrdersList() {
-    if (_productOrders.isEmpty) {
-      return const Center(child: Text('You have not placed any product orders yet.'));
-    }
-
-    return ResponsiveContainer(
-      maxWidth: 1100,
-      padding: const EdgeInsets.all(16),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 720;
-          if (isWide) {
-            return GridView.builder(
-              itemCount: _productOrders.length,
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 520,
-                mainAxisExtent: 190,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-              ),
-              itemBuilder: (ctx, i) => _buildProductOrderCard(_productOrders[i] as Map<String, dynamic>),
-            );
-          }
-          return ListView.separated(
-            itemCount: _productOrders.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _buildProductOrderCard(_productOrders[i] as Map<String, dynamic>),
-          );
-        },
-      ),
+    return Column(
+      children: [
+        // Status Filter Chips
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _statusFilters.map((f) {
+                final isSelected = _selectedStatusFilter == f['key'];
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text(f['label']!),
+                    selected: isSelected,
+                    selectedColor: AppTheme.primaryGreen.withOpacity(0.15),
+                    checkmarkColor: AppTheme.primaryGreen,
+                    labelStyle: TextStyle(
+                      color: isSelected ? AppTheme.primaryGreen : AppTheme.textPrimary,
+                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                      fontSize: 12,
+                    ),
+                    backgroundColor: Colors.grey.shade100,
+                    side: BorderSide(color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade300),
+                    onSelected: (_) {
+                      setState(() => _selectedStatusFilter = f['key']!);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _filteredProductOrders.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.shopping_bag_outlined, size: 54, color: Colors.grey.shade400),
+                        const SizedBox(height: 12),
+                        Text(
+                          _selectedStatusFilter == 'all'
+                              ? 'You have not placed any product orders yet.'
+                              : 'No orders found matching "${_statusFilters.firstWhere((f) => f['key'] == _selectedStatusFilter)['label']}".',
+                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 14),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ResponsiveContainer(
+                  maxWidth: 1100,
+                  padding: const EdgeInsets.all(16),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isWide = constraints.maxWidth >= 720;
+                      if (isWide) {
+                        return GridView.builder(
+                          itemCount: _filteredProductOrders.length,
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 520,
+                            mainAxisExtent: 255,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
+                          ),
+                          itemBuilder: (ctx, i) => _buildProductOrderCard(_filteredProductOrders[i] as Map<String, dynamic>),
+                        );
+                      }
+                      return ListView.separated(
+                        itemCount: _filteredProductOrders.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        itemBuilder: (ctx, i) => _buildProductOrderCard(_filteredProductOrders[i] as Map<String, dynamic>),
+                      );
+                    },
+                  ),
+                ),
+        ),
+      ],
     );
   }
 
@@ -352,7 +523,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
     final vendorName = order['vendor_name']?.toString() ?? 'Vendor';
     final title = order['listing_title']?.toString() ?? 'Product Item';
-    final date = (order['created_at']?.toString() ?? '').split('T').first;
+    final date = (order['created_at']?.toString() ?? '').replaceAll('T', ' ').split('.').first;
+    final qty = (order['quantity'] as num?)?.toDouble() ?? 1.0;
+    final unit = order['pricing_unit']?.toString() ?? 'piece';
 
     return Card(
       elevation: 0,
@@ -360,56 +533,120 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(color: Colors.grey.shade300),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Order #${orderId.length >= 8 ? orderId.substring(0, 8) : orderId}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    _statusBadge(status),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text('Vendor: $vendorName • Placed on $date', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ],
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => OrderDetailScreen(
+                initialOrder: order,
+                onOrderUpdated: _loadOrders,
+              ),
             ),
-            Column(
-              children: [
-                const Divider(height: 1),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Total: ₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
-                    Row(
-                      children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.history, size: 14),
-                          label: const Text('History', style: TextStyle(fontSize: 12)),
-                          onPressed: () => _showStatusHistory(orderId),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '#${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                      ),
+                      _statusBadge(status),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.storefront_outlined, size: 14, color: AppTheme.textSecondary),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          'Vendor: $vendorName',
+                          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        if (status == 'pending' || status == 'confirmed') ...[
-                          const SizedBox(width: 8),
-                          TextButton(
-                            child: const Text('Cancel', style: TextStyle(color: Colors.red, fontSize: 12)),
-                            onPressed: () => _cancelOrder(orderId, status),
-                          ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Qty: ${qty.toInt()} $unit • Date: $date',
+                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+                  ),
+                ],
+              ),
+              Column(
+                children: [
+                  const Divider(height: 1),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
+                          const Text('PAID via UPI', style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
                         ],
-                      ],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
+                      ),
+                      Flexible(
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryGreen,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                elevation: 0,
+                              ),
+                              icon: const Icon(Icons.alt_route, size: 14, color: Colors.white),
+                              label: const Text('Track Stages', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => OrderDynamicTrackingScreen(order: order),
+                                  ),
+                                );
+                              },
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.history, size: 14),
+                              label: const Text('History', style: TextStyle(fontSize: 11)),
+                              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6)),
+                              onPressed: () => _showStatusHistory(orderId),
+                            ),
+                            if (status == 'pending' || status == 'confirmed') ...[
+                              TextButton(
+                                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4)),
+                                child: const Text('Cancel', style: TextStyle(color: Colors.red, fontSize: 11)),
+                                onPressed: () => _cancelOrder(orderId, status),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -431,7 +668,7 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
               itemCount: _serviceBookings.length,
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 520,
-                mainAxisExtent: 220,
+                mainAxisExtent: 255,
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
               ),
@@ -519,25 +756,45 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('Total: ₹${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen)),
-                    Row(
-                      children: [
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.history, size: 14),
-                          label: const Text('History', style: TextStyle(fontSize: 12)),
-                          onPressed: () => _showStatusHistory(orderId),
-                        ),
-                        if (booking.isNotEmpty && (status == 'confirmed' || status == 'rescheduled')) ...[
-                          const SizedBox(width: 8),
-                          ElevatedButton(
+                    Flexible(
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primaryGreen,
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             ),
-                            onPressed: () => _rescheduleAppointment(booking),
-                            child: const Text('Reschedule', style: TextStyle(color: Colors.white, fontSize: 11)),
+                            icon: const Icon(Icons.alt_route, size: 14, color: Colors.white),
+                            label: const Text('Track Stages', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => OrderDynamicTrackingScreen(order: order),
+                                ),
+                              );
+                            },
                           ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.history, size: 14),
+                            label: const Text('History', style: TextStyle(fontSize: 12)),
+                            onPressed: () => _showStatusHistory(orderId),
+                          ),
+                          if (booking.isNotEmpty && (status == 'confirmed' || status == 'rescheduled')) ...[
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryGreen,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () => _rescheduleAppointment(booking),
+                              child: const Text('Reschedule', style: TextStyle(color: Colors.white, fontSize: 11)),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),

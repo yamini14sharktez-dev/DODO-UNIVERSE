@@ -10,16 +10,19 @@ import (
 
 // Config holds all backend runtime configuration loaded from environment variables.
 type Config struct {
-	Port              string
-	Environment       string
-	DatabaseURL       string
-	StorageType       string // "postgres", "memory", or "auto"
-	UseMemoryStore    bool
-	JWTSecret         string
-	JWTExpiryMinutes  int
-	RefreshExpiryDays int
-	DevOTP            string
-	AllowedOrigins    []string
+	Port                   string
+	Environment            string
+	DatabaseURL            string
+	StorageType            string // "postgres", "memory", or "auto"
+	UseMemoryStore         bool
+	JWTSecret              string
+	JWTExpiryMinutes       int
+	RefreshExpiryDays      int
+	DevOTP                 string
+	AllowedOrigins         []string
+	SupabaseURL            string
+	SupabaseServiceRoleKey string
+	SupabaseStorageBucket  string
 }
 
 // Load reads configuration from environment variables with safe development defaults.
@@ -64,16 +67,19 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		Port:              getEnv("PORT", "8080"),
-		Environment:       env,
-		DatabaseURL:       getEnv("DATABASE_URL", ""),
-		StorageType:       storageType,
-		UseMemoryStore:    useMemory,
-		JWTSecret:         jwtSecret,
-		JWTExpiryMinutes:  jwtExpiry,
-		RefreshExpiryDays: refreshExpiry,
-		DevOTP:            getEnv("DEV_OTP", "123456"),
-		AllowedOrigins:    origins,
+		Port:                   getEnv("PORT", "8080"),
+		Environment:            env,
+		DatabaseURL:            getEnv("DATABASE_URL", ""),
+		StorageType:            storageType,
+		UseMemoryStore:         useMemory,
+		JWTSecret:              jwtSecret,
+		JWTExpiryMinutes:       jwtExpiry,
+		RefreshExpiryDays:      refreshExpiry,
+		DevOTP:                 getEnv("DEV_OTP", "123456"),
+		AllowedOrigins:         origins,
+		SupabaseURL:            strings.TrimRight(getEnv("SUPABASE_URL", ""), "/"),
+		SupabaseServiceRoleKey: getEnv("SUPABASE_SERVICE_ROLE_KEY", ""),
+		SupabaseStorageBucket:  getEnv("SUPABASE_STORAGE_BUCKET", "vendor-documents"),
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -106,6 +112,12 @@ func (c *Config) Validate() error {
 			if o == "*" {
 				return errors.New("wildcard CORS origin '*' is not permitted in production")
 			}
+		}
+		if c.SupabaseURL == "" {
+			return errors.New("SUPABASE_URL is required in production")
+		}
+		if c.SupabaseServiceRoleKey == "" {
+			return errors.New("SUPABASE_SERVICE_ROLE_KEY is required in production")
 		}
 	}
 	return nil

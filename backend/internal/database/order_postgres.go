@@ -45,17 +45,28 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 		oDetails = []byte("{}")
 	}
 
+	cfgSnap := order.ConfigurationSnapshot
+	if len(cfgSnap) == 0 {
+		cfgSnap = []byte("{}")
+	}
+	fType := order.FulfillmentType
+	if fType == "" {
+		fType = "standard"
+	}
+
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		query := `
 			INSERT INTO public.orders (
 				id, customer_id, vendor_id, listing_id, order_type,
 				status, total_amount, commission_amount, order_details,
+				master_order_id, configuration_snapshot, fulfillment_type,
 				created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $9)
+			) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $12, $12)
 		`
 		_, err := tx.ExecContext(ctx, query,
 			order.ID, order.CustomerID, order.VendorID, order.ListingID, order.OrderType,
-			order.TotalAmount, order.CommissionAmount, oDetails, now,
+			order.TotalAmount, order.CommissionAmount, oDetails,
+			order.MasterOrderID, cfgSnap, fType, now,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to insert product order: %w", err)
@@ -73,6 +84,20 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 		)
 		if err != nil {
 			return fmt.Errorf("failed to record initial status history: %w", err)
+		}
+
+		// Insert incoming order notification for the assigned vendor
+		if order.VendorID != uuid.Nil {
+			nMeta, _ := json.Marshal(map[string]interface{}{
+				"order_id": order.ID.String(),
+				"status":   "pending",
+			})
+			msg := fmt.Sprintf("New incoming order received for %s", order.ListingTitle)
+			_, _ = tx.ExecContext(ctx, `
+				INSERT INTO public.vendor_notifications (
+					id, user_id, notification_type, title, message, metadata, is_read, action_type, created_at
+				) VALUES ($1, $2, 'incoming_order', 'New Order Received', $3, $4, false, 'view_order', $5)
+			`, uuid.New(), order.VendorID, msg, nMeta, now)
 		}
 
 		return nil
@@ -170,6 +195,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
 		       o.commission_amount, o.order_details, COALESCE(o.dispute_reason, ''),
 		       COALESCE(o.dispute_resolution, ''), o.resolved_by, o.resolved_at,
+		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
 		       o.created_at, o.updated_at
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
@@ -178,8 +204,9 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		WHERE o.id = $1
 	`
 	order := &models.AdminOrder{}
-	var lID, resBy *uuid.UUID
-	var oDetails []byte
+	var lID, resBy, mID *uuid.UUID
+	var oDetails, cfgSnap []byte
+	var fType string
 
 	err := r.q().QueryRowContext(ctx, query, orderID).Scan(
 		&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
@@ -187,6 +214,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
 		&order.CommissionAmount, &oDetails, &order.DisputeReason,
 		&order.DisputeResolution, &resBy, &order.ResolvedAt,
+		&mID, &cfgSnap, &fType,
 		&order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
@@ -198,6 +226,9 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 	order.ListingID = lID
 	order.ResolvedBy = resBy
 	order.OrderDetails = oDetails
+	order.MasterOrderID = mID
+	order.ConfigurationSnapshot = cfgSnap
+	order.FulfillmentType = fType
 
 	// Fetch attached booking if exists
 	bQuery := `
@@ -237,7 +268,9 @@ func (r *pgOrderRepo) ListCustomerOrders(ctx context.Context, customerID uuid.UU
 		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, COALESCE(cu.phone, ''),
 		       o.vendor_id, vu.full_name, COALESCE(vu.phone, ''),
 		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
-		       o.commission_amount, o.order_details, o.created_at, o.updated_at
+		       o.commission_amount, o.order_details,
+		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
+		       o.created_at, o.updated_at
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
 		JOIN public.app_users vu ON o.vendor_id = vu.id
@@ -254,18 +287,24 @@ func (r *pgOrderRepo) ListCustomerOrders(ctx context.Context, customerID uuid.UU
 	var list []*models.AdminOrder
 	for rows.Next() {
 		order := &models.AdminOrder{}
-		var lID *uuid.UUID
-		var oDetails []byte
+		var lID, mID *uuid.UUID
+		var oDetails, cfgSnap []byte
+		var fType string
 		if err := rows.Scan(
 			&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
 			&order.VendorID, &order.VendorName, &order.VendorPhone,
 			&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
-			&order.CommissionAmount, &oDetails, &order.CreatedAt, &order.UpdatedAt,
+			&order.CommissionAmount, &oDetails,
+			&mID, &cfgSnap, &fType,
+			&order.CreatedAt, &order.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
 		order.ListingID = lID
 		order.OrderDetails = oDetails
+		order.MasterOrderID = mID
+		order.ConfigurationSnapshot = cfgSnap
+		order.FulfillmentType = fType
 		list = append(list, order)
 	}
 	return list, nil
@@ -276,7 +315,9 @@ func (r *pgOrderRepo) ListVendorIncomingOrders(ctx context.Context, vendorID uui
 		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, COALESCE(cu.phone, ''),
 		       o.vendor_id, vu.full_name, COALESCE(vu.phone, ''),
 		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
-		       o.commission_amount, o.order_details, o.created_at, o.updated_at
+		       o.commission_amount, o.order_details,
+		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
+		       o.created_at, o.updated_at
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
 		JOIN public.app_users vu ON o.vendor_id = vu.id
@@ -293,21 +334,47 @@ func (r *pgOrderRepo) ListVendorIncomingOrders(ctx context.Context, vendorID uui
 	var list []*models.AdminOrder
 	for rows.Next() {
 		order := &models.AdminOrder{}
-		var lID *uuid.UUID
-		var oDetails []byte
+		var lID, mID *uuid.UUID
+		var oDetails, cfgSnap []byte
+		var fType string
 		if err := rows.Scan(
 			&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
 			&order.VendorID, &order.VendorName, &order.VendorPhone,
 			&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
-			&order.CommissionAmount, &oDetails, &order.CreatedAt, &order.UpdatedAt,
+			&order.CommissionAmount, &oDetails,
+			&mID, &cfgSnap, &fType,
+			&order.CreatedAt, &order.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
 		order.ListingID = lID
 		order.OrderDetails = oDetails
+		order.MasterOrderID = mID
+		order.ConfigurationSnapshot = cfgSnap
+		order.FulfillmentType = fType
 		list = append(list, order)
 	}
 	return list, nil
+}
+
+func (r *pgOrderRepo) UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error {
+	now := time.Now().UTC()
+	_, err := r.q().ExecContext(ctx, `
+		UPDATE public.orders
+		SET order_details = $1, updated_at = $2
+		WHERE id = $3
+	`, newDetails, now, orderID)
+	if err != nil {
+		return err
+	}
+	if len(newBookingAddress) > 0 {
+		_, _ = r.q().ExecContext(ctx, `
+			UPDATE public.service_bookings
+			SET service_address = $1, updated_at = $2
+			WHERE order_id = $3
+		`, newBookingAddress, now, orderID)
+	}
+	return nil
 }
 
 func (r *pgOrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UUID, fromStatus, toStatus string, actorType string, actorID *uuid.UUID, reason string) error {
@@ -338,6 +405,41 @@ func (r *pgOrderRepo) TransitionOrderStatus(ctx context.Context, orderID uuid.UU
 		if err != nil {
 			return fmt.Errorf("failed to insert order status history: %w", err)
 		}
+
+		// Fetch customer_id to notify customer on vendor accept/reject
+		var customerID uuid.UUID
+		_ = tx.QueryRowContext(ctx, `SELECT customer_id FROM public.orders WHERE id = $1`, orderID).Scan(&customerID)
+
+		if customerID != uuid.Nil {
+			if toStatus == "confirmed" {
+				nMeta, _ := json.Marshal(map[string]interface{}{
+					"order_id": orderID.String(),
+					"status":   "confirmed",
+				})
+				_, _ = tx.ExecContext(ctx, `
+					INSERT INTO public.vendor_notifications (
+						id, user_id, notification_type, title, message, metadata, is_read, action_type, created_at
+					) VALUES ($1, $2, 'order_accepted', 'Order Accepted', 'Your order has been accepted by the vendor.', $3, false, 'view_order', $4)
+				`, uuid.New(), customerID, nMeta, now)
+			} else if toStatus == "rejected" {
+				rejectMsg := "Your order has been rejected."
+				trimmedReason := reason
+				if trimmedReason != "" {
+					rejectMsg = fmt.Sprintf("Your order has been rejected. Reason: %s", trimmedReason)
+				}
+				nMeta, _ := json.Marshal(map[string]interface{}{
+					"order_id": orderID.String(),
+					"status":   "rejected",
+					"reason":   trimmedReason,
+				})
+				_, _ = tx.ExecContext(ctx, `
+					INSERT INTO public.vendor_notifications (
+						id, user_id, notification_type, title, message, metadata, is_read, action_type, created_at
+					) VALUES ($1, $2, 'order_rejected', 'Order Rejected', $3, $4, false, 'view_order', $5)
+				`, uuid.New(), customerID, rejectMsg, nMeta, now)
+			}
+		}
+
 		return nil
 	})
 }
@@ -389,6 +491,41 @@ func (r *pgOrderRepo) TransitionBookingStatus(ctx context.Context, bookingID uui
 		if err != nil {
 			return fmt.Errorf("failed to insert booking status history: %w", err)
 		}
+
+		// Fetch customer_id to notify customer on booking accept/reject
+		var customerID uuid.UUID
+		_ = tx.QueryRowContext(ctx, `SELECT customer_id FROM public.orders WHERE id = $1`, orderID).Scan(&customerID)
+		if customerID != uuid.Nil {
+			if toStatus == "confirmed" {
+				nMeta, _ := json.Marshal(map[string]interface{}{
+					"order_id":   orderID.String(),
+					"booking_id": bookingID.String(),
+					"status":     "confirmed",
+				})
+				_, _ = tx.ExecContext(ctx, `
+					INSERT INTO public.vendor_notifications (
+						id, user_id, notification_type, title, message, metadata, is_read, action_type, created_at
+					) VALUES ($1, $2, 'order_accepted', 'Appointment Confirmed', 'Your appointment has been accepted by the provider.', $3, false, 'view_order', $4)
+				`, uuid.New(), customerID, nMeta, now)
+			} else if toStatus == "rejected" || toStatus == "cancelled" {
+				rejectMsg := "Your appointment was cancelled/rejected."
+				if reason != "" {
+					rejectMsg = fmt.Sprintf("Your appointment was rejected. Reason: %s", reason)
+				}
+				nMeta, _ := json.Marshal(map[string]interface{}{
+					"order_id":   orderID.String(),
+					"booking_id": bookingID.String(),
+					"status":     toStatus,
+					"reason":     reason,
+				})
+				_, _ = tx.ExecContext(ctx, `
+					INSERT INTO public.vendor_notifications (
+						id, user_id, notification_type, title, message, metadata, is_read, action_type, created_at
+					) VALUES ($1, $2, 'order_rejected', 'Appointment Rejected', $3, $4, false, 'view_order', $5)
+				`, uuid.New(), customerID, rejectMsg, nMeta, now)
+			}
+		}
+
 		return nil
 	})
 }

@@ -1,0 +1,781 @@
+package order
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"dodo-universe-backend/internal/models"
+
+	"github.com/google/uuid"
+)
+
+// Cart & Quote Request/Response DTOs
+type CartItemQuoteRequest struct {
+	ListingID            uuid.UUID              `json:"listing_id"`
+	Quantity             float64                `json:"quantity"`
+	SelectedComponentIDs []uuid.UUID            `json:"selected_component_ids"`
+	CustomerInputs       map[string]interface{} `json:"customer_inputs"`
+	DeliveryDistanceKM   float64                `json:"delivery_distance_km"`
+}
+
+type PriceLineItem struct {
+	Title       string  `json:"title"`
+	Description string  `json:"description,omitempty"`
+	Subtotal    float64 `json:"subtotal"`
+}
+
+type ItemizedPriceBreakdown struct {
+	ListingID         uuid.UUID          `json:"listing_id"`
+	ListingTitle      string             `json:"listing_title"`
+	VendorID          uuid.UUID          `json:"vendor_id"`
+	Quantity          float64            `json:"quantity"`
+	BaseMaterialPrice float64            `json:"base_material_price"`
+	ComponentCosts    map[string]float64 `json:"component_costs"` // slug -> cost
+	Surcharges        map[string]float64 `json:"surcharges"`
+	SubTotal          float64            `json:"subtotal"`
+	TaxAmount         float64            `json:"tax_amount"`
+	PlatformFee       float64            `json:"platform_fee"`
+	GrandTotal        float64            `json:"grand_total"`
+	TotalAmount       float64            `json:"total_amount"`
+	LineItems         []PriceLineItem    `json:"line_items"`
+}
+
+type CartRevalidationIssue struct {
+	ListingID   uuid.UUID `json:"listing_id"`
+	Code        string    `json:"code"` // VENDOR_SUSPENDED, LISTING_INACTIVE, PRICE_CHANGED, OUT_OF_RADIUS, COMPONENT_DISABLED
+	Message     string    `json:"message"`
+	CurrentRate float64   `json:"current_rate,omitempty"`
+}
+
+type CartRevalidationResponse struct {
+	IsValid   bool                      `json:"is_valid"`
+	Issues    []CartRevalidationIssue   `json:"issues"`
+	Quotes    []*ItemizedPriceBreakdown `json:"quotes"`
+	CartTotal float64                   `json:"cart_total"`
+}
+
+type CheckoutItemRequest struct {
+	ListingID            uuid.UUID              `json:"listing_id"`
+	Quantity             float64                `json:"quantity"`
+	SelectedComponentIDs []uuid.UUID            `json:"selected_component_ids"`
+	CustomerInputs       map[string]interface{} `json:"customer_inputs"`
+	DeliveryDistanceKM   float64                `json:"delivery_distance_km"`
+}
+
+type CheckoutRequest struct {
+	Items             []*CheckoutItemRequest `json:"items"`
+	PaymentReference  string                 `json:"payment_reference"`
+	PaymentMethod     string                 `json:"payment_method"` // CARD, UPI, NET_BANKING, WALLET
+	DeliveryAddress   json.RawMessage        `json:"delivery_address"`
+	CustomerNotes     string                 `json:"customer_notes"`
+	DeliveryLatitude  float64                `json:"delivery_latitude"`
+	DeliveryLongitude float64                `json:"delivery_longitude"`
+}
+
+type CheckoutResponse struct {
+	MasterOrderID    uuid.UUID            `json:"master_order_id"`
+	PaymentReference string               `json:"payment_reference"`
+	PaymentStatus    string               `json:"payment_status"`
+	GrandTotal       float64              `json:"grand_total"`
+	SubOrders        []*models.AdminOrder `json:"sub_orders"`
+}
+
+// -----------------------------------------------------------------------------
+// Pricing Engine Implementation
+// -----------------------------------------------------------------------------
+
+func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRequest) (*ItemizedPriceBreakdown, error) {
+	if item.ListingID == uuid.Nil {
+		return nil, errors.New("listing_id is required")
+	}
+	if item.Quantity <= 0 {
+		item.Quantity = 1.0
+	}
+
+	listing, err := s.getListing(ctx, item.ListingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+
+	breakdown := &ItemizedPriceBreakdown{
+		ListingID:         listing.ID,
+		ListingTitle:      listing.Title,
+		VendorID:          listing.VendorID,
+		Quantity:          item.Quantity,
+		ComponentCosts:    make(map[string]float64),
+		Surcharges:        make(map[string]float64),
+		BaseMaterialPrice: listing.UnitPrice * item.Quantity,
+	}
+
+	subtotal := breakdown.BaseMaterialPrice
+
+	// Fetch vendor listing components
+	vlcList, err := s.store.Packages().ListComponentsForListing(ctx, item.ListingID)
+	if err == nil && len(vlcList) > 0 {
+		for _, vlc := range vlcList {
+			if !vlc.IsEnabled || vlc.OfferingMode == models.OfferingModeNotOffered {
+				continue
+			}
+
+			compSlug := "component"
+			pricingType := models.PricingTypeUnitMultiplier
+			if vlc.Component != nil {
+				compSlug = vlc.Component.ComponentKey
+				pricingType = vlc.Component.PricingType
+			} else {
+				if comp, err := s.store.Packages().GetServiceComponent(ctx, vlc.ComponentID); err == nil && comp != nil {
+					compSlug = comp.ComponentKey
+					pricingType = comp.PricingType
+				}
+			}
+
+			// If component is included in base, customer arranged, or free, vendor charges zero additional fee
+			if vlc.OfferingMode == models.OfferingModeIncludedInBase ||
+				vlc.OfferingMode == models.OfferingModeCustomerArranged ||
+				vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
+				vlc.ProvisionMode == models.ProvisionModeNotApplicable {
+				breakdown.ComponentCosts[compSlug] = 0.0
+				continue
+			}
+
+			// For OPTIONAL_ADDON, only charge if the customer explicitly selected it
+			isSelected := false
+			for _, selID := range item.SelectedComponentIDs {
+				if selID == vlc.ComponentID {
+					isSelected = true
+					break
+				}
+			}
+			if !isSelected {
+				continue // Do not charge for optional components the customer does not select
+			}
+
+			// Parse pricing_config
+			var pConf struct {
+				BaseFee   float64 `json:"base_fee"`
+				UnitRate  float64 `json:"unit_rate"`
+				PerKmRate float64 `json:"per_km_rate"`
+			}
+			if len(vlc.PricingConfig) > 0 {
+				_ = json.Unmarshal(vlc.PricingConfig, &pConf)
+			}
+
+			cost := pConf.BaseFee
+			switch pricingType {
+			case models.PricingTypeDistanceMatrix:
+				if item.DeliveryDistanceKM > 0 && pConf.PerKmRate > 0 {
+					cost += item.DeliveryDistanceKM * pConf.PerKmRate
+				}
+			case models.PricingTypeTieredSlab, models.PricingTypeUnitMultiplier:
+				if pConf.UnitRate > 0 {
+					cost += item.Quantity * pConf.UnitRate
+				}
+			}
+
+			breakdown.ComponentCosts[compSlug] = math.Round(cost*100) / 100
+			subtotal += breakdown.ComponentCosts[compSlug]
+		}
+	}
+
+	// Calculate conditional requirement surcharges (e.g. Floor level > 2 without lift)
+	if item.CustomerInputs != nil {
+		var floorNum float64
+		if fVal, ok := item.CustomerInputs["floor_level"]; ok {
+			switch v := fVal.(type) {
+			case float64:
+				floorNum = v
+			case int:
+				floorNum = float64(v)
+			}
+		}
+		hasLift := false
+		if lVal, ok := item.CustomerInputs["has_lift"]; ok {
+			if bVal, ok := lVal.(bool); ok {
+				hasLift = bVal
+			}
+		}
+
+		if floorNum > 2 && !hasLift {
+			extraFloors := floorNum - 2
+			surcharge := extraFloors * 15.0 // $15 per floor without lift
+			breakdown.Surcharges["stair_climbing_surcharge"] = surcharge
+			subtotal += surcharge
+		}
+	}
+
+	breakdown.SubTotal = math.Round(subtotal*100) / 100
+	breakdown.PlatformFee = math.Round(subtotal*0.05*100) / 100 // 5% platform commission
+	breakdown.TaxAmount = math.Round(subtotal*0.05*100) / 100   // 5% standard tax
+	breakdown.GrandTotal = math.Round((breakdown.SubTotal+breakdown.PlatformFee+breakdown.TaxAmount)*100) / 100
+	breakdown.TotalAmount = breakdown.GrandTotal
+
+	// Build transparent line items
+	breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
+		Title:       fmt.Sprintf("Base Material (%.0f %s)", item.Quantity, listing.PricingUnit),
+		Description: fmt.Sprintf("%.0f x ₹%.2f", item.Quantity, listing.UnitPrice),
+		Subtotal:    breakdown.BaseMaterialPrice,
+	})
+
+	for slug, cost := range breakdown.ComponentCosts {
+		if cost > 0 {
+			formattedSlug := strings.Title(strings.ReplaceAll(slug, "_", " "))
+			breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
+				Title:    fmt.Sprintf("Service: %s", formattedSlug),
+				Subtotal: cost,
+			})
+		}
+	}
+
+	for surchargeKey, cost := range breakdown.Surcharges {
+		if cost > 0 {
+			formattedKey := strings.Title(strings.ReplaceAll(surchargeKey, "_", " "))
+			breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
+				Title:    fmt.Sprintf("Surcharge: %s", formattedKey),
+				Subtotal: cost,
+			})
+		}
+	}
+
+	if breakdown.PlatformFee > 0 {
+		breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
+			Title:       "Platform Fee (5%)",
+			Description: "Quality & Escrow Protection",
+			Subtotal:    breakdown.PlatformFee,
+		})
+	}
+
+	if breakdown.TaxAmount > 0 {
+		breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
+			Title:       "Estimated Taxes & GST (5%)",
+			Description: "Statutory Levies",
+			Subtotal:    breakdown.TaxAmount,
+		})
+	}
+
+	return breakdown, nil
+}
+
+// -----------------------------------------------------------------------------
+// Cart Revalidation Implementation
+// -----------------------------------------------------------------------------
+
+func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuoteRequest) (*CartRevalidationResponse, error) {
+	resp := &CartRevalidationResponse{
+		IsValid: true,
+		Issues:  []CartRevalidationIssue{},
+		Quotes:  []*ItemizedPriceBreakdown{},
+	}
+
+	var cartTotal float64
+
+	for _, item := range items {
+		listing, err := s.getListing(ctx, item.ListingID)
+		if err != nil {
+			resp.IsValid = false
+			resp.Issues = append(resp.Issues, CartRevalidationIssue{
+				ListingID: item.ListingID,
+				Code:      "LISTING_NOT_FOUND",
+				Message:   "Listing does not exist",
+			})
+			continue
+		}
+
+		if !listing.IsActive || listing.ApprovalStatus != "approved" {
+			resp.IsValid = false
+			resp.Issues = append(resp.Issues, CartRevalidationIssue{
+				ListingID: item.ListingID,
+				Code:      "LISTING_INACTIVE",
+				Message:   fmt.Sprintf("'%s' is no longer active", listing.Title),
+			})
+		}
+
+		// Check vendor global registration status
+		gvr, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, listing.VendorID)
+		if err != nil || gvr == nil || gvr.Status != "approved" {
+			resp.IsValid = false
+			resp.Issues = append(resp.Issues, CartRevalidationIssue{
+				ListingID: item.ListingID,
+				Code:      "VENDOR_SUSPENDED",
+				Message:   fmt.Sprintf("Vendor for '%s' is currently unavailable or under suspension", listing.Title),
+			})
+		}
+
+		// Check vendor listing components and radiuses
+		vlcList, _ := s.store.Packages().ListComponentsForListing(ctx, item.ListingID)
+		vlcMap := make(map[uuid.UUID]*models.VendorListingComponent)
+		for _, v := range vlcList {
+			vlcMap[v.ComponentID] = v
+		}
+
+		for _, compID := range item.SelectedComponentIDs {
+			vlc, exists := vlcMap[compID]
+			if !exists || !vlc.IsEnabled {
+				resp.IsValid = false
+				resp.Issues = append(resp.Issues, CartRevalidationIssue{
+					ListingID: item.ListingID,
+					Code:      "COMPONENT_DISABLED",
+					Message:   "A selected service component is no longer offered by the vendor",
+				})
+				continue
+			}
+
+			// Delivery radius check only applies when vendor provides the transport!
+			if vlc.ProvisionMode != models.ProvisionModeCustomerArranged {
+				if vlc.ServiceRadiusKM != nil && *vlc.ServiceRadiusKM > 0 && item.DeliveryDistanceKM > *vlc.ServiceRadiusKM {
+					resp.IsValid = false
+					resp.Issues = append(resp.Issues, CartRevalidationIssue{
+						ListingID: item.ListingID,
+						Code:      "OUT_OF_RADIUS",
+						Message:   fmt.Sprintf("Delivery distance (%.1f km) exceeds vendor maximum radius (%.1f km)", item.DeliveryDistanceKM, *vlc.ServiceRadiusKM),
+					})
+				}
+			}
+		}
+
+		// Check required customer inputs for applicable components (both customer-arranged and selected/included vendor-provided)
+		selectedSet := make(map[uuid.UUID]bool)
+		for _, sid := range item.SelectedComponentIDs {
+			selectedSet[sid] = true
+		}
+		for _, vlc := range vlcList {
+			if vlc.OfferingMode == models.OfferingModeNotOffered || vlc.ProvisionMode == models.ProvisionModeNotApplicable {
+				continue
+			}
+			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged
+			isIncluded := vlc.OfferingMode == models.OfferingModeIncludedInBase
+			isSelected := selectedSet[vlc.ComponentID]
+			if !isCustomerArranged && !isIncluded && !isSelected {
+				continue
+			}
+
+			reqFields, err := s.store.Packages().ListRequirementFields(ctx, vlc.ComponentID)
+			if err == nil {
+				for _, f := range reqFields {
+					applies := false
+					if isCustomerArranged {
+						applies = f.AppliesTo == models.AppliesToWhenCustomerArranges || f.AppliesTo == models.AppliesToAlways
+					} else {
+						applies = f.AppliesTo == models.AppliesToWhenVendorProvides || f.AppliesTo == models.AppliesToAlways
+					}
+					if f.IsRequired && applies {
+						val1, ok1 := item.CustomerInputs[f.FieldKey]
+						val2, ok2 := item.CustomerInputs[fmt.Sprintf("%s_%s", vlc.ComponentID, f.FieldKey)]
+						hasVal := (ok1 && strings.TrimSpace(fmt.Sprintf("%v", val1)) != "") || (ok2 && strings.TrimSpace(fmt.Sprintf("%v", val2)) != "")
+						if !hasVal {
+							resp.IsValid = false
+							resp.Issues = append(resp.Issues, CartRevalidationIssue{
+								ListingID: item.ListingID,
+								Code:      "REQUIRED_FIELD_MISSING",
+								Message:   fmt.Sprintf("Field '%s' is required", f.FieldLabel),
+							})
+						}
+					}
+				}
+			}
+		}
+
+		// Compute fresh quote
+		quote, err := s.CalculateQuote(ctx, item)
+		if err == nil {
+			resp.Quotes = append(resp.Quotes, quote)
+			cartTotal += quote.GrandTotal
+		}
+	}
+
+	resp.CartTotal = math.Round(cartTotal*100) / 100
+	return resp, nil
+}
+
+// -----------------------------------------------------------------------------
+// Checkout Splitting & Frozen Snapshot Engine
+// -----------------------------------------------------------------------------
+
+func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID, req *CheckoutRequest) (*CheckoutResponse, error) {
+	if len(req.Items) == 0 {
+		return nil, errors.New("cannot checkout with an empty cart")
+	}
+
+	// 1. Revalidate all cart items
+	quoteReqs := make([]*CartItemQuoteRequest, len(req.Items))
+	for i, it := range req.Items {
+		quoteReqs[i] = &CartItemQuoteRequest{
+			ListingID:            it.ListingID,
+			Quantity:             it.Quantity,
+			SelectedComponentIDs: it.SelectedComponentIDs,
+			CustomerInputs:       it.CustomerInputs,
+			DeliveryDistanceKM:   it.DeliveryDistanceKM,
+		}
+	}
+
+	reval, err := s.RevalidateCart(ctx, quoteReqs)
+	if err != nil {
+		return nil, fmt.Errorf("revalidation failed: %w", err)
+	}
+	if !reval.IsValid {
+		issueMsgs := ""
+		for _, issue := range reval.Issues {
+			issueMsgs += issue.Message + "; "
+		}
+		return nil, fmt.Errorf("cart revalidation failed: %s", issueMsgs)
+	}
+
+	// 2. Group items by vendor
+	type vendorGroup struct {
+		vendorID uuid.UUID
+		items    []*CheckoutItemRequest
+		quotes   []*ItemizedPriceBreakdown
+	}
+	vendorGroups := make(map[uuid.UUID]*vendorGroup)
+
+	for i, it := range req.Items {
+		q := reval.Quotes[i]
+		vg, ok := vendorGroups[q.VendorID]
+		if !ok {
+			vg = &vendorGroup{vendorID: q.VendorID}
+			vendorGroups[q.VendorID] = vg
+		}
+		vg.items = append(vg.items, it)
+		vg.quotes = append(vg.quotes, q)
+	}
+
+	// 3. Create Master Order
+	masterOrderID := uuid.New()
+	payRef := req.PaymentReference
+	if payRef == "" {
+		payRef = fmt.Sprintf("PAY_%d_%s", time.Now().Unix(), masterOrderID.String()[:8])
+	}
+
+	masterOrder := &models.MasterOrder{
+		ID:               masterOrderID,
+		CustomerID:       customerID,
+		PaymentReference: payRef,
+		PaymentStatus:    "paid",
+		GrandTotal:       reval.CartTotal,
+	}
+
+	if err := s.store.Packages().CreateMasterOrder(ctx, masterOrder); err != nil {
+		return nil, fmt.Errorf("failed to create master order: %w", err)
+	}
+
+	// 4. Create Vendor Sub-Orders with Frozen Configuration Snapshots
+	var createdSubOrders []*models.AdminOrder
+	now := time.Now().UTC()
+
+	for vendorID, vg := range vendorGroups {
+		var vendorSubTotal float64
+		var vendorCommission float64
+		for _, q := range vg.quotes {
+			vendorSubTotal += q.GrandTotal
+			vendorCommission += q.PlatformFee
+		}
+
+		primaryListingID := vg.items[0].ListingID
+		primaryListing, _ := s.getListing(ctx, primaryListingID)
+
+		subOrderID := uuid.New()
+
+		// Build Configuration Snapshot
+		snapshotData := map[string]interface{}{
+			"snapshot_version":  1,
+			"created_at":        now,
+			"vendor_id":         vendorID.String(),
+			"customer_id":       customerID.String(),
+			"payment_reference": payRef,
+			"payment_status":    "paid",
+			"delivery_address":  req.DeliveryAddress,
+			"items":             vg.quotes,
+			"frozen_rules": map[string]interface{}{
+				"tax_rate":        0.05,
+				"commission_rate": 0.05,
+				"guaranteed_sla":  "48_hours",
+			},
+		}
+		snapshotJSON, _ := json.Marshal(snapshotData)
+
+		orderDetails := map[string]interface{}{
+			"customer_notes": req.CustomerNotes,
+			"item_count":     len(vg.items),
+		}
+		detailsJSON, _ := json.Marshal(orderDetails)
+
+		subOrder := &models.AdminOrder{
+			ID:                    subOrderID,
+			OrderType:             "product_order",
+			CustomerID:            customerID,
+			VendorID:              vendorID,
+			ListingID:             &primaryListingID,
+			ListingTitle:          primaryListing.Title,
+			Status:                "pending",
+			TotalAmount:           vendorSubTotal,
+			CommissionAmount:      vendorCommission,
+			OrderDetails:          detailsJSON,
+			MasterOrderID:         &masterOrderID,
+			FulfillmentType:       "dynamic_packages",
+			ConfigurationSnapshot: snapshotJSON,
+			CreatedAt:             now,
+			UpdatedAt:             now,
+		}
+
+		if err := s.store.Orders().CreateProductOrder(ctx, subOrder); err != nil {
+			return nil, fmt.Errorf("failed to create vendor sub-order: %w", err)
+		}
+
+		// Save Selected Components
+		var selComps []*models.OrderSelectedComponent
+		hasTransport := false
+		hasUnloading := false
+		hasLoading := false
+
+		for i, it := range vg.items {
+			q := vg.quotes[i]
+			inputsJSON, _ := json.Marshal(it.CustomerInputs)
+
+			// Material component
+			selComps = append(selComps, &models.OrderSelectedComponent{
+				ID:             uuid.New(),
+				OrderID:        subOrderID,
+				ComponentID:    it.ListingID, // base material
+				ComponentKey:   "material",
+				ProvisionMode:  models.ProvisionModeVendorProvided,
+				UnitPrice:      q.BaseMaterialPrice / it.Quantity,
+				TotalPrice:     q.BaseMaterialPrice,
+				CustomerInputs: inputsJSON,
+			})
+
+			for slug, cost := range q.ComponentCosts {
+				slugLower := strings.ToLower(slug)
+				if strings.Contains(slugLower, "transport") {
+					hasTransport = true
+				}
+				if strings.Contains(slugLower, "unload") {
+					hasUnloading = true
+				}
+				if strings.Contains(slugLower, "load") && !strings.Contains(slugLower, "unload") {
+					hasLoading = true
+				}
+				selComps = append(selComps, &models.OrderSelectedComponent{
+					ID:             uuid.New(),
+					OrderID:        subOrderID,
+					ComponentID:    uuid.New(),
+					ComponentKey:   slug,
+					ProvisionMode:  models.ProvisionModeVendorProvided,
+					UnitPrice:      cost,
+					TotalPrice:     cost,
+					CustomerInputs: inputsJSON,
+				})
+			}
+
+			// Also persist customer-arranged components (e.g. self-transport or self-unloading)
+			vlcList, _ := s.store.Packages().ListComponentsForListing(ctx, it.ListingID)
+			for _, vlc := range vlcList {
+				if vlc.ProvisionMode == models.ProvisionModeCustomerArranged && vlc.Component != nil {
+					selComps = append(selComps, &models.OrderSelectedComponent{
+						ID:             uuid.New(),
+						OrderID:        subOrderID,
+						ComponentID:    vlc.ComponentID,
+						ComponentKey:   vlc.Component.ComponentKey,
+						ProvisionMode:  models.ProvisionModeCustomerArranged,
+						UnitPrice:      0.0,
+						TotalPrice:     0.0,
+						CustomerInputs: inputsJSON,
+					})
+				}
+			}
+		}
+		_ = s.store.Packages().SaveOrderSelectedComponents(ctx, subOrderID, selComps)
+
+		// Generate Dynamic Stage Instances
+		var stages []*models.OrderStageInstance
+		seq := 1
+
+		// Stage 1: Order Placed
+		stages = append(stages, &models.OrderStageInstance{
+			ID:            uuid.New(),
+			OrderID:       subOrderID,
+			StageKey:      "PLACED",
+			StageName:     "Order Placed",
+			SequenceOrder: seq,
+			Status:        models.StageStatusCompleted,
+			AssignedRole:  models.StageRoleCustomer,
+		})
+		seq++
+
+		// Stage 2: Vendor Confirmation
+		stages = append(stages, &models.OrderStageInstance{
+			ID:            uuid.New(),
+			OrderID:       subOrderID,
+			StageKey:      "CONFIRMED",
+			StageName:     "Vendor Order Confirmation",
+			SequenceOrder: seq,
+			Status:        models.StageStatusActive,
+			AssignedRole:  models.StageRoleVendor,
+		})
+		seq++
+
+		// Stage 3: Goods Preparation
+		stages = append(stages, &models.OrderStageInstance{
+			ID:            uuid.New(),
+			OrderID:       subOrderID,
+			StageKey:      "PACKED",
+			StageName:     "Goods Packed & Ready",
+			SequenceOrder: seq,
+			Status:        models.StageStatusPending,
+			AssignedRole:  models.StageRoleVendor,
+		})
+		seq++
+
+		// Stage 4: Loading (if vendor provides loading)
+		if hasLoading {
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "LOADING",
+				StageName:     "Goods Loading Verified",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleVendor,
+			})
+			seq++
+		}
+
+		if hasTransport {
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "DRIVER_ASSIGNED",
+				StageName:     "Driver & Vehicle Assigned",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleVendor,
+			})
+			seq++
+
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "IN_TRANSIT",
+				StageName:     "In Transit to Site",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleDriver,
+			})
+			seq++
+
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "ARRIVED",
+				StageName:     "Arrived at Delivery Site",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleDriver,
+			})
+			seq++
+
+			if hasUnloading {
+				stages = append(stages, &models.OrderStageInstance{
+					ID:            uuid.New(),
+					OrderID:       subOrderID,
+					StageKey:      "UNLOADED",
+					StageName:     "Site Unloading Verified",
+					SequenceOrder: seq,
+					Status:        models.StageStatusPending,
+					AssignedRole:  models.StageRoleDriver,
+				})
+				seq++
+			}
+
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "DELIVERED",
+				StageName:     "Delivered (OTP Verified)",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleDriver,
+			})
+			seq++
+		} else {
+			// Customer Arranged Transport / Pickup flow
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "READY_FOR_PICKUP",
+				StageName:     "Ready for Customer Pickup",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleVendor,
+			})
+			seq++
+
+			stages = append(stages, &models.OrderStageInstance{
+				ID:            uuid.New(),
+				OrderID:       subOrderID,
+				StageKey:      "PICKED_UP",
+				StageName:     "Picked Up by Customer",
+				SequenceOrder: seq,
+				Status:        models.StageStatusPending,
+				AssignedRole:  models.StageRoleVendor,
+			})
+			seq++
+
+			if hasUnloading {
+				stages = append(stages, &models.OrderStageInstance{
+					ID:            uuid.New(),
+					OrderID:       subOrderID,
+					StageKey:      "UNLOADED",
+					StageName:     "Site Unloading Verified",
+					SequenceOrder: seq,
+					Status:        models.StageStatusPending,
+					AssignedRole:  models.StageRoleVendor,
+				})
+				seq++
+			}
+		}
+
+		stages = append(stages, &models.OrderStageInstance{
+			ID:            uuid.New(),
+			OrderID:       subOrderID,
+			StageKey:      "COMPLETED",
+			StageName:     "Order Completed & Settled",
+			SequenceOrder: seq,
+			Status:        models.StageStatusPending,
+			AssignedRole:  models.StageRoleCustomer,
+		})
+
+		_ = s.store.Packages().CreateOrderStageInstances(ctx, stages)
+		createdSubOrders = append(createdSubOrders, subOrder)
+	}
+
+	return &CheckoutResponse{
+		MasterOrderID:    masterOrderID,
+		PaymentReference: payRef,
+		PaymentStatus:    "paid",
+		GrandTotal:       reval.CartTotal,
+		SubOrders:        createdSubOrders,
+	}, nil
+}
+
+func (s *orderService) GetMasterOrder(ctx context.Context, customerID, masterOrderID uuid.UUID) (*models.MasterOrder, error) {
+	mo, err := s.store.Packages().GetMasterOrder(ctx, masterOrderID)
+	if err != nil {
+		return nil, err
+	}
+	if mo.CustomerID != customerID {
+		return nil, errors.New("unauthorized access to master order")
+	}
+	subOrders, _ := s.store.Orders().ListCustomerOrders(ctx, customerID)
+	var matched []*models.AdminOrder
+	for _, so := range subOrders {
+		if so.MasterOrderID != nil && *so.MasterOrderID == masterOrderID {
+			matched = append(matched, so)
+		}
+	}
+	mo.SubOrders = matched
+	return mo, nil
+}

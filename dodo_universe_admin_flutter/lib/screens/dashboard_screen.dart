@@ -138,6 +138,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               _buildMetricCard('Total Registered People', '${m.totalPeople}', Icons.people_outline, AdminTheme.pine700),
               _buildMetricCard('Active Vendor Profiles', '${m.activeVendors}', Icons.storefront_outlined, AdminTheme.pine600),
               _buildMetricCard('Pending Applications', '${m.pendingVendorApplications}', Icons.pending_actions, AdminTheme.warning),
+              _buildMetricCard('Pending Price Updates', '${m.pendingListingUpdates}', Icons.price_change_outlined, Colors.deepOrange),
+              _buildMetricCard('Category Suggestions', '${m.pendingCategorySuggestions}', Icons.lightbulb_outline, Colors.purple),
               _buildMetricCard('Total Services', '${m.totalServices}', Icons.layers_outlined, AdminTheme.pine700),
               _buildMetricCard('Active Listings', '${m.totalListings}', Icons.inventory_2_outlined, AdminTheme.info),
               _buildMetricCard('Total Orders', '${m.totalOrders}', Icons.shopping_bag_outlined, AdminTheme.pine700),

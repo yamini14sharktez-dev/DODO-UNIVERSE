@@ -1,0 +1,431 @@
+package order
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"dodo-universe-backend/internal/database"
+	"dodo-universe-backend/internal/models"
+	"github.com/google/uuid"
+)
+
+func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
+	ctx := context.Background()
+	store := database.NewMemoryStore()
+	svc := NewService(store)
+
+	customerID := uuid.New()
+	vendor1ID := uuid.New()
+	vendor2ID := uuid.New()
+	mainServiceID := uuid.New()
+
+	// 1. Approve both vendors in Global Vendor Registrations
+	_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+		UserID:       vendor1ID,
+		BusinessName: "Vendor 1 Brick Works",
+		Status:       "approved",
+	})
+	_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+		UserID:       vendor2ID,
+		BusinessName: "Vendor 2 Sand Quarry",
+		Status:       "approved",
+	})
+
+	// 2. Setup Service Components (Material, Transportation, Unloading)
+	transportCompID := uuid.New()
+	_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+		ID:           transportCompID,
+		ComponentKey: "transportation",
+		DisplayName:  "Logistics Transportation",
+		PricingType:  models.PricingTypeDistanceMatrix,
+		IsActive:     true,
+	})
+
+	unloadingCompID := uuid.New()
+	_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+		ID:           unloadingCompID,
+		ComponentKey: "unloading",
+		DisplayName:  "Site Unloading",
+		PricingType:  models.PricingTypeTieredSlab,
+		IsActive:     true,
+	})
+
+	// 3. Setup Vendor 1 Listing (Red Bricks)
+	listing1ID := uuid.New()
+	_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+		ID:             listing1ID,
+		VendorID:       vendor1ID,
+		CategoryID:     mainServiceID,
+		Title:          "Red Clay Bricks",
+		UnitPrice:      0.45,
+		PricingUnit:    "brick",
+		IsActive:       true,
+		ApprovalStatus: "approved",
+	})
+
+	rad1 := 30.0
+	_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+		ListingID:       listing1ID,
+		ComponentID:     transportCompID,
+		IsEnabled:       true,
+		PricingConfig:   json.RawMessage(`{"base_fee": 30.0, "per_km_rate": 2.5}`),
+		ServiceRadiusKM: &rad1,
+	})
+	_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+		ListingID:     listing1ID,
+		ComponentID:   unloadingCompID,
+		IsEnabled:     true,
+		PricingConfig: json.RawMessage(`{"base_fee": 40.0, "unit_rate": 0.05}`),
+	})
+
+	// 4. Setup Vendor 2 Listing (River Sand)
+	listing2ID := uuid.New()
+	_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+		ID:             listing2ID,
+		VendorID:       vendor2ID,
+		CategoryID:     mainServiceID,
+		Title:          "River Sand Coarse",
+		UnitPrice:      120.0,
+		PricingUnit:    "ton",
+		IsActive:       true,
+		ApprovalStatus: "approved",
+	})
+
+	rad2 := 20.0
+	_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+		ListingID:       listing2ID,
+		ComponentID:     transportCompID,
+		IsEnabled:       true,
+		PricingConfig:   json.RawMessage(`{"base_fee": 50.0, "per_km_rate": 3.0}`),
+		ServiceRadiusKM: &rad2,
+	})
+
+	// -------------------------------------------------------------------------
+	// Test A: Quote Calculation with Surcharges
+	// -------------------------------------------------------------------------
+	t.Run("CalculateQuote_WithSurcharges", func(t *testing.T) {
+		quoteReq := &CartItemQuoteRequest{
+			ListingID:            listing1ID,
+			Quantity:             1000,
+			SelectedComponentIDs: []uuid.UUID{transportCompID, unloadingCompID},
+			CustomerInputs: map[string]interface{}{
+				"floor_level": 3,     // Floor 3 > 2
+				"has_lift":    false, // No lift -> stair climbing surcharge applies
+			},
+			DeliveryDistanceKM: 10.0,
+		}
+
+		quote, err := svc.CalculateQuote(ctx, quoteReq)
+		if err != nil {
+			t.Fatalf("failed to calculate quote: %v", err)
+		}
+
+		if quote.BaseMaterialPrice != 450.0 {
+			t.Errorf("expected base material price 450.0, got %f", quote.BaseMaterialPrice)
+		}
+		// Transport: 30 base + (10 * 2.5) = 55.0
+		if quote.ComponentCosts["transportation"] != 55.0 {
+			t.Errorf("expected transport cost 55.0, got %f", quote.ComponentCosts["transportation"])
+		}
+		// Unloading: 40 base + (1000 * 0.05) = 90.0
+		if quote.ComponentCosts["unloading"] != 90.0 {
+			t.Errorf("expected unloading cost 90.0, got %f", quote.ComponentCosts["unloading"])
+		}
+		// Surcharge: 1 extra floor * 15.0 = 15.0
+		if quote.Surcharges["stair_climbing_surcharge"] != 15.0 {
+			t.Errorf("expected surcharge 15.0, got %f", quote.Surcharges["stair_climbing_surcharge"])
+		}
+		if quote.GrandTotal <= 0 {
+			t.Errorf("expected positive grand total")
+		}
+	})
+
+	// -------------------------------------------------------------------------
+	// Test B: Cart Revalidation
+	// -------------------------------------------------------------------------
+	t.Run("RevalidateCart_ValidAndSuspended", func(t *testing.T) {
+		items := []*CartItemQuoteRequest{
+			{
+				ListingID:            listing1ID,
+				Quantity:             500,
+				SelectedComponentIDs: []uuid.UUID{transportCompID},
+				DeliveryDistanceKM:   12.0,
+			},
+			{
+				ListingID:            listing2ID,
+				Quantity:             2,
+				SelectedComponentIDs: []uuid.UUID{transportCompID},
+				DeliveryDistanceKM:   8.0,
+			},
+		}
+
+		// Initially both vendors valid
+		resp, err := svc.RevalidateCart(ctx, items)
+		if err != nil {
+			t.Fatalf("revalidation failed: %v", err)
+		}
+		if !resp.IsValid || len(resp.Issues) != 0 {
+			t.Fatalf("expected cart to be valid, got issues: %v", resp.Issues)
+		}
+
+		// Suspend Vendor 2 in Global Registration
+		_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+			UserID:       vendor2ID,
+			BusinessName: "Vendor 2 Sand Quarry",
+			Status:       "suspended",
+		})
+
+		respSuspended, err := svc.RevalidateCart(ctx, items)
+		if err != nil {
+			t.Fatalf("revalidation failed: %v", err)
+		}
+		if respSuspended.IsValid {
+			t.Fatalf("expected cart to be INVALID due to suspended vendor")
+		}
+		if len(respSuspended.Issues) != 1 || respSuspended.Issues[0].Code != "VENDOR_SUSPENDED" {
+			t.Errorf("expected VENDOR_SUSPENDED issue, got %v", respSuspended.Issues)
+		}
+
+		// Restore Vendor 2
+		_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+			UserID:       vendor2ID,
+			BusinessName: "Vendor 2 Sand Quarry",
+			Status:       "approved",
+		})
+	})
+
+	// -------------------------------------------------------------------------
+	// Test C: Multi-Vendor Checkout Split & Immutable Snapshot
+	// -------------------------------------------------------------------------
+	t.Run("ProcessCheckout_MultiVendorSplit_AndSnapshots", func(t *testing.T) {
+		checkoutReq := &CheckoutRequest{
+			PaymentReference: "PAY_TEST_MULTI_999",
+			PaymentMethod:    "UPI",
+			CustomerNotes:    "Deliver near construction gate 2",
+			DeliveryAddress:  json.RawMessage(`{"city":"Hyderabad","address":"Gachibowli Plot 10"}`),
+			Items: []*CheckoutItemRequest{
+				{
+					ListingID:            listing1ID,
+					Quantity:             1000,
+					SelectedComponentIDs: []uuid.UUID{transportCompID, unloadingCompID},
+					DeliveryDistanceKM:   15.0,
+					CustomerInputs: map[string]interface{}{
+						"floor_level": 1,
+					},
+				},
+				{
+					ListingID:            listing2ID,
+					Quantity:             5,
+					SelectedComponentIDs: []uuid.UUID{transportCompID},
+					DeliveryDistanceKM:   10.0,
+				},
+			},
+		}
+
+		resp, err := svc.ProcessCheckout(ctx, customerID, checkoutReq)
+		if err != nil {
+			t.Fatalf("checkout failed: %v", err)
+		}
+
+		if resp.MasterOrderID == uuid.Nil {
+			t.Fatalf("expected master order ID to be populated")
+		}
+		if resp.PaymentStatus != "paid" {
+			t.Errorf("expected payment status 'paid', got %s", resp.PaymentStatus)
+		}
+		if len(resp.SubOrders) != 2 {
+			t.Fatalf("expected 2 independent sub-orders, got %d", len(resp.SubOrders))
+		}
+
+		// Verify Sub-Orders are split per vendor
+		order1 := resp.SubOrders[0]
+		order2 := resp.SubOrders[1]
+
+		if order1.VendorID == order2.VendorID {
+			t.Errorf("expected different vendor IDs for sub-orders")
+		}
+		if order1.MasterOrderID == nil || *order1.MasterOrderID != resp.MasterOrderID {
+			t.Errorf("expected sub-order 1 to link to master order ID")
+		}
+
+		// Verify Immutable Configuration Snapshot
+		if len(order1.ConfigurationSnapshot) == 0 {
+			t.Fatalf("expected configuration snapshot to be frozen on sub-order 1")
+		}
+		var snap map[string]interface{}
+		_ = json.Unmarshal(order1.ConfigurationSnapshot, &snap)
+		if snap["snapshot_version"] != 1.0 {
+			t.Errorf("expected snapshot_version 1, got %v", snap["snapshot_version"])
+		}
+
+		// Verify Dynamic Stages generated for each Sub-Order
+		for _, o := range resp.SubOrders {
+			st, err := store.Packages().ListOrderStageInstances(ctx, o.ID)
+			if err != nil || len(st) == 0 {
+				t.Fatalf("expected stages for order %s, got %v", o.ID, st)
+			}
+			if o.VendorID == vendor1ID {
+				// Placed, Confirmed, Packed, Driver Assigned, In Transit, Arrived, Unloaded, Delivered, Completed = 9 stages
+				if len(st) != 9 {
+					t.Errorf("expected 9 stages for vendor 1 order with transport & unloading, got %d", len(st))
+				}
+			} else if o.VendorID == vendor2ID {
+				// Placed, Confirmed, Packed, Driver Assigned, In Transit, Arrived, Delivered, Completed = 8 stages
+				if len(st) != 8 {
+					t.Errorf("expected 8 stages for vendor 2 order with transport only, got %d", len(st))
+				}
+			}
+		}
+
+		// Test GetMasterOrder
+		mo, err := svc.GetMasterOrder(ctx, customerID, resp.MasterOrderID)
+		if err != nil {
+			t.Fatalf("failed to get master order: %v", err)
+		}
+		if len(mo.SubOrders) != 2 {
+			t.Errorf("expected 2 sub-orders populated in master order, got %d", len(mo.SubOrders))
+		}
+	})
+
+	// -------------------------------------------------------------------------
+	// Test D: Decoupled Offering Modes (INCLUDED, OPTIONAL, CUSTOMER_ARRANGED, NOT_OFFERED)
+	// -------------------------------------------------------------------------
+	t.Run("DecoupledOfferingModes_QuoteCalculation", func(t *testing.T) {
+		listing3ID := uuid.New()
+		_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+			ID:          listing3ID,
+			VendorID:    vendor1ID,
+			CategoryID:  mainServiceID,
+			Title:       "Granite Cobblestones",
+			UnitPrice:   50.0,
+			PricingUnit: "sqft",
+			IsActive:    true,
+		})
+
+		includedCompID := uuid.New()
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           includedCompID,
+			ComponentKey: "transport_included",
+			DisplayName:  "Included Transportation",
+			PricingType:  models.PricingTypeDistanceMatrix,
+			IsActive:     true,
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ListingID:     listing3ID,
+			ComponentID:   includedCompID,
+			OfferingMode:  models.OfferingModeIncludedInBase,
+			IsEnabled:     true,
+			PricingConfig: json.RawMessage(`{"base_fee": 100.0, "per_km_rate": 20.0}`),
+		})
+
+		optionalCompID := uuid.New()
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           optionalCompID,
+			ComponentKey: "masonry_optional",
+			DisplayName:  "Optional Laying & Masonry",
+			PricingType:  models.PricingTypeUnitMultiplier,
+			IsActive:     true,
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ListingID:     listing3ID,
+			ComponentID:   optionalCompID,
+			OfferingMode:  models.OfferingModeOptionalAddon,
+			IsEnabled:     true,
+			PricingConfig: json.RawMessage(`{"unit_rate": 15.0}`),
+		})
+
+		customerArrangedCompID := uuid.New()
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           customerArrangedCompID,
+			ComponentKey: "loading_self",
+			DisplayName:  "Customer Arranged Loading",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ListingID:     listing3ID,
+			ComponentID:   customerArrangedCompID,
+			OfferingMode:  models.OfferingModeCustomerArranged,
+			IsEnabled:     true,
+			PricingConfig: json.RawMessage(`{"base_fee": 500.0}`),
+		})
+
+		notOfferedCompID := uuid.New()
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           notOfferedCompID,
+			ComponentKey: "custom_scaffolding",
+			DisplayName:  "Custom Scaffolding",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ListingID:    listing3ID,
+			ComponentID:  notOfferedCompID,
+			OfferingMode: models.OfferingModeNotOffered,
+			IsEnabled:    false,
+		})
+
+		// 1. Verify GetListingComponentsWithRequirements excludes NOT_OFFERED
+		details, err := svc.GetListingComponentsWithRequirements(ctx, listing3ID)
+		if err != nil {
+			t.Fatalf("failed to get listing components: %v", err)
+		}
+		for _, d := range details {
+			if d.OfferingMode == models.OfferingModeNotOffered {
+				t.Errorf("NOT_OFFERED component %s must not be returned to customer", d.ComponentID)
+			}
+		}
+		if len(details) != 3 {
+			t.Errorf("expected 3 customer-visible components, got %d", len(details))
+		}
+
+		// 2. Quote WITHOUT selecting optional add-on:
+		// Base: 10 * 50 = 500.
+		// transport_included: 0 (INCLUDED)
+		// loading_self: 0 (CUSTOMER_ARRANGED)
+		// masonry_optional: not selected -> 0
+		quoteReq1 := &CartItemQuoteRequest{
+			ListingID:            listing3ID,
+			Quantity:             10,
+			SelectedComponentIDs: []uuid.UUID{includedCompID, customerArrangedCompID},
+			DeliveryDistanceKM:   15.0,
+		}
+		quote1, err := svc.CalculateQuote(ctx, quoteReq1)
+		if err != nil {
+			t.Fatalf("quote 1 failed: %v", err)
+		}
+		if quote1.BaseMaterialPrice != 500.0 {
+			t.Errorf("expected base price 500.0, got %f", quote1.BaseMaterialPrice)
+		}
+		if quote1.ComponentCosts["transport_included"] != 0.0 {
+			t.Errorf("expected ₹0 for INCLUDED_IN_BASE transport, got %f", quote1.ComponentCosts["transport_included"])
+		}
+		if quote1.ComponentCosts["loading_self"] != 0.0 {
+			t.Errorf("expected ₹0 for CUSTOMER_ARRANGED loading, got %f", quote1.ComponentCosts["loading_self"])
+		}
+		if _, ok := quote1.ComponentCosts["masonry_optional"]; ok {
+			t.Errorf("unselected optional add-on must not be in component costs")
+		}
+
+		// 3. Quote WITH selecting optional add-on:
+		// masonry_optional: 10 * 15 = 150
+		// Subtotal: 500 + 150 = 650
+		quoteReq2 := &CartItemQuoteRequest{
+			ListingID:            listing3ID,
+			Quantity:             10,
+			SelectedComponentIDs: []uuid.UUID{includedCompID, customerArrangedCompID, optionalCompID},
+			DeliveryDistanceKM:   15.0,
+		}
+		quote2, err := svc.CalculateQuote(ctx, quoteReq2)
+		if err != nil {
+			t.Fatalf("quote 2 failed: %v", err)
+		}
+		if quote2.ComponentCosts["masonry_optional"] != 150.0 {
+			t.Errorf("expected 150.0 for optional add-on, got %f", quote2.ComponentCosts["masonry_optional"])
+		}
+		if quote2.SubTotal != 650.0 {
+			t.Errorf("expected subtotal 650.0, got %f", quote2.SubTotal)
+		}
+	})
+}

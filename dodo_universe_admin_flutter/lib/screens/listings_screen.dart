@@ -49,9 +49,9 @@ class _ListingsScreenState extends State<ListingsScreen> {
     }
   }
 
-  Future<void> _updateApproval(ProductListingItem item, String approval) async {
+  Future<void> _updateApproval(ProductListingItem item, String approval, {String? reviewNotes}) async {
     try {
-      await _client.updateListingApproval(item.id, approval);
+      await _client.updateListingApproval(item.id, approval, reviewNotes: reviewNotes);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Listing "${item.title}" updated to $approval.')),
@@ -65,6 +65,38 @@ class _ListingsScreenState extends State<ListingsScreen> {
         );
       }
     }
+  }
+
+  Future<void> _promptReviewNotesAndUpdate(ProductListingItem item, String approval, String title) async {
+    final notesCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: TextField(
+            controller: notesCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Review Notes for Vendor (Optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _updateApproval(item, approval, reviewNotes: notesCtrl.text.trim());
+    }
+    notesCtrl.dispose();
   }
 
   Future<void> _toggleActive(ProductListingItem item) async {
@@ -188,6 +220,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                                 : item.description!,
                                             style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
                                           ),
+                                        if (item.reviewNotes != null && item.reviewNotes!.trim().isNotEmpty)
+                                          Text(
+                                            'Note: ${item.reviewNotes}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 10.5, color: Colors.orange.shade800),
+                                          ),
                                       ],
                                     )),
                                     DataCell(Text(item.vendorName ?? item.vendorId)),
@@ -213,12 +252,19 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                               color: AdminTheme.success,
                                               onPressed: () => _updateApproval(item, 'approved'),
                                             ),
+                                          if (item.approvalStatus != 'changes_requested')
+                                            IconButton(
+                                              icon: const Icon(Icons.edit_note_outlined, size: 18),
+                                              tooltip: 'Request Changes',
+                                              color: Colors.orange.shade700,
+                                              onPressed: () => _promptReviewNotesAndUpdate(item, 'changes_requested', 'Request Changes for "${item.title}"'),
+                                            ),
                                           if (item.approvalStatus != 'rejected')
                                             IconButton(
                                               icon: const Icon(Icons.cancel_outlined, size: 18),
                                               tooltip: 'Reject Listing',
                                               color: AdminTheme.error,
-                                              onPressed: () => _updateApproval(item, 'rejected'),
+                                              onPressed: () => _promptReviewNotesAndUpdate(item, 'rejected', 'Reject "${item.title}"'),
                                             ),
                                         ],
                                       ),

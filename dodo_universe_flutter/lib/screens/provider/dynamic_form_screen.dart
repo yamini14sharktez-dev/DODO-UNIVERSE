@@ -3,17 +3,25 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/document_upload_field.dart';
+
+export '../../core/widgets/document_upload_field.dart'
+    show PickedDocumentFile, DocumentFilePicker;
 
 class DynamicFormScreen extends StatefulWidget {
   final Map<String, dynamic> service;
   final Map<String, dynamic>? existingApplication;
   final VoidCallback onSubmitted;
+  final ApiClient? apiClient;
+  final DocumentFilePicker? documentPicker;
 
   const DynamicFormScreen({
     super.key,
     required this.service,
     this.existingApplication,
     required this.onSubmitted,
+    this.apiClient,
+    this.documentPicker,
   });
 
   @override
@@ -22,19 +30,97 @@ class DynamicFormScreen extends StatefulWidget {
 
 class _DynamicFormScreenState extends State<DynamicFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  ApiClient get _api => GoAuthService.instance.apiClient;
+  ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   bool _isLoading = true;
   bool _isSubmitting = false;
   String? _error;
-  List<dynamic> _fields = [];
-  final Map<String, dynamic> _formData = {};
 
-  // Category Suggestion Controllers
-  final _suggestNameCtrl = TextEditingController();
-  final _suggestDescCtrl = TextEditingController();
-  String _suggestOfferingType = 'bookable_service';
-  bool _isSuggestingCategory = false;
+  String _formTitle = 'Service Qualification Form';
+  String _formDescription = '';
+  int _formVersion = 1;
+  List<dynamic> _fields = [];
+  List<dynamic> _predefinedSubcategories = [];
+  List<Map<String, dynamic>> _mainServiceComponents = [];
+  int _currentStep = 0;
+  bool _isPredefinedCardView = false;
+  final Set<String> _selectedSubcategories = {};
+  final Set<String> _expandedCatalogueNodes = {};
+  final Map<String, Map<String, dynamic>> _customizedListings = {};
+  final Map<String, dynamic> _formData = {};
+  final List<Map<String, dynamic>> _uploadedDocuments = [];
+  final Map<String, TextEditingController> _controllers = {};
+
+  bool _isContainerNode(Map<String, dynamic> node) {
+    final rawType = node['category_type']?.toString() ?? '';
+    return rawType == 'container' || rawType == 'category_only';
+  }
+
+  bool _isBookableNode(Map<String, dynamic> node) {
+    final rawType = node['category_type']?.toString() ?? '';
+    final rules = node['booking_rules'] is Map ? (node['booking_rules'] as Map) : {};
+    return rawType == 'bookable_service' ||
+        rawType == 'appointment_booking' ||
+        rawType == 'hybrid' ||
+        rules['slot_duration_minutes'] != null;
+  }
+
+  List<String> _getDescendantActualServiceIds(Map<String, dynamic> node) {
+    final List<String> ids = [];
+    void walk(Map<String, dynamic> current) {
+      final children = (current['children'] is List) ? (current['children'] as List) : [];
+      if (!_isContainerNode(current)) {
+        final id = current['id']?.toString() ?? '';
+        if (id.isNotEmpty) ids.add(id);
+      }
+      for (final c in children) {
+        if (c is Map) {
+          walk(Map<String, dynamic>.from(c));
+        }
+      }
+    }
+    walk(node);
+    return ids;
+  }
+
+  /// Returns true (all selected), false (none selected), or null (partially selected / indeterminate).
+  bool? _getNodeTriState(Map<String, dynamic> node) {
+    if (!_isContainerNode(node)) {
+      final id = node['id']?.toString() ?? '';
+      return _selectedSubcategories.contains(id);
+    }
+    final actualIds = _getDescendantActualServiceIds(node);
+    if (actualIds.isEmpty) return false;
+    final selectedCount = actualIds.where((id) => _selectedSubcategories.contains(id)).length;
+    if (selectedCount == 0) return false;
+    if (selectedCount == actualIds.length) return true;
+    return null;
+  }
+
+  void _toggleNodeSelection(Map<String, dynamic> node) {
+    final actualIds = _getDescendantActualServiceIds(node);
+    if (actualIds.isEmpty) return;
+    final currentState = _getNodeTriState(node);
+    setState(() {
+      if (currentState == true) {
+        // Currently fully selected -> uncheck everything underneath
+        _selectedSubcategories.removeAll(actualIds);
+      } else {
+        // Currently unchecked or partially selected -> check all descendants
+        _selectedSubcategories.addAll(actualIds);
+      }
+    });
+  }
+
+  int _countAllActualServices() {
+    int total = 0;
+    for (final n in _predefinedSubcategories) {
+      if (n is Map) {
+        total += _getDescendantActualServiceIds(Map<String, dynamic>.from(n)).length;
+      }
+    }
+    return total;
+  }
 
   @override
   void initState() {
@@ -44,9 +130,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
   @override
   void dispose() {
-    _suggestNameCtrl.dispose();
-    _suggestDescCtrl.dispose();
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  TextEditingController _getController(String id, String initial) {
+    if (!_controllers.containsKey(id)) {
+      _controllers[id] = TextEditingController(text: initial);
+    }
+    return _controllers[id]!;
   }
 
   Future<void> _loadForm() async {
@@ -60,67 +154,156 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       final res = await _api.getServiceForm(serviceId);
       if (mounted) {
         List<dynamic> parsedFields = [];
-        if (res is Map && res['schema'] != null) {
-          final schema = res['schema'];
-          if (schema is Map && schema['fields'] is List) {
-            parsedFields = schema['fields'] as List;
+        String title = widget.service['name'] != null
+            ? '${widget.service['name']} Verification Form'
+            : 'Service Verification Form';
+        String desc = 'Complete trade credentials and verification requirements for this Main Service.';
+        int ver = 1;
+
+        if (res is Map) {
+          if (res['title'] != null && res['title'].toString().isNotEmpty) {
+            title = res['title'].toString();
+          }
+          if (res['description'] != null) {
+            desc = res['description'].toString();
+          }
+          if (res['version'] is int) {
+            ver = res['version'] as int;
+          }
+          if (res['schema'] is Map && res['schema']['fields'] is List) {
+            parsedFields = res['schema']['fields'] as List;
           }
         }
-        // If no custom fields configured by admin, provide standard verification fields
-        if (parsedFields.isEmpty) {
-          parsedFields = [
-            {
-              'id': 'years_of_experience',
-              'type': 'number',
-              'label': 'Years of Experience in this Trade *',
-              'required': true,
-            },
-            {
-              'id': 'service_warranty_months',
-              'type': 'number',
-              'label': 'Service Guarantee / Warranty (in months)',
-              'required': false,
-            },
-            {
-              'id': 'trade_certification_number',
-              'type': 'text',
-              'label': 'Trade Certification / License Number',
-              'required': false,
-            },
-            {
-              'id': 'pricing_model',
-              'type': 'dropdown',
-              'label': 'Primary Pricing Model *',
-              'options': ['Hourly Rate', 'Fixed Job Fee', 'Custom Quote Only'],
-              'required': true,
-            },
-          ];
+
+        // Extract predefined subcategories configured by Admin under this service
+        List<dynamic> subcats = [];
+        if (widget.service['children'] is List) {
+          subcats = List<dynamic>.from(widget.service['children'] as List);
         }
 
+        // Fetch mapped service components for this Main Service
+        List<Map<String, dynamic>> loadedComponents = [];
+        try {
+          final compRes = await _api.listPermittedComponentsForService(serviceId);
+          if (compRes is Map && compRes['items'] is List) {
+            loadedComponents = List<Map<String, dynamic>>.from(compRes['items']);
+          }
+        } catch (_) {}
+
+        // Expand all categories in tree initially
+        void expandNodes(List<dynamic> list) {
+          for (final n in list) {
+            if (n is Map) {
+              final id = n['id']?.toString() ?? '';
+              if (id.isNotEmpty) _expandedCatalogueNodes.add(id);
+              if (n['children'] is List) {
+                expandNodes(n['children'] as List);
+              }
+            }
+          }
+        }
+        expandNodes(subcats);
+
         // Pre-fill existing submission data if available
-        if (widget.existingApplication != null &&
-            widget.existingApplication!['submitted_data'] is Map) {
-          _formData.addAll(widget.existingApplication!['submitted_data'] as Map<String, dynamic>);
+        if (widget.existingApplication != null) {
+          final existing = widget.existingApplication!;
+          if (existing['submitted_data'] is Map) {
+            final sData = Map<String, dynamic>.from(existing['submitted_data'] as Map);
+            _formData.addAll(sData);
+            if (sData['selected_subcategories'] is List) {
+              for (final subId in sData['selected_subcategories'] as List) {
+                _selectedSubcategories.add(subId.toString());
+              }
+            }
+            if (sData['customized_listings'] is Map) {
+              final cMap = Map<String, dynamic>.from(sData['customized_listings'] as Map);
+              cMap.forEach((k, v) {
+                if (v is Map) {
+                  _customizedListings[k] = Map<String, dynamic>.from(v);
+                }
+              });
+            }
+          }
+          if (existing['documents'] is List) {
+            for (final d in (existing['documents'] as List)) {
+              if (d is Map) {
+                _uploadedDocuments.add(Map<String, dynamic>.from(d));
+              }
+            }
+          }
         }
 
         setState(() {
+          _formTitle = title;
+          _formDescription = desc;
+          _formVersion = ver;
           _fields = parsedFields;
+          _predefinedSubcategories = subcats;
+          _mainServiceComponents = loadedComponents;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
         });
       }
     }
   }
 
-  Future<void> _submitApplication() async {
-    if (!_formKey.currentState!.validate()) return;
-    _formKey.currentState!.save();
+  bool _validateStep1() {
+    final formValid = _formKey.currentState?.validate() ?? true;
+    if (!formValid) {
+      setState(() {
+        _error = 'Please complete all required fields in Step 1.';
+      });
+      return false;
+    }
+
+    for (final f in _fields) {
+      if (f is Map && f['type'] == 'file_upload' && f['required'] == true) {
+        final fid = f['id']?.toString() ?? '';
+        final flabel = f['label']?.toString() ?? 'Document';
+        final hasDoc = _uploadedDocuments.any((doc) => doc['doc_type'] == fid) ||
+            (_formData[fid] != null && _formData[fid].toString().isNotEmpty);
+        if (!hasDoc) {
+          setState(() {
+            _error = 'Please upload the mandatory document: "$flabel"';
+          });
+          return false;
+        }
+      }
+    }
+
+    if (_error != null) {
+      setState(() => _error = null);
+    }
+    return true;
+  }
+
+  Future<void> _saveApplication({required bool isDraft}) async {
+    if (!isDraft && !_validateStep1()) {
+      setState(() => _currentStep = 0);
+      return;
+    }
+    _formKey.currentState?.save();
+
+    // Copy any controller values into _formData
+    _controllers.forEach((key, ctrl) {
+      if (ctrl.text.isNotEmpty || !isDraft) {
+        _formData[key] = ctrl.text.trim();
+      }
+    });
+
+    // Save ticked predefined subcategories (and preserve legacy customized_listings if present)
+    _formData['selected_subcategories'] = _selectedSubcategories.toList();
+    if (_customizedListings.isNotEmpty) {
+      _formData['customized_listings'] = _customizedListings;
+    } else {
+      _formData.remove('customized_listings');
+    }
 
     setState(() {
       _isSubmitting = true;
@@ -129,36 +312,48 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
     try {
       final serviceId = widget.service['id']?.toString() ?? '';
+
+      // Build document attachments
+      final docs = List<Map<String, dynamic>>.from(_uploadedDocuments);
+      _formData.forEach((key, val) {
+        if (val is String && val.startsWith('vault/')) {
+          if (!docs.any((d) => d['doc_type'] == key)) {
+            docs.add({
+              'doc_type': key,
+              'url': val,
+              'vault_path': val,
+              'filename': '${key}_document.pdf',
+            });
+          }
+        }
+      });
+
+      // Preserve existing customized_listings only for legacy drafts
+      _customizedListings.removeWhere((k, _) => !_selectedSubcategories.contains(k));
+      _formData['selected_subcategories'] = _selectedSubcategories.toList();
+      if (_customizedListings.isNotEmpty) {
+        _formData['customized_listings'] = _customizedListings;
+      } else {
+        _formData.remove('customized_listings');
+      }
+
       final payload = <String, dynamic>{
         'service_id': serviceId,
         'business_name': widget.service['name'] ?? '',
-        'form_version': 1,
+        'form_version': _formVersion,
+        'status': isDraft ? 'draft' : 'pending',
         'submitted_data': _formData,
-        'documents': [
-          {
-            'doc_type': 'trade_certification',
-            'vault_path': 'vault/cert_${serviceId.substring(0, 8)}.pdf',
-          }
-        ],
+        'documents': docs,
       };
-
-      // If user suggested a category, bundle it with the application
-      if (_suggestNameCtrl.text.trim().isNotEmpty) {
-        payload['category_suggestions'] = [
-          {
-            'name': _suggestNameCtrl.text.trim(),
-            'description': _suggestDescCtrl.text.trim(),
-            'offering_type': _suggestOfferingType,
-          }
-        ];
-      }
 
       await _api.applyService(payload);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Service qualification application submitted!'),
+          SnackBar(
+            content: Text(isDraft
+                ? 'Service qualification draft saved successfully!'
+                : 'Service qualification application submitted!'),
             backgroundColor: AppTheme.primaryGreen,
           ),
         );
@@ -168,7 +363,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = e.toString().replaceAll('Exception: ', '');
           _isSubmitting = false;
         });
       }
@@ -183,6 +378,13 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
         title: Text('Apply: $serviceName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        actions: [
+          TextButton.icon(
+            onPressed: _isSubmitting ? null : () => _saveApplication(isDraft: true),
+            icon: const Icon(Icons.save_outlined, color: AppTheme.primaryGreen, size: 18),
+            label: const Text('Save Draft', style: TextStyle(color: AppTheme.primaryGreen, fontWeight: FontWeight.bold)),
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
@@ -193,189 +395,2152 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 child: Form(
                   key: _formKey,
                   child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (_error != null)
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Card
                       Container(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: const EdgeInsets.all(12),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.red.shade200),
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey.shade300),
                         ),
-                        child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
-                      ),
-
-                    Text(
-                      'Service Verification Form for $serviceName',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Please provide the specific trade credentials and qualification criteria configured by the administrator for this Main Service.',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Dynamic Fields Renderer
-                    ..._fields.map((f) => _buildField(f as Map<String, dynamic>)),
-
-                    const SizedBox(height: 24),
-                    const Divider(),
-                    const SizedBox(height: 16),
-
-                    // Suggest Subcategory Section
-                    ExpansionTile(
-                      initiallyExpanded: _isSuggestingCategory,
-                      onExpansionChanged: (val) => setState(() => _isSuggestingCategory = val),
-                      leading: const Icon(Icons.lightbulb_outline, color: AppTheme.primaryGreen),
-                      title: const Text('Suggest a New Subcategory (Optional)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      subtitle: const Text('Propose a specialized service or product category under this service line', style: TextStyle(fontSize: 12)),
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextFormField(
-                                controller: _suggestNameCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Suggested Category Name',
-                                  hintText: 'e.g. Italian Marble Polishing',
-                                  border: OutlineInputBorder(),
-                                ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryGreenLight,
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                controller: _suggestDescCtrl,
-                                maxLines: 2,
-                                decoration: const InputDecoration(
-                                  labelText: 'Short Description',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              DropdownButtonFormField<String>(
-                                initialValue: _suggestOfferingType,
-                                decoration: const InputDecoration(labelText: 'Category Offering Type', border: OutlineInputBorder()),
-                                items: const [
-                                  DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Time slots)')),
-                                  DropdownMenuItem(value: 'product_category', child: Text('Product Only (Goods & MOQ)')),
-                                  DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Materials + Labor)')),
-                                  DropdownMenuItem(value: 'container', child: Text('Container / Sub-group')),
+                              child: const Icon(Icons.handyman_outlined, color: AppTheme.primaryGreen, size: 28),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _formTitle,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppTheme.textPrimary),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Published Version v$_formVersion • $_formDescription',
+                                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                  ),
                                 ],
-                                onChanged: (val) {
-                                  if (val != null) setState(() => _suggestOfferingType = val);
-                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 2-Step Trade Access Progress Header
+                      _buildStepIndicator(serviceName),
+                      const SizedBox(height: 16),
+
+                      // Error Banner
+                      if (_error != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 20),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.red.shade200),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
 
-                    const SizedBox(height: 32),
+                      // STEP 1: Qualification Form & Documents
+                      Visibility(
+                        visible: _currentStep == 0,
+                        maintainState: true,
+                        child: Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Step 1: Service Verification & Documents',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textPrimary),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Fields marked with an asterisk (*) are mandatory for approval review.',
+                                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                ),
+                                const SizedBox(height: 20),
 
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryGreen,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                                if (_fields.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 24),
+                                    child: Center(
+                                      child: Text('No specific questions configured for this service.'),
+                                    ),
+                                  )
+                                else
+                                  ..._fields.map((f) => _buildDynamicField(f as Map<String, dynamic>)),
+                              ],
+                            ),
+                          ),
                         ),
-                        onPressed: _isSubmitting ? null : _submitApplication,
-                        child: _isSubmitting
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Text('Submit Service Qualification', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       ),
-                    ),
-                    const SizedBox(height: 40),
-                  ],
+
+                      // STEP 2: Admin-Defined Category & Subcategory Selection
+                      Visibility(
+                        visible: _currentStep == 1,
+                        maintainState: true,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Material(
+                              color: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(color: Colors.grey.shade300),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.primaryGreenLight.withValues(alpha: 0.5),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: const Icon(Icons.account_tree_outlined, color: AppTheme.primaryGreenDark, size: 22),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'Step 2: Select Categories & Subcategories',
+                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppTheme.textPrimary),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Choose the Admin-defined categories under $serviceName you want to offer. Actual product/service listings are created separately in My Offerings after approval.',
+                                                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 16),
+                                    const Divider(),
+                                    const SizedBox(height: 12),
+                                    if (_predefinedSubcategories.isEmpty)
+                                      const Padding(
+                                        padding: EdgeInsets.symmetric(vertical: 16),
+                                        child: Text(
+                                          'No subcategories are configured under this Main Service yet. You can submit your qualification directly.',
+                                          style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
+                                        ),
+                                      )
+                                    else
+                                      _buildFlattenedPredefinedServicesList(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_selectedSubcategories.isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              _buildSelectedSummaryCard(),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 24),
+
+                      // Step Footer Actions (Responsive)
+                      _buildStepActions(),
+                      const SizedBox(height: 48),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
     );
   }
 
-  Widget _buildField(Map<String, dynamic> field) {
+  Widget _buildStepIndicator(String serviceName) {
+    Widget stepPill({
+      required int stepIndex,
+      required String number,
+      required String title,
+      required VoidCallback onTap,
+    }) {
+      final isActive = _currentStep == stepIndex;
+      final isCompleted = _currentStep > stepIndex;
+      return InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: isActive
+                ? AppTheme.primaryGreenLight.withValues(alpha: 0.45)
+                : (isCompleted ? Colors.green.shade50 : Colors.white),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isActive
+                  ? AppTheme.primaryGreen
+                  : (isCompleted ? AppTheme.primaryGreen.withValues(alpha: 0.5) : Colors.grey.shade300),
+              width: isActive ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 12,
+                backgroundColor: isActive || isCompleted
+                    ? AppTheme.primaryGreen
+                    : Colors.grey.shade300,
+                child: isCompleted
+                    ? const Icon(Icons.check, size: 14, color: Colors.white)
+                    : Text(
+                        number,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: isActive ? Colors.white : Colors.black87,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
+                    fontSize: 13,
+                    color: isActive ? AppTheme.primaryGreenDark : AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          stepPill(
+            stepIndex: 0,
+            number: '1',
+            title: 'Step 1: Qualification & Docs',
+            onTap: () => setState(() => _currentStep = 0),
+          ),
+          stepPill(
+            stepIndex: 1,
+            number: '2',
+            title: 'Step 2: Categories (${_selectedSubcategories.length})',
+            onTap: () {
+              if (_currentStep == 0 && !_validateStep1()) return;
+              setState(() => _currentStep = 1);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepActions() {
+    final draftButton = OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        side: const BorderSide(color: AppTheme.primaryGreen),
+      ),
+      onPressed: _isSubmitting ? null : () => _saveApplication(isDraft: true),
+      child: const Text(
+        'Save Incomplete Draft',
+        style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryGreen),
+      ),
+    );
+
+    final submitButton = ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppTheme.primaryGreen,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+      ),
+      onPressed: _isSubmitting ? null : () => _saveApplication(isDraft: false),
+      child: _isSubmitting
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+            )
+          : const Text(
+              'Submit Service Qualification',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+    );
+
+    if (_currentStep == 0) {
+      final hasCategories = _predefinedSubcategories.isNotEmpty;
+      final primaryBtn = hasCategories
+          ? ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+              ),
+              icon: const Icon(Icons.arrow_forward, size: 18, color: Colors.white),
+              label: const Text(
+                'Continue to Categories',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              ),
+              onPressed: _isSubmitting
+                  ? null
+                  : () {
+                      if (_validateStep1()) {
+                        setState(() => _currentStep = 1);
+                      }
+                    },
+            )
+          : submitButton;
+
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            draftButton,
+            primaryBtn,
+          ],
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              side: BorderSide(color: Colors.grey.shade400),
+            ),
+            icon: const Icon(Icons.arrow_back, size: 18),
+            label: const Text('Back to Step 1', style: TextStyle(fontWeight: FontWeight.bold)),
+            onPressed: _isSubmitting ? null : () => setState(() => _currentStep = 0),
+          ),
+          draftButton,
+          submitButton,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDynamicField(Map<String, dynamic> field) {
     final id = field['id']?.toString() ?? '';
-    final label = field['label']?.toString() ?? id;
     final type = field['type']?.toString() ?? 'text';
+    final label = field['label']?.toString() ?? id;
+    final placeholder = field['placeholder']?.toString() ?? '';
     final required = field['required'] == true;
-    final options = (field['options'] is List) ? (field['options'] as List).map((e) => e.toString()).toList() : <String>[];
+    final options = (field['options'] is List)
+        ? (field['options'] as List).map((e) => e.toString()).toList()
+        : <String>[];
+    final displayLabel = required ? '$label *' : label;
 
     switch (type) {
-      case 'number':
+      case 'textarea':
+        final ctrl = _getController(id, _formData[id]?.toString() ?? '');
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: TextFormField(
-            initialValue: _formData[id]?.toString(),
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-            validator: (val) {
-              if (required && (val == null || val.trim().isEmpty)) return '$label is required';
-              return null;
-            },
-            onSaved: (val) {
-              if (val != null) _formData[id] = num.tryParse(val.trim()) ?? val.trim();
-            },
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: ctrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  return null;
+                },
+                onChanged: (val) => _formData[id] = val.trim(),
+              ),
+            ],
+          ),
+        );
+
+      case 'number':
+        final ctrl = _getController(id, _formData[id]?.toString() ?? '');
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter numeric value...',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  if (val != null && val.isNotEmpty && num.tryParse(val.trim()) == null) {
+                    return 'Please enter a valid numeric value';
+                  }
+                  return null;
+                },
+                onChanged: (val) => _formData[id] = val.trim(),
+              ),
+            ],
           ),
         );
 
       case 'dropdown':
+        final currentVal = _formData[id]?.toString();
+        final selectedOption = (currentVal != null && options.contains(currentVal))
+            ? currentVal
+            : (options.isNotEmpty ? options.first : null);
+
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: DropdownButtonFormField<String>(
-            initialValue: _formData[id]?.toString() ?? (options.isNotEmpty ? options.first : null),
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-            items: options.map((opt) => DropdownMenuItem(value: opt, child: Text(opt))).toList(),
-            onChanged: (val) {
-              if (val != null) setState(() => _formData[id] = val);
-            },
-            onSaved: (val) {
-              if (val != null) _formData[id] = val;
-            },
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: selectedOption,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'Select $label',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+                items: options
+                    .map((opt) => DropdownMenuItem(value: opt, child: Text(opt, style: const TextStyle(fontSize: 14))))
+                    .toList(),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  return null;
+                },
+                onChanged: (val) {
+                  if (val != null) setState(() => _formData[id] = val);
+                },
+              ),
+            ],
+          ),
+        );
+
+      case 'radio':
+        final currentVal = _formData[id]?.toString() ?? (options.isNotEmpty ? options.first : '');
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.shade400),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Column(
+                  children: options.map((opt) {
+                    final isSelected = opt == currentVal;
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                        color: isSelected ? AppTheme.primaryGreen : Colors.grey,
+                      ),
+                      title: Text(opt, style: const TextStyle(fontSize: 14)),
+                      onTap: () {
+                        setState(() => _formData[id] = opt);
+                      },
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
           ),
         );
 
       case 'checkbox':
+        final isChecked = _formData[id] == true;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: CheckboxListTile(
-            title: Text(label, style: const TextStyle(fontSize: 14)),
-            value: _formData[id] == true,
-            onChanged: (val) => setState(() => _formData[id] = val),
-            contentPadding: EdgeInsets.zero,
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: CheckboxListTile(
+              title: Text(displayLabel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              value: isChecked,
+              activeColor: AppTheme.primaryGreen,
+              onChanged: (val) {
+                setState(() => _formData[id] = val == true);
+              },
+            ),
           ),
+        );
+
+      case 'date':
+        final ctrl = _getController(id, _formData[id]?.toString() ?? '');
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: ctrl,
+                readOnly: true,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'YYYY-MM-DD',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  suffixIcon: const Icon(Icons.calendar_month_outlined, color: AppTheme.primaryGreen),
+                ),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  return null;
+                },
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: DateTime.now(),
+                    firstDate: DateTime(1950),
+                    lastDate: DateTime(2050),
+                  );
+                  if (picked != null) {
+                    final dateStr =
+                        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                    ctrl.text = dateStr;
+                    setState(() => _formData[id] = dateStr);
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+
+      case 'time_slot':
+        final timeSlots = options.isNotEmpty
+            ? options
+            : [
+                '09:00 AM - 12:00 PM',
+                '12:00 PM - 03:00 PM',
+                '03:00 PM - 06:00 PM',
+                '06:00 PM - 09:00 PM',
+              ];
+        final currentVal = _formData[id]?.toString();
+        final selected = (currentVal != null && timeSlots.contains(currentVal)) ? currentVal : timeSlots.first;
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'Select operating slot',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  prefixIcon: const Icon(Icons.access_time, color: AppTheme.primaryGreen),
+                ),
+                items: timeSlots
+                    .map((slot) => DropdownMenuItem(value: slot, child: Text(slot, style: const TextStyle(fontSize: 14))))
+                    .toList(),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  return null;
+                },
+                onChanged: (val) {
+                  if (val != null) setState(() => _formData[id] = val);
+                },
+              ),
+            ],
+          ),
+        );
+
+      case 'file_upload':
+        final attachedDoc = _uploadedDocuments.firstWhere(
+          (doc) => doc['doc_type'] == id,
+          orElse: () => {},
+        );
+        final rawAllowed = field['allowed_extensions'];
+        final allowedExts = rawAllowed is List
+            ? rawAllowed.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList()
+            : null;
+        return DocumentUploadField(
+          fieldId: id,
+          label: label,
+          isRequired: required,
+          placeholder: placeholder,
+          allowedExtensions: allowedExts,
+          attachedDocument: attachedDoc,
+          fallbackPath: _formData[id]?.toString(),
+          apiClient: _api,
+          documentPicker: widget.documentPicker,
+          onUploaded: (docRecord) {
+            setState(() {
+              _formData[id] = docRecord['vault_path'] ?? docRecord['url'] ?? '';
+              _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
+              _uploadedDocuments.add(docRecord);
+            });
+          },
+          onRemoved: () {
+            setState(() {
+              _uploadedDocuments.removeWhere((d) => d['doc_type'] == id);
+              _formData.remove(id);
+            });
+          },
         );
 
       case 'text':
       default:
+        final ctrl = _getController(id, _formData[id]?.toString() ?? '');
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: TextFormField(
-            initialValue: _formData[id]?.toString(),
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-            validator: (val) {
-              if (required && (val == null || val.trim().isEmpty)) return '$label is required';
-              return null;
-            },
-            onSaved: (val) {
-              if (val != null) _formData[id] = val.trim();
-            },
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(displayLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textPrimary)),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: ctrl,
+                decoration: InputDecoration(
+                  hintText: placeholder.isNotEmpty ? placeholder : 'Enter $label...',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                ),
+                validator: (val) {
+                  if (required && (val == null || val.trim().isEmpty)) return '$label is required';
+                  return null;
+                },
+                onChanged: (val) => _formData[id] = val.trim(),
+              ),
+            ],
           ),
         );
     }
+  }
+
+  // ===========================================================================
+  // SECTION 2 HELPERS: CATALOGUE TREE, SUMMARY & CUSTOMIZATION MODAL
+  // ===========================================================================
+
+  Widget _buildCatalogueNode(Map<String, dynamic> item, int depth) {
+    final itemId = item['id']?.toString() ?? '';
+    final itemName = item['name']?.toString() ?? '';
+    final rawType = item['category_type']?.toString() ?? '';
+    final children = (item['children'] is List) ? (item['children'] as List) : [];
+    final isGroup = rawType == 'container' || rawType == 'category_only' || children.isNotEmpty;
+    final isExpanded = _expandedCatalogueNodes.contains(itemId);
+
+    if (isGroup && children.isNotEmpty) {
+      return Container(
+        margin: EdgeInsets.only(left: depth * 12.0, bottom: 8),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Column(
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () {
+                setState(() {
+                  if (isExpanded) {
+                    _expandedCatalogueNodes.remove(itemId);
+                  } else {
+                    _expandedCatalogueNodes.add(itemId);
+                  }
+                });
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined,
+                      size: 20,
+                      color: AppTheme.primaryGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        itemName,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '${children.length} items',
+                        style: TextStyle(fontSize: 10, color: Colors.grey.shade700, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                      size: 18,
+                      color: Colors.grey.shade600,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (isExpanded) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  children: children.map((c) => _buildCatalogueNode(c as Map<String, dynamic>, depth + 1)).toList(),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    // Leaf product or selectable service node
+    String normType = rawType;
+    if (rawType == 'container') normType = 'category_only';
+    if (rawType == 'product_category') normType = 'direct_order';
+    if (rawType == 'custom_quote') normType = 'direct_enquiry';
+    if (rawType == 'bookable_service') normType = 'appointment_booking';
+    if (rawType == 'hybrid') normType = 'product_installation';
+
+    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final moq = rules['min_order_quantity'];
+    final unit = rules['pricing_unit'] ?? 'unit';
+    final slot = rules['slot_duration_minutes'];
+    final regP = rules['regular_price'] ?? rules['price'];
+    final finP = rules['final_price'];
+
+    String badgeText = 'DIRECT ORDER';
+    Color badgeBg = Colors.amber.shade100;
+    Color badgeFg = Colors.amber.shade900;
+
+    if (normType == 'appointment_booking') {
+      badgeText = slot != null ? 'SERVICE (${slot}m slot)' : 'SERVICE';
+      badgeBg = Colors.green.shade100;
+      badgeFg = Colors.green.shade800;
+    } else if (normType == 'direct_enquiry') {
+      badgeText = 'ENQUIRY SERVICE';
+      badgeBg = Colors.teal.shade100;
+      badgeFg = Colors.teal.shade800;
+    } else if (normType == 'product_installation') {
+      badgeText = 'PRODUCT + SERVICE';
+      badgeBg = Colors.indigo.shade100;
+      badgeFg = Colors.indigo.shade800;
+    }
+
+    final isChecked = _selectedSubcategories.contains(itemId);
+    final hasCustom = _customizedListings.containsKey(itemId);
+    final custom = _customizedListings[itemId] ?? {};
+
+    return Container(
+      margin: EdgeInsets.only(left: depth * 12.0, bottom: 8),
+      decoration: BoxDecoration(
+        color: isChecked ? AppTheme.primaryGreenLight.withValues(alpha: 0.25) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
+          width: isChecked ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CheckboxListTile(
+            value: isChecked,
+            activeColor: AppTheme.primaryGreen,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    itemName,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(4)),
+                  child: Text(badgeText, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg)),
+                ),
+              ],
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (item['description'] != null && item['description'].toString().isNotEmpty)
+                  Text(item['description'].toString(), style: const TextStyle(fontSize: 11)),
+                const SizedBox(height: 2),
+                Text(
+                  'Admin Reference: ₹${finP ?? regP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                ),
+              ],
+            ),
+            onChanged: (val) {
+              setState(() {
+                if (val == true) {
+                  _selectedSubcategories.add(itemId);
+                } else {
+                  _selectedSubcategories.remove(itemId);
+                }
+              });
+            },
+          ),
+          if (isChecked) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (hasCustom) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle, color: AppTheme.primaryGreen, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'My Price: ₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? unit} (Reg: ₹${custom['regular_price'] ?? '0'}${custom['discount_value'] != null && (double.tryParse(custom['discount_value'].toString()) ?? 0) > 0 ? " -${custom['discount_value']}%" : ""})',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.primaryGreenDark),
+                                ),
+                                Text(
+                                  'MOQ: ${custom['min_order_quantity'] ?? 1} • Stock: ${custom['available_stock'] ?? 'Unlimited'} • Delivery: ${custom['delivery_info'] ?? 'Standard'}',
+                                  style: const TextStyle(fontSize: 10, color: AppTheme.textSecondary),
+                                ),
+                              ],
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: AppTheme.primaryGreen),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.edit, size: 12, color: AppTheme.primaryGreen),
+                            label: const Text('Edit Terms', style: TextStyle(fontSize: 11, color: AppTheme.primaryGreen)),
+                            onPressed: () => _showCustomizeListingModal(item),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.tune, size: 14, color: Colors.white),
+                      label: const Text(
+                        'Customize My Price & Details',
+                        style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: () => _showCustomizeListingModal(item),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlattenedPredefinedServicesList() {
+    final List<Map<String, dynamic>> flatOfferings = [];
+    final rootName = widget.service['name']?.toString() ?? '';
+    void traverse(dynamic item, String currentPath) {
+      if (item is Map) {
+        final map = Map<String, dynamic>.from(item);
+        final itemName = map['name']?.toString() ?? '';
+        final rawType = map['category_type']?.toString() ?? '';
+        final children = (map['children'] is List) ? (map['children'] as List) : [];
+        final isContainer = rawType == 'container' || rawType == 'category_only';
+        if (!isContainer) {
+          map['_category_path'] = currentPath;
+          flatOfferings.add(map);
+        }
+        final nextPath = currentPath.isNotEmpty ? '$currentPath > $itemName' : itemName;
+        for (final child in children) {
+          traverse(child, nextPath);
+        }
+      }
+    }
+
+    for (final item in _predefinedSubcategories) {
+      traverse(item, rootName);
+    }
+
+    if (_predefinedSubcategories.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Center(
+          child: Text(
+            'No predefined services currently listed by DODO for this category.',
+            style: TextStyle(fontSize: 13, color: Colors.grey),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Responsive Toolbar: View Toggle (Normal vs Card) + Add My Own Service + Selected Count
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            // View Mode Toggle (Normal Tree View vs Card View)
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              padding: const EdgeInsets.all(2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => setState(() => _isPredefinedCardView = false),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: !_isPredefinedCardView ? Colors.white : Colors.transparent,
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: !_isPredefinedCardView
+                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 3)]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.account_tree_outlined,
+                            size: 14,
+                            color: !_isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Normal View',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: !_isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => setState(() => _isPredefinedCardView = true),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _isPredefinedCardView ? Colors.white : Colors.transparent,
+                        borderRadius: BorderRadius.circular(6),
+                        boxShadow: _isPredefinedCardView
+                            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 3)]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.grid_view_outlined,
+                            size: 14,
+                            color: _isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Card View',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: _isPredefinedCardView ? AppTheme.primaryGreenDark : Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (!_isPredefinedCardView) ...[
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.unfold_more, size: 15, color: AppTheme.primaryGreenDark),
+                    label: const Text('Expand All', style: TextStyle(fontSize: 11, color: AppTheme.primaryGreenDark)),
+                    onPressed: () {
+                      setState(() {
+                        void addAll(List<dynamic> list) {
+                          for (final n in list) {
+                            if (n is Map) {
+                              final id = n['id']?.toString() ?? '';
+                              if (id.isNotEmpty) _expandedCatalogueNodes.add(id);
+                              if (n['children'] is List) addAll(n['children'] as List);
+                            }
+                          }
+                        }
+                        addAll(_predefinedSubcategories);
+                      });
+                    },
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.unfold_less, size: 15, color: Colors.grey),
+                    label: Text('Collapse All', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                    onPressed: () => setState(() => _expandedCatalogueNodes.clear()),
+                  ),
+                ],
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: _selectedSubcategories.isEmpty ? Colors.grey.shade100 : AppTheme.primaryGreenLight,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${_selectedSubcategories.length} / ${_countAllActualServices()} Services Selected',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: _selectedSubcategories.isEmpty ? Colors.grey.shade700 : AppTheme.primaryGreenDark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (!_isPredefinedCardView) ...[
+          // NORMAL VIEW (Tree Structure like Admin Catalog)
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              children: _predefinedSubcategories.map((sub) => _buildNormalTreeRow(sub as Map<String, dynamic>, 0)).toList(),
+            ),
+          ),
+        ] else ...[
+          // CARD VIEW (Clean Offerings Grid/Cards)
+          if (flatOfferings.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(
+                child: Text('No selectable products or bookable services in this category yet.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+              ),
+            )
+          else
+            ...flatOfferings.map((item) => _buildServiceCardItem(item)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildNormalTreeRow(Map<String, dynamic> item, int depth) {
+    final itemId = item['id']?.toString() ?? '';
+    final itemName = item['name']?.toString() ?? '';
+    final rawType = item['category_type']?.toString() ?? '';
+    final children = (item['children'] is List) ? (item['children'] as List) : [];
+    final isContainer = _isContainerNode(item);
+    final isBookable = _isBookableNode(item);
+    final isExpanded = _expandedCatalogueNodes.contains(itemId);
+    final actualIds = _getDescendantActualServiceIds(item);
+    final triState = _getNodeTriState(item);
+    final isChecked = triState == true;
+    final isPartial = triState == null;
+
+    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final unit = rules['pricing_unit'] ?? 'unit';
+    final regP = rules['regular_price'] ?? rules['price'];
+    final finP = rules['final_price'] ?? regP;
+    final hasCustom = _customizedListings.containsKey(itemId);
+    final custom = _customizedListings[itemId] ?? {};
+
+    // Pill style matching Admin Panel
+    String pillText = 'Product';
+    Color pillBg = Colors.green.shade50;
+    Color pillFg = Colors.green.shade800;
+    IconData leadingIcon = Icons.inventory_2_outlined;
+
+    if (isContainer) {
+      pillText = depth == 0 ? 'Category' : 'Subcategory';
+      pillBg = Colors.blue.shade50;
+      pillFg = Colors.blue.shade700;
+      leadingIcon = isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined;
+    } else if (isBookable) {
+      pillText = 'Bookable';
+      pillBg = Colors.teal.shade50;
+      pillFg = Colors.teal.shade800;
+      leadingIcon = Icons.handyman_outlined;
+    } else if (rawType == 'custom_quote' || rawType == 'direct_enquiry') {
+      pillText = 'Quote';
+      pillBg = Colors.amber.shade50;
+      pillFg = Colors.amber.shade900;
+      leadingIcon = Icons.request_quote_outlined;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: isContainer
+              ? () {
+                  setState(() {
+                    if (isExpanded) {
+                      _expandedCatalogueNodes.remove(itemId);
+                    } else {
+                      _expandedCatalogueNodes.add(itemId);
+                    }
+                  });
+                }
+              : () => _toggleNodeSelection(item),
+          child: Container(
+            padding: EdgeInsets.fromLTRB(12.0 + (depth * 24.0), 10, 12, 10),
+            decoration: BoxDecoration(
+              color: isChecked
+                  ? AppTheme.primaryGreenLight.withValues(alpha: 0.15)
+                  : (isPartial ? Colors.amber.shade50.withValues(alpha: 0.35) : Colors.transparent),
+              border: Border(bottom: BorderSide(color: Colors.grey.shade100)),
+            ),
+            child: Row(
+              children: [
+                if (isContainer && children.isNotEmpty)
+                  Icon(
+                    isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                    size: 18,
+                    color: Colors.grey.shade600,
+                  )
+                else
+                  const SizedBox(width: 18),
+                const SizedBox(width: 6),
+                Icon(leadingIcon, size: 18, color: isContainer ? Colors.grey.shade700 : AppTheme.primaryGreenDark),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            itemName,
+                            style: TextStyle(
+                              fontWeight: isContainer ? FontWeight.w600 : FontWeight.bold,
+                              fontSize: 13,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          if (isContainer && actualIds.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(10)),
+                              child: Text(
+                                '${actualIds.where((id) => _selectedSubcategories.contains(id)).length}/${actualIds.length}',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: pillBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: pillFg.withValues(alpha: 0.2)),
+                            ),
+                            child: Text('• $pillText', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: pillFg)),
+                          ),
+                          if (isPartial)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text('Partially selected', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900)),
+                            ),
+                          if (!isContainer)
+                            Text(
+                              hasCustom && (custom['final_price'] != null || custom['regular_price'] != null)
+                                  ? 'My Price: ₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? unit}'
+                                  : '₹${finP ?? '0'}/$unit',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: hasCustom ? FontWeight.bold : FontWeight.normal,
+                                color: hasCustom ? AppTheme.primaryGreenDark : Colors.grey.shade600,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (!isContainer && isBookable && _buildComponentChips(item).isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: _buildComponentChips(item),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (!isContainer || actualIds.isNotEmpty)
+                  Checkbox(
+                    tristate: isContainer,
+                    value: triState,
+                    activeColor: AppTheme.primaryGreen,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (_) => _toggleNodeSelection(item),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (isContainer && isExpanded && children.isNotEmpty)
+          ...children.map((c) => _buildNormalTreeRow(c as Map<String, dynamic>, depth + 1)),
+      ],
+    );
+  }
+
+  Widget _buildServiceCardItem(Map<String, dynamic> item) {
+    final itemId = item['id']?.toString() ?? '';
+    final itemName = item['name']?.toString() ?? '';
+    final isChecked = _selectedSubcategories.contains(itemId);
+    final rawType = item['category_type']?.toString() ?? '';
+    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final moq = rules['min_order_quantity'];
+    final unit = rules['pricing_unit'] ?? 'unit';
+    final regP = rules['regular_price'] ?? rules['price'];
+    final finP = rules['final_price'] ?? regP;
+    final desc = item['description']?.toString() ?? '';
+    final imgUrl = item['image_url'] ?? item['banner_url'] ?? item['icon_url'] ?? rules['image_url'];
+
+    String badgeText = 'PRODUCT';
+    Color badgeBg = Colors.green.shade50;
+    Color badgeFg = Colors.green.shade800;
+    if (rawType == 'bookable_service' || rawType == 'appointment_booking') {
+      badgeText = 'BOOKABLE SERVICE';
+      badgeBg = Colors.teal.shade50;
+      badgeFg = Colors.teal.shade800;
+    } else if (rawType == 'custom_quote') {
+      badgeText = 'CUSTOM QUOTE';
+      badgeBg = Colors.amber.shade50;
+      badgeFg = Colors.amber.shade900;
+    }
+
+    final compChips = _buildComponentChips(item);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: isChecked ? AppTheme.primaryGreenLight.withValues(alpha: 0.15) : Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
+          width: isChecked ? 1.5 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    color: Colors.grey.shade100,
+                    child: imgUrl != null && imgUrl.toString().trim().isNotEmpty
+                        ? Image.network(
+                            imgUrl.toString().trim(),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.inventory_2_outlined, color: AppTheme.primaryGreen),
+                          )
+                        : const Icon(Icons.inventory_2_outlined, color: AppTheme.primaryGreen, size: 24),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if ((item['_category_path']?.toString() ?? '').isNotEmpty) ...[
+                        Text(
+                          item['_category_path'].toString(),
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.grey.shade600),
+                        ),
+                        const SizedBox(height: 2),
+                      ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            itemName,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.textPrimary),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(6)),
+                            child: Text('• $badgeText', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg)),
+                          ),
+                        ],
+                      ),
+                      if (desc.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          desc,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      Text(
+                        'Admin Reference: ₹${finP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade800),
+                      ),
+                    ],
+                  ),
+                ),
+                Checkbox(
+                  value: isChecked,
+                  activeColor: AppTheme.primaryGreen,
+                  onChanged: (_) => _toggleNodeSelection(item),
+                ),
+              ],
+            ),
+            if (_isBookableNode(item) && compChips.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: compChips,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildComponentChips(Map<String, dynamic> item) {
+    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final specificComps = (rules['service_components'] is List) ? (rules['service_components'] as List) : [];
+    final List<dynamic> compsToDisplay = specificComps.isNotEmpty ? specificComps : _mainServiceComponents;
+
+    if (compsToDisplay.isEmpty) return [];
+
+    return compsToDisplay.map((c) {
+      String name = 'Component';
+      String mode = 'Mandatory';
+      if (c is Map) {
+        if (c['component'] is Map) {
+          name = c['component']['display_name']?.toString() ?? c['component']['name']?.toString() ?? 'Component';
+        } else {
+          name = c['display_name']?.toString() ?? c['name']?.toString() ?? 'Component';
+        }
+        mode = c['fulfillment_mode']?.toString() ?? c['mode']?.toString() ?? 'Mandatory';
+      }
+
+      final isMandatory = mode.toLowerCase().contains('mandatory');
+      final isIncluded = mode.toLowerCase().contains('included');
+
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: isMandatory ? Colors.red.shade50 : (isIncluded ? Colors.blue.shade50 : Colors.teal.shade50),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isMandatory ? Colors.red.shade200 : (isIncluded ? Colors.blue.shade200 : Colors.teal.shade200),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isMandatory ? Icons.verified : (isIncluded ? Icons.check_circle : Icons.add_circle_outline),
+              size: 11,
+              color: isMandatory ? Colors.red.shade800 : (isIncluded ? Colors.blue.shade800 : Colors.teal.shade800),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '$name (${mode[0].toUpperCase()}${mode.substring(1)})',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: isMandatory ? Colors.red.shade900 : (isIncluded ? Colors.blue.shade900 : Colors.teal.shade900),
+              ),
+            ),
+          ],
+        ),
+      );
+    }).toList();
+  }
+
+  Widget _buildSelectedSummaryCard() {
+    final totalActual = _countAllActualServices();
+    final selectedActual = _selectedSubcategories.length;
+
+    Widget buildSummaryNode(Map<String, dynamic> node, int depth) {
+      final isContainer = _isContainerNode(node);
+      final triState = _getNodeTriState(node);
+      final name = node['name']?.toString() ?? 'Service';
+      final id = node['id']?.toString() ?? '';
+      final children = (node['children'] is List) ? (node['children'] as List) : [];
+
+      if (isContainer && triState == false) {
+        // Show unselected container briefly as unchecked so selected vs unselected is clear
+        return Padding(
+          padding: EdgeInsets.only(left: depth * 16.0, top: 3, bottom: 3),
+          child: Row(
+            children: [
+              Icon(Icons.close, size: 14, color: Colors.grey.shade400),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '$name (Not selected)',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (isContainer) {
+        final isPartial = triState == null;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(left: depth * 16.0, top: 4, bottom: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    isPartial ? Icons.indeterminate_check_box : Icons.check_box,
+                    size: 16,
+                    color: isPartial ? Colors.amber.shade800 : AppTheme.primaryGreenDark,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      isPartial ? '$name (Partially selected)' : name,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                        color: isPartial ? Colors.amber.shade900 : AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ...children.whereType<Map>().map((c) => buildSummaryNode(Map<String, dynamic>.from(c), depth + 1)),
+          ],
+        );
+      }
+
+      // Actual Service node
+      final isSelected = _selectedSubcategories.contains(id);
+      final custom = _customizedListings[id];
+      return Padding(
+        padding: EdgeInsets.only(left: depth * 16.0, top: 3, bottom: 3),
+        child: Row(
+          children: [
+            Icon(
+              isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+              size: 14,
+              color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade400,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                name,
+                style: TextStyle(
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                  fontSize: 12.5,
+                  color: isSelected ? AppTheme.textPrimary : Colors.grey.shade500,
+                ),
+              ),
+            ),
+            if (isSelected && custom != null && (custom['final_price'] != null || custom['regular_price'] != null)) ...[
+              Text(
+                '₹${custom['final_price'] ?? custom['regular_price']}/${custom['pricing_unit'] ?? 'unit'}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5, color: AppTheme.primaryGreenDark),
+              ),
+              const SizedBox(width: 6),
+            ],
+            if (isSelected) ...[
+              IconButton(
+                icon: const Icon(Icons.close, size: 15, color: Colors.red),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                tooltip: 'Unselect',
+                onPressed: () {
+                  setState(() {
+                    _selectedSubcategories.remove(id);
+                    _customizedListings.remove(id);
+                  });
+                },
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Material(
+      color: AppTheme.primaryGreenLight.withValues(alpha: 0.3),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.account_tree_outlined, color: AppTheme.primaryGreenDark, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Selected Catalogue Hierarchy ($selectedActual / $totalActual Actual Services)',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreenDark),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ..._predefinedSubcategories
+                .whereType<Map>()
+                .map((n) => buildSummaryNode(Map<String, dynamic>.from(n), 0)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCustomizeListingModal(Map<String, dynamic> item) async {
+    final itemId = item['id']?.toString() ?? '';
+    final itemName = item['name']?.toString() ?? 'Product / Service';
+    final rules = item['booking_rules'] is Map ? (item['booking_rules'] as Map) : {};
+    final existingCustom = _customizedListings[itemId] ?? {};
+
+    final regularPriceCtrl = TextEditingController(
+      text: (existingCustom['regular_price'] ?? rules['regular_price'] ?? rules['price'] ?? '').toString(),
+    );
+    String discountType = (existingCustom['discount_type'] ?? rules['discount_type'] ?? 'percentage').toString();
+    final discountValCtrl = TextEditingController(
+      text: (existingCustom['discount_value'] ?? rules['discount_value'] ?? '').toString(),
+    );
+    final finalPriceCtrl = TextEditingController(
+      text: (existingCustom['final_price'] ?? rules['final_price'] ?? '').toString(),
+    );
+    String pricingUnit = (existingCustom['pricing_unit'] ?? rules['pricing_unit'] ?? 'piece').toString();
+    final moqCtrl = TextEditingController(
+      text: (existingCustom['min_order_quantity'] ?? rules['min_order_quantity'] ?? 1).toString(),
+    );
+    final maxOrderQtyCtrl = TextEditingController(
+      text: (existingCustom['max_order_quantity'] ?? rules['max_order_quantity'] ?? '').toString(),
+    );
+    final availableStockCtrl = TextEditingController(
+      text: (existingCustom['available_stock'] ?? '').toString(),
+    );
+    final deliveryInfoCtrl = TextEditingController(
+      text: (existingCustom['delivery_info'] ?? 'Vendor delivery / shipping available').toString(),
+    );
+    final customDescCtrl = TextEditingController(
+      text: (existingCustom['vendor_description'] ?? '').toString(),
+    );
+    final imageUrlCtrl = TextEditingController(
+      text: (existingCustom['image_url'] ?? '').toString(),
+    );
+
+    final bool isBookable = _isBookableNode(item);
+    List<Map<String, dynamic>> adminMappedComps = [];
+    if (isBookable) {
+      try {
+        final compRes = await _api.listPermittedComponentsForService(itemId);
+        if (compRes is Map && compRes['items'] is List) {
+          adminMappedComps = List<Map<String, dynamic>>.from(compRes['items']);
+        }
+      } catch (_) {}
+      if (adminMappedComps.isEmpty && _mainServiceComponents.isNotEmpty) {
+        adminMappedComps = List<Map<String, dynamic>>.from(_mainServiceComponents);
+      }
+    }
+
+    // Track vendor component configs within Admin permissions
+    final existingCompList = (existingCustom['service_components'] is List)
+        ? List<Map<String, dynamic>>.from((existingCustom['service_components'] as List).whereType<Map>())
+        : <Map<String, dynamic>>[];
+    final Map<String, String> vendorCompModes = {};
+    final Map<String, TextEditingController> vendorCompPrices = {};
+
+    for (final m in adminMappedComps) {
+      final comp = m['component'] is Map ? (m['component'] as Map) : m;
+      final compId = (m['component_id'] ?? comp['id'] ?? '').toString();
+      if (compId.isEmpty) continue;
+
+      final isMandatory = m['is_mandatory'] == true;
+      final allowInclusion = m['allow_vendor_inclusion'] != false;
+      final allowOptional = m['allow_vendor_optional'] != false;
+      final allowCustomer = m['allow_customer_arranged'] != false;
+      final allowExclusion = m['allow_exclusion'] != false && !isMandatory;
+
+      String defaultMode = 'optional_addon';
+      if (isMandatory && !allowOptional && !allowInclusion) {
+        defaultMode = 'included_in_base';
+      } else if (allowOptional) {
+        defaultMode = 'optional_addon';
+      } else if (allowInclusion) {
+        defaultMode = 'included_in_base';
+      } else if (allowCustomer) {
+        defaultMode = 'customer_arranged';
+      } else if (allowExclusion) {
+        defaultMode = 'not_offered';
+      }
+
+      final prev = existingCompList.firstWhere(
+        (e) => (e['component_id'] ?? '').toString() == compId,
+        orElse: () => <String, dynamic>{},
+      );
+      vendorCompModes[compId] = prev['offering_mode']?.toString() ?? defaultMode;
+      final adminFixed = m['price_control']?.toString() == 'ADMIN_FIXED' ? (m['admin_fixed_price'] ?? 0) : 0;
+      vendorCompPrices[compId] = TextEditingController(
+        text: (prev['unit_price'] ?? adminFixed).toString(),
+      );
+    }
+
+    if (!mounted) return;
+
+    void updateFinalPrice(void Function(void Function()) setModalState) {
+      final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+      final disc = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+      if (reg <= 0) {
+        finalPriceCtrl.text = '';
+        return;
+      }
+      double finalP = reg;
+      if (discountType == 'percentage') {
+        finalP = reg - (reg * disc / 100.0);
+      } else {
+        finalP = reg - disc;
+      }
+      if (finalP < 0) finalP = 0;
+      setModalState(() {
+        finalPriceCtrl.text = finalP.toStringAsFixed(2);
+      });
+    }
+
+    if (finalPriceCtrl.text.isEmpty && regularPriceCtrl.text.isNotEmpty) {
+      final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+      final disc = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+      double finalP = reg;
+      if (discountType == 'percentage') {
+        finalP = reg - (reg * disc / 100.0);
+      } else {
+        finalP = reg - disc;
+      }
+      if (finalP > 0) finalPriceCtrl.text = finalP.toStringAsFixed(2);
+    }
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          title: Row(
+            children: [
+              const Icon(Icons.price_change_outlined, color: AppTheme.primaryGreen),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Customize Terms for "$itemName"',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryGreenLight.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Your customized prices, discounts, MOQ, and terms apply exclusively to your vendor listings. Base Admin catalogue prices remain unchanged.',
+                      style: TextStyle(fontSize: 12, color: AppTheme.primaryGreenDark),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: pricingUnit,
+                          decoration: const InputDecoration(labelText: 'Pricing Unit *', border: OutlineInputBorder()),
+                          items: const [
+                            DropdownMenuItem(value: 'piece', child: Text('piece (Per item)')),
+                            DropdownMenuItem(value: 'ton', child: Text('ton (Metric ton)')),
+                            DropdownMenuItem(value: 'bag', child: Text('bag (50kg bag)')),
+                            DropdownMenuItem(value: 'kg', child: Text('kg (Kilograms)')),
+                            DropdownMenuItem(value: 'box', child: Text('box (Box)')),
+                            DropdownMenuItem(value: 'truck_load', child: Text('load (Full truck)')),
+                            DropdownMenuItem(value: 'sq_ft', child: Text('sq_ft (Square feet)')),
+                            DropdownMenuItem(value: 'hour', child: Text('hour (Per hour)')),
+                            DropdownMenuItem(value: 'trip', child: Text('trip (Per trip)')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) setModalState(() => pricingUnit = val);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: moqCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Min Order Qty (MOQ) *', border: OutlineInputBorder()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: regularPriceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Regular Price (₹) *', border: OutlineInputBorder()),
+                          onChanged: (_) => updateFinalPrice(setModalState),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: discountType,
+                          decoration: const InputDecoration(labelText: 'Discount Type', border: OutlineInputBorder()),
+                          items: const [
+                            DropdownMenuItem(value: 'percentage', child: Text('Percentage (%)')),
+                            DropdownMenuItem(value: 'fixed_amount', child: Text('Fixed Amount (₹)')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setModalState(() => discountType = val);
+                              updateFinalPrice(setModalState);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: discountValCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(
+                            labelText: 'Discount Value (${discountType == 'percentage' ? '%' : '₹'})',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => updateFinalPrice(setModalState),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: finalPriceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Final Selling Price (₹) *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: availableStockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Available Stock',
+                            hintText: 'Leave empty for unlimited',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: maxOrderQtyCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Max Order Qty',
+                            hintText: 'Optional limit',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: deliveryInfoCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Delivery / Freight Terms',
+                      hintText: 'e.g. Free delivery within 10km, ₹20/km thereafter',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: customDescCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Vendor Product Notes / Specs (Optional)',
+                      hintText: 'Specific grade, brand, warranty or delivery notes',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: imageUrlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Listing Image URL (Optional)',
+                      hintText: 'https://...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (isBookable && adminMappedComps.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Admin-Mapped Service Components (Bookable Service)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryGreenDark),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Configure your offering within the permissions and pricing policies set by Admin.',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    ...adminMappedComps.map((m) {
+                      final comp = m['component'] is Map ? (m['component'] as Map) : m;
+                      final compId = (m['component_id'] ?? comp['id'] ?? '').toString();
+                      final dName = comp['display_name']?.toString() ?? comp['name']?.toString() ?? 'Component';
+                      final isMandatory = m['is_mandatory'] == true;
+                      final isAdminFixed = m['price_control']?.toString() == 'ADMIN_FIXED';
+                      final allowInclusion = m['allow_vendor_inclusion'] != false;
+                      final allowOptional = m['allow_vendor_optional'] != false;
+                      final allowCustomer = m['allow_customer_arranged'] != false;
+                      final allowExclusion = m['allow_exclusion'] != false && !isMandatory;
+
+                      final allowedItems = <DropdownMenuItem<String>>[];
+                      if (allowOptional) {
+                        allowedItems.add(const DropdownMenuItem(value: 'optional_addon', child: Text('Optional Add-on (Extra Fee)')));
+                      }
+                      if (allowInclusion) {
+                        allowedItems.add(const DropdownMenuItem(value: 'included_in_base', child: Text('Included in Base Price')));
+                      }
+                      if (allowCustomer) {
+                        allowedItems.add(const DropdownMenuItem(value: 'customer_arranged', child: Text('Customer Arranged')));
+                      }
+                      if (allowExclusion) {
+                        allowedItems.add(const DropdownMenuItem(value: 'not_offered', child: Text('Not Offered')));
+                      }
+                      if (allowedItems.isEmpty) {
+                        allowedItems.add(const DropdownMenuItem(value: 'included_in_base', child: Text('Mandatory / Included')));
+                      }
+
+                      final currentMode = vendorCompModes[compId] ?? allowedItems.first.value!;
+                      final validMode = allowedItems.any((it) => it.value == currentMode)
+                          ? currentMode
+                          : allowedItems.first.value!;
+                      final priceCtrl = vendorCompPrices[compId] ?? TextEditingController(text: '0');
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(dName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                ),
+                                if (isMandatory)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(4)),
+                                    child: Text('Mandatory', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.red.shade800)),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: DropdownButtonFormField<String>(
+                                    value: validMode,
+                                    isDense: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Offering Mode',
+                                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: allowedItems,
+                                    onChanged: (v) {
+                                      if (v != null) setModalState(() => vendorCompModes[compId] = v);
+                                    },
+                                  ),
+                                ),
+                                if (validMode == 'optional_addon') ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: priceCtrl,
+                                      readOnly: isAdminFixed,
+                                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                      decoration: InputDecoration(
+                                        labelText: isAdminFixed ? 'Fixed (₹)' : 'Rate (₹)',
+                                        isDense: true,
+                                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                        border: const OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryGreen),
+              onPressed: () {
+                final reg = double.tryParse(regularPriceCtrl.text.trim()) ?? 0.0;
+                final fin = double.tryParse(finalPriceCtrl.text.trim()) ?? reg;
+                final moq = double.tryParse(moqCtrl.text.trim()) ?? 1.0;
+                final stock = int.tryParse(availableStockCtrl.text.trim());
+                final maxQty = double.tryParse(maxOrderQtyCtrl.text.trim());
+                final discVal = double.tryParse(discountValCtrl.text.trim()) ?? 0.0;
+
+                final rawType = item['category_type']?.toString() ?? '';
+                final lType = isBookable ? 'appointment_booking' : (rawType == 'direct_enquiry' ? 'direct_enquiry' : 'direct_order');
+
+                final configuredComps = <Map<String, dynamic>>[];
+                if (isBookable) {
+                  for (final m in adminMappedComps) {
+                    final comp = m['component'] is Map ? (m['component'] as Map) : m;
+                    final compId = (m['component_id'] ?? comp['id'] ?? '').toString();
+                    if (compId.isEmpty) continue;
+                    final mode = vendorCompModes[compId] ?? 'optional_addon';
+                    final rate = double.tryParse(vendorCompPrices[compId]?.text.trim() ?? '0') ?? 0.0;
+                    configuredComps.add({
+                      'component_id': compId,
+                      'offering_mode': mode,
+                      'unit_price': rate,
+                      'is_enabled': mode != 'not_offered',
+                    });
+                  }
+                }
+
+                setState(() {
+                  _selectedSubcategories.add(itemId);
+                  _customizedListings[itemId] = {
+                    'item_id': itemId,
+                    'category_id': itemId,
+                    'item_name': itemName,
+                    'product_name': itemName,
+                    'pricing_unit': pricingUnit,
+                    'regular_price': reg,
+                    'discount_type': discountType,
+                    'discount_value': discVal,
+                    'final_price': fin,
+                    'min_order_quantity': moq,
+                    'max_order_quantity': maxQty,
+                    'available_stock': stock,
+                    'is_bookable': isBookable,
+                    'listing_type': lType,
+                    'image_url': imageUrlCtrl.text.trim(),
+                    'delivery_info': deliveryInfoCtrl.text.trim(),
+                    'vendor_description': customDescCtrl.text.trim(),
+                    if (isBookable) 'service_components': configuredComps,
+                  };
+                });
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Custom terms saved for "$itemName"')),
+                );
+              },
+              child: const Text('Save & Add to My Listings', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

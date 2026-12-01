@@ -1,29 +1,82 @@
 import 'package:flutter/material.dart';
+import '../core/api_client.dart';
+import '../core/models.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
+import '../widgets/admin_sidebar.dart';
 import '../widgets/empty_state_view.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  final void Function(AdminModule)? onNavigateToModule;
+
+  const NotificationsScreen({super.key, this.onNavigateToModule});
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
+class _NotificationsScreenState extends State<NotificationsScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  final _client = AdminApiClient();
+
+  // Tab 1: System Alerts (Live Persisted Notifications)
+  List<AdminNotificationItem> _notifications = [];
+  bool _isLoadingNotifications = true;
+  String? _notificationsError;
+  String _filterType = 'all';
+
+  // Tab 2: Broadcast Composer
   final _titleController = TextEditingController();
   final _messageController = TextEditingController();
   String _targetAudience = 'all';
   bool _isHighPriority = false;
   bool _isSending = false;
-
   final List<Map<String, dynamic>> _sentHistory = [];
 
   @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _loadNotifications();
+  }
+
+  @override
   void dispose() {
+    _tabController.dispose();
     _titleController.dispose();
     _messageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadNotifications() async {
+    setState(() {
+      _isLoadingNotifications = true;
+      _notificationsError = null;
+    });
+
+    try {
+      final list = await _client.getNotifications();
+      if (mounted) {
+        setState(() {
+          _notifications = list;
+          _isLoadingNotifications = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _notificationsError = e.toString().replaceAll('Exception: ', '');
+          _isLoadingNotifications = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _markRead(String id) async {
+    try {
+      await _client.markNotificationRead(id);
+      _loadNotifications();
+    } catch (_) {}
   }
 
   Future<void> _sendBroadcast() async {
@@ -39,31 +92,87 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     setState(() => _isSending = true);
 
-    await Future.delayed(const Duration(milliseconds: 600));
-
-    setState(() {
-      _sentHistory.insert(0, {
-        'id': 'notif_${DateTime.now().millisecondsSinceEpoch}',
+    try {
+      await _client.createNotification({
         'title': title,
         'message': message,
-        'target': _targetAudience,
-        'priority': _isHighPriority ? 'high' : 'normal',
-        'created_at': DateTime.now().toIso8601String(),
+        'notification_type': _isHighPriority ? 'alert' : 'broadcast',
+        'target_role': _targetAudience,
       });
-      _titleController.clear();
-      _messageController.clear();
-      _isSending = false;
-    });
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Broadcast announcement dispatched successfully.')),
-      );
+      setState(() {
+        _sentHistory.insert(0, {
+          'id': 'notif_${DateTime.now().millisecondsSinceEpoch}',
+          'title': title,
+          'message': message,
+          'target': _targetAudience,
+          'priority': _isHighPriority ? 'high' : 'normal',
+          'created_at': DateTime.now().toIso8601String(),
+        });
+        _titleController.clear();
+        _messageController.clear();
+        _isSending = false;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Broadcast announcement dispatched and recorded successfully.')),
+        );
+      }
+      _loadNotifications();
+    } catch (e) {
+      setState(() => _isSending = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to dispatch notification: $e')),
+        );
+      }
     }
+  }
+
+  String _categorizeNotification(AdminNotificationItem n) {
+    final ref = (n.referenceType ?? '').toLowerCase();
+    final type = n.notificationType.toLowerCase();
+    final title = n.title.toLowerCase();
+
+    if (ref.contains('order') || ref.contains('booking') || type.contains('order') || type.contains('booking') || title.contains('order') || title.contains('booking')) {
+      return 'orders';
+    }
+    if (ref.contains('application') || type.contains('application') || title.contains('registration') || title.contains('service application') || title.contains('qualification') || title.contains('vendor')) {
+      return 'vendor';
+    }
+    if (ref.contains('listing') || ref.contains('price') || ref.contains('category') || type.contains('listing') || type.contains('price') || type.contains('category') || title.contains('listing') || title.contains('price') || title.contains('category suggestion')) {
+      return 'catalog';
+    }
+    if (ref.contains('dispute') || ref.contains('payment') || ref.contains('escrow') || type.contains('dispute') || type.contains('payment') || type.contains('escrow') || title.contains('dispute') || title.contains('escrow') || title.contains('payment')) {
+      return 'finance';
+    }
+    return 'system';
+  }
+
+  List<AdminNotificationItem> get _filteredNotifications {
+    if (_filterType == 'unread') {
+      return _notifications.where((n) => !n.isRead).toList();
+    }
+    if (_filterType == 'orders') {
+      return _notifications.where((n) => _categorizeNotification(n) == 'orders').toList();
+    }
+    if (_filterType == 'vendor') {
+      return _notifications.where((n) => _categorizeNotification(n) == 'vendor').toList();
+    }
+    if (_filterType == 'catalog') {
+      return _notifications.where((n) => _categorizeNotification(n) == 'catalog').toList();
+    }
+    if (_filterType == 'finance') {
+      return _notifications.where((n) => _categorizeNotification(n) == 'finance').toList();
+    }
+    return _notifications;
   }
 
   @override
   Widget build(BuildContext context) {
+    final unreadCount = _notifications.where((n) => !n.isRead).length;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -76,7 +185,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Notifications & Announcements',
+                    'Notifications & System Alerts',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: AdminTheme.textPrimary,
@@ -84,16 +193,274 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Broadcast operational alerts and push notifications to segmented platform users',
+                    'Real-time operational alerts for vendor applications, price changes, and broadcast announcements',
                     style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
+              OutlinedButton.icon(
+                onPressed: _loadNotifications,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AdminTheme.pine700,
+                  side: const BorderSide(color: AdminTheme.pine700),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
-          // Composer
+          // Tab Bar
+          TabBar(
+            controller: _tabController,
+            labelColor: AdminTheme.pine700,
+            unselectedLabelColor: AdminTheme.textSecondary,
+            indicatorColor: AdminTheme.pine700,
+            indicatorWeight: 3,
+            isScrollable: true,
+            tabs: [
+              Tab(
+                child: Row(
+                  children: [
+                    const Icon(Icons.notifications_active_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    const Text('Admin System Alerts', style: TextStyle(fontWeight: FontWeight.bold)),
+                    if (unreadCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(10)),
+                        child: Text(
+                          '$unreadCount new',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red.shade900),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Tab(
+                child: Row(
+                  children: [
+                    const Icon(Icons.campaign_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    const Text('Broadcast Announcements', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          SizedBox(
+            height: 700,
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildSystemAlertsTab(),
+                _buildBroadcastComposerTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSystemAlertsTab() {
+    final filtered = _filteredNotifications;
+    final unreadCount = _notifications.where((n) => !n.isRead).length;
+    final ordersCount = _notifications.where((n) => _categorizeNotification(n) == 'orders').length;
+    final vendorCount = _notifications.where((n) => _categorizeNotification(n) == 'vendor').length;
+    final catalogCount = _notifications.where((n) => _categorizeNotification(n) == 'catalog').length;
+    final financeCount = _notifications.where((n) => _categorizeNotification(n) == 'finance').length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _filterChip('All Alerts (${_notifications.length})', 'all'),
+            _filterChip('Unread ($unreadCount)', 'unread'),
+            _filterChip('📦 Orders & Bookings ($ordersCount)', 'orders'),
+            _filterChip('👤 Vendor Onboarding ($vendorCount)', 'vendor'),
+            _filterChip('🏷️ Catalog & Listings ($catalogCount)', 'catalog'),
+            _filterChip('⚠️ Finance & Disputes ($financeCount)', 'finance'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AdminTheme.border),
+            ),
+            child: _isLoadingNotifications
+                ? const Padding(
+                    padding: EdgeInsets.all(48),
+                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                  )
+                : _notificationsError != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Center(child: Text(_notificationsError!, style: const TextStyle(color: AdminTheme.error))),
+                      )
+                    : filtered.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 48),
+                            child: EmptyStateView(
+                              title: 'No alerts matching filter',
+                              message: 'System alerts and operational notifications will appear here.',
+                              icon: Icons.notifications_none_outlined,
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(8),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
+                            itemBuilder: (context, index) {
+                              final item = filtered[index];
+                              final category = _categorizeNotification(item);
+
+                              IconData icon = Icons.notifications_outlined;
+                              Color iconColor = AdminTheme.pine700;
+                              Color avatarBg = AdminTheme.pine50;
+                              String categoryLabel = 'SYSTEM ALERT';
+                              Color categoryBg = Colors.grey.shade100;
+                              Color categoryFg = Colors.grey.shade800;
+                              AdminModule? targetModule;
+
+                              if (category == 'orders') {
+                                icon = Icons.receipt_long_outlined;
+                                iconColor = Colors.teal.shade800;
+                                avatarBg = Colors.teal.shade50;
+                                categoryLabel = 'ORDER / BOOKING';
+                                categoryBg = Colors.teal.shade50;
+                                categoryFg = Colors.teal.shade900;
+                                targetModule = AdminModule.orders;
+                              } else if (category == 'vendor') {
+                                icon = Icons.badge_outlined;
+                                iconColor = Colors.indigo.shade800;
+                                avatarBg = Colors.indigo.shade50;
+                                categoryLabel = 'VENDOR ONBOARDING';
+                                categoryBg = Colors.indigo.shade50;
+                                categoryFg = Colors.indigo.shade900;
+                                targetModule = AdminModule.vendorApplications;
+                              } else if (category == 'catalog') {
+                                icon = Icons.inventory_2_outlined;
+                                iconColor = Colors.amber.shade900;
+                                avatarBg = Colors.amber.shade50;
+                                categoryLabel = 'CATALOG & LISTING';
+                                categoryBg = Colors.amber.shade50;
+                                categoryFg = Colors.amber.shade900;
+                                targetModule = AdminModule.listings;
+                              } else if (category == 'finance') {
+                                icon = Icons.account_balance_wallet_outlined;
+                                iconColor = Colors.red.shade800;
+                                avatarBg = Colors.red.shade50;
+                                categoryLabel = 'FINANCE & ESCROW';
+                                categoryBg = Colors.red.shade50;
+                                categoryFg = Colors.red.shade900;
+                                targetModule = AdminModule.paymentsCommission;
+                              }
+
+                              return Container(
+                                color: item.isRead ? Colors.transparent : Colors.amber.shade50.withValues(alpha: 0.3),
+                                child: ListTile(
+                                  onTap: () {
+                                    if (!item.isRead) _markRead(item.id);
+                                    if (targetModule != null && widget.onNavigateToModule != null) {
+                                      widget.onNavigateToModule!(targetModule);
+                                    }
+                                  },
+                                  leading: CircleAvatar(
+                                    backgroundColor: avatarBg,
+                                    child: Icon(icon, color: iconColor, size: 20),
+                                  ),
+                                  title: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: categoryBg,
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: categoryFg.withOpacity(0.3)),
+                                        ),
+                                        child: Text(
+                                          categoryLabel,
+                                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: categoryFg),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          item.title,
+                                          style: TextStyle(
+                                            fontWeight: item.isRead ? FontWeight.w600 : FontWeight.bold,
+                                            fontSize: 14,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (!item.isRead) ...[
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(4)),
+                                          child: Text('NEW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.red.shade900)),
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      Text(
+                                        item.createdAt.contains('T') ? item.createdAt.split('T').first : item.createdAt,
+                                        style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            item.message,
+                                            style: TextStyle(fontSize: 12, color: item.isRead ? AdminTheme.textSecondary : AdminTheme.textPrimary),
+                                          ),
+                                        ),
+                                        if (widget.onNavigateToModule != null && targetModule != null) ...[
+                                          const SizedBox(width: 8),
+                                          const Icon(Icons.arrow_forward_ios, size: 12, color: AdminTheme.pine700),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  trailing: !item.isRead
+                                      ? IconButton(
+                                          icon: const Icon(Icons.mark_email_read_outlined, size: 18),
+                                          tooltip: 'Mark as read',
+                                          color: AdminTheme.pine700,
+                                          onPressed: () => _markRead(item.id),
+                                        )
+                                      : null,
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBroadcastComposerTab() {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -159,67 +526,45 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 32),
-
-          // Broadcast History
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AdminTheme.border),
+          const SizedBox(height: 24),
+          if (_sentHistory.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AdminTheme.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Dispatched Announcements Session Log', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  const SizedBox(height: 10),
+                  ..._sentHistory.map((s) => ListTile(
+                        leading: const Icon(Icons.check_circle, color: AdminTheme.success, size: 18),
+                        title: Text(s['title'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                        subtitle: Text(s['message'], style: const TextStyle(fontSize: 12)),
+                        trailing: AdminBadge(label: (s['target'] as String).toUpperCase(), status: 'info'),
+                      )),
+                ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Broadcast Delivery History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                const Divider(height: 24, color: AdminTheme.border),
-                if (_sentHistory.isEmpty)
-                  const EmptyStateView(
-                    title: 'No broadcast notifications sent yet',
-                    message: 'Dispatched notifications will be tracked here for audit and analytics.',
-                    icon: Icons.notifications_off_outlined,
-                  )
-                else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _sentHistory.length,
-                    separatorBuilder: (_, __) => const Divider(color: AdminTheme.borderLight),
-                    itemBuilder: (context, index) {
-                      final item = _sentHistory[index];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: item['priority'] == 'high' ? AdminTheme.errorLight : AdminTheme.pine50,
-                          child: Icon(
-                            item['priority'] == 'high' ? Icons.priority_high : Icons.campaign_outlined,
-                            color: item['priority'] == 'high' ? AdminTheme.error : AdminTheme.pine700,
-                            size: 18,
-                          ),
-                        ),
-                        title: Text(item['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        subtitle: Text(item['message'] as String, style: const TextStyle(fontSize: 12)),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AdminBadge(label: (item['target'] as String).toUpperCase(), status: 'info'),
-                            const SizedBox(width: 8),
-                            Text(
-                              (item['created_at'] as String).length >= 10
-                                  ? (item['created_at'] as String).substring(0, 10)
-                                  : item['created_at'] as String,
-                              style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
         ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String label, String value) {
+    final isSelected = _filterType == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) => setState(() => _filterType = value),
+      selectedColor: AdminTheme.pine100,
+      labelStyle: TextStyle(
+        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+        fontSize: 12,
       ),
     );
   }

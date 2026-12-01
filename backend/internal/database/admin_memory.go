@@ -2,11 +2,13 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"dodo-universe-backend/internal/models"
+
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -321,6 +323,13 @@ func (r *memoryAdminRepo) UpdateVendorApplication(ctx context.Context, app *mode
 	return nil
 }
 
+func (r *memoryAdminRepo) DeleteVendorApplication(ctx context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.vendorApps, id)
+	return nil
+}
+
 func (r *memoryAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCategory, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -340,6 +349,26 @@ func (r *memoryAdminRepo) CreateCategory(ctx context.Context, cat *models.Servic
 	now := time.Now().UTC()
 	cat.CreatedAt = now
 	cat.UpdatedAt = now
+
+	// Enforce parent-child active status: cannot be active if parent is inactive
+	if cat.IsActive && cat.ParentID != nil {
+		curr := *cat.ParentID
+		for {
+			p, exists := r.categories[curr]
+			if !exists {
+				break
+			}
+			if !p.IsActive {
+				cat.IsActive = false
+				break
+			}
+			if p.ParentID == nil {
+				break
+			}
+			curr = *p.ParentID
+		}
+	}
+
 	r.categories[cat.ID] = cat
 	return nil
 }
@@ -347,8 +376,42 @@ func (r *memoryAdminRepo) CreateCategory(ctx context.Context, cat *models.Servic
 func (r *memoryAdminRepo) UpdateCategory(ctx context.Context, cat *models.ServiceCategory) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	// Enforce parent-child active status: cannot activate if parent is inactive
+	if cat.IsActive && cat.ParentID != nil {
+		curr := *cat.ParentID
+		for {
+			p, exists := r.categories[curr]
+			if !exists {
+				break
+			}
+			if !p.IsActive {
+				return fmt.Errorf("cannot activate category: parent category is inactive")
+			}
+			if p.ParentID == nil {
+				break
+			}
+			curr = *p.ParentID
+		}
+	}
+
 	cat.UpdatedAt = time.Now().UTC()
 	r.categories[cat.ID] = cat
+
+	if !cat.IsActive {
+		var deactivateChildren func(parentID uuid.UUID)
+		deactivateChildren = func(parentID uuid.UUID) {
+			for _, c := range r.categories {
+				if c.ParentID != nil && *c.ParentID == parentID {
+					c.IsActive = false
+					c.UpdatedAt = time.Now().UTC()
+					deactivateChildren(c.ID)
+				}
+			}
+		}
+		deactivateChildren(cat.ID)
+	}
+
 	return nil
 }
 
@@ -359,6 +422,16 @@ func (r *memoryAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 	return nil
 }
 
+func (r *memoryAdminRepo) ListFormDefinitions(ctx context.Context) ([]*models.FormDefinition, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	list := make([]*models.FormDefinition, 0, len(r.forms))
+	for _, f := range r.forms {
+		list = append(list, f)
+	}
+	return list, nil
+}
+
 func (r *memoryAdminRepo) GetFormDefinition(ctx context.Context, categoryID *uuid.UUID) (*models.FormDefinition, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -367,6 +440,17 @@ func (r *memoryAdminRepo) GetFormDefinition(ctx context.Context, categoryID *uui
 			return f, nil
 		}
 		if categoryID != nil && f.CategoryID != nil && *f.CategoryID == *categoryID {
+			return f, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) GetComponentFormDefinition(ctx context.Context, componentID uuid.UUID) (*models.FormDefinition, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, f := range r.forms {
+		if f.ComponentID != nil && *f.ComponentID == componentID {
 			return f, nil
 		}
 	}
@@ -384,6 +468,17 @@ func (r *memoryAdminRepo) SaveFormDefinition(ctx context.Context, form *models.F
 	form.UpdatedAt = now
 	r.forms[form.ID] = form
 	return nil
+}
+
+func (r *memoryAdminRepo) UpdateFormStatus(ctx context.Context, formID uuid.UUID, status string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if f, exists := r.forms[formID]; exists {
+		f.Status = status
+		f.UpdatedAt = time.Now().UTC()
+		return nil
+	}
+	return ErrNotFound
 }
 
 func (r *memoryAdminRepo) ListListings(ctx context.Context, status string, limit, offset int) ([]*models.ProductListing, int64, error) {
@@ -407,10 +502,18 @@ func (r *memoryAdminRepo) ListListings(ctx context.Context, status string, limit
 }
 
 func (r *memoryAdminRepo) UpdateListingApproval(ctx context.Context, id uuid.UUID, status string) error {
+	return r.UpdateListingApprovalWithNotes(ctx, id, status, "")
+}
+
+func (r *memoryAdminRepo) UpdateListingApprovalWithNotes(ctx context.Context, id uuid.UUID, status, notes string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if l, ok := r.listings[id]; ok {
 		l.ApprovalStatus = status
+		l.IsActive = status == "approved"
+		if notes != "" {
+			l.ReviewNotes = notes
+		}
 		l.UpdatedAt = time.Now().UTC()
 	}
 	return nil
@@ -423,7 +526,91 @@ func (r *memoryAdminRepo) UpdateListingActiveStatus(ctx context.Context, id uuid
 		l.IsActive = isActive
 		l.UpdatedAt = time.Now().UTC()
 	}
+	if memVendor != nil {
+		memVendor.mu.Lock()
+		if vl, ok := memVendor.listings[id]; ok {
+			vl.IsActive = isActive
+			vl.UpdatedAt = time.Now().UTC()
+		}
+		memVendor.mu.Unlock()
+	}
 	return nil
+}
+
+func (r *memoryAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.ProductListing, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if l, ok := r.listings[id]; ok {
+		return l, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) CreateListing(ctx context.Context, listing *models.ProductListing) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if listing.ID == uuid.Nil {
+		listing.ID = uuid.New()
+	}
+	listing.CreatedAt = time.Now().UTC()
+	listing.UpdatedAt = time.Now().UTC()
+	r.listings[listing.ID] = listing
+	return nil
+}
+
+func (r *memoryAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, listing *models.ProductListing) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if existing, ok := r.listings[id]; ok {
+		listing.ID = id
+		listing.CreatedAt = existing.CreatedAt
+		listing.UpdatedAt = time.Now().UTC()
+		r.listings[id] = listing
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (r *memoryAdminRepo) DeleteListing(ctx context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l, ok := r.listings[id]; ok {
+		now := time.Now().UTC()
+		l.IsActive = false
+		l.ApprovalStatus = "archived"
+		l.DeletedAt = &now
+		l.UpdatedAt = now
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (r *memoryAdminRepo) AddListingImage(ctx context.Context, id uuid.UUID, imageURL string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l, ok := r.listings[id]; ok {
+		l.Images = append(l.Images, imageURL)
+		l.UpdatedAt = time.Now().UTC()
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (r *memoryAdminRepo) RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l, ok := r.listings[id]; ok {
+		var updated []string
+		for _, img := range l.Images {
+			if img != imageURL {
+				updated = append(updated, img)
+			}
+		}
+		l.Images = updated
+		l.UpdatedAt = time.Now().UTC()
+		return nil
+	}
+	return ErrNotFound
 }
 
 func (r *memoryAdminRepo) ListOrders(ctx context.Context, status string, search string, limit, offset int) ([]*models.AdminOrder, int64, error) {
@@ -603,6 +790,38 @@ func (r *memoryAdminRepo) ReviewGlobalVendorRegistration(ctx context.Context, id
 	return nil
 }
 
+func (r *memoryAdminRepo) SuspendGlobalVendorRegistration(ctx context.Context, id uuid.UUID, reason string, adminID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) UnsuspendGlobalVendorRegistration(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) RequestGlobalVendorCorrection(ctx context.Context, req *models.GlobalVendorCorrectionRequest) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) ListGlobalVendorCorrections(ctx context.Context, registrationID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error) {
+	return []*models.GlobalVendorCorrectionRequest{}, nil
+}
+
+func (r *memoryAdminRepo) ReviewGlobalVendorCorrection(ctx context.Context, correctionID uuid.UUID, confirmed bool, adminID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) DirectEditGlobalVendorRegistration(ctx context.Context, registrationID uuid.UUID, reason string, changes map[string]interface{}, adminID uuid.UUID, adminName string) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) ListGlobalVendorHistory(ctx context.Context, registrationID uuid.UUID) ([]*models.GlobalVendorRegistrationHistory, error) {
+	return []*models.GlobalVendorRegistrationHistory{}, nil
+}
+
+func (r *memoryAdminRepo) TriggerGlobalFormReverification(ctx context.Context, formVersion int, deadline *time.Time, reason string, adminID uuid.UUID) (int, error) {
+	return 0, nil
+}
+
 func (r *memoryAdminRepo) ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error) {
 	return []*models.VendorCategorySuggestion{}, 0, nil
 }
@@ -612,5 +831,29 @@ func (r *memoryAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid
 }
 
 func (r *memoryAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) ListNotifications(ctx context.Context, limit, offset int) ([]*models.AdminNotification, int64, error) {
+	return []*models.AdminNotification{}, 0, nil
+}
+
+func (r *memoryAdminRepo) CreateNotification(ctx context.Context, notif *models.AdminNotification) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) MarkNotificationRead(ctx context.Context, id uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryAdminRepo) ListListingUpdateRequests(ctx context.Context, status string, limit, offset int) ([]*models.ListingUpdateRequest, int64, error) {
+	return []*models.ListingUpdateRequest{}, 0, nil
+}
+
+func (r *memoryAdminRepo) GetListingUpdateRequest(ctx context.Context, id uuid.UUID) (*models.ListingUpdateRequest, error) {
+	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UUID, status, adminNotes string, adminID uuid.UUID) error {
 	return nil
 }

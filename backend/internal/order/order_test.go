@@ -13,6 +13,7 @@ import (
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/internal/order"
+
 	"github.com/google/uuid"
 )
 
@@ -50,6 +51,13 @@ func setupOrderTest(t *testing.T) (*order.Handler, database.Store, uuid.UUID, uu
 		IsActive:     true,
 	}
 	_ = store.Admin().CreateCategory(context.Background(), cat)
+
+	_ = store.Vendor().SaveGlobalVendorDraft(context.Background(), &models.GlobalVendorRegistration{
+		ID:           uuid.New(),
+		UserID:       vendorID,
+		BusinessName: "Test Vendor Pro",
+		Status:       "approved",
+	})
 
 	listing := &models.ProductListing{
 		ID:                uuid.New(),
@@ -224,5 +232,33 @@ func TestOrder_StatusTransition_StateCheck(t *testing.T) {
 	muxCust.ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on illegal status transition, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestOrder_SuspendedOrRejectedVendor_Blocked(t *testing.T) {
+	h, store, custID, vendorID, listing := setupOrderTest(t)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux, authMiddleware(custID, models.RoleCustomer))
+
+	// Suspend the vendor
+	_ = store.Vendor().SaveGlobalVendorDraft(context.Background(), &models.GlobalVendorRegistration{
+		ID:           uuid.New(),
+		UserID:       vendorID,
+		BusinessName: "Test Vendor Pro",
+		Status:       "suspended",
+	})
+
+	orderReq := map[string]interface{}{
+		"vendor_id":        vendorID.String(),
+		"listing_id":       listing.ID.String(),
+		"quantity":         2.0,
+		"delivery_address": "45 Green Park, Hyderabad",
+	}
+	bodyBytes, _ := json.Marshal(orderReq)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders/product", bytes.NewReader(bodyBytes))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when ordering from suspended vendor, got %d: %s", w.Code, w.Body.String())
 	}
 }

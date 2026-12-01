@@ -16,6 +16,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   final _client = AdminApiClient();
   final _searchController = TextEditingController();
   String _statusFilter = '';
+  String _typeFilter = '';
   List<AdminOrderItem> _orders = [];
   bool _isLoading = true;
   String? _error;
@@ -179,6 +180,62 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Immutable Configuration Snapshot Inspector (Phase 6)
+                    if (fullOrder.configurationSnapshot != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.shade50.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.lock_clock, size: 16, color: Colors.blue.shade800),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Frozen Configuration Snapshot',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.blue.shade900),
+                                ),
+                                const Spacer(),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.blue.shade100,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text('IMMUTABLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Locked pricing, active component rules, and customer requirements at checkout time.',
+                              style: TextStyle(fontSize: 11, color: Colors.blue.shade800),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.blue.shade100),
+                              ),
+                              child: Text(
+                                fullOrder.configurationSnapshot.toString(),
+                                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Append-Only Status History Timeline
                     const Text('Append-Only Status Transition History:',
@@ -377,10 +434,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
           const SizedBox(height: 16),
 
+          // Type Filter and Status Filter
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Filter Type:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AdminTheme.textSecondary)),
+              _typeFilterChip('All Types', ''),
+              _typeFilterChip('Product Orders', 'product_order'),
+              _typeFilterChip('Service Bookings', 'service_booking'),
+              _typeFilterChip('Hybrid', 'hybrid'),
+            ],
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             children: [
-              _filterChip('All Orders', ''),
+              _filterChip('All Statuses', ''),
               _filterChip('Pending', 'pending'),
               _filterChip('Confirmed', 'confirmed'),
               _filterChip('Completed', 'completed'),
@@ -408,7 +479,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         padding: const EdgeInsets.all(32),
                         child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
                       )
-                    : _orders.isEmpty
+                    : _filteredOrders.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
@@ -432,7 +503,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 DataColumn(label: Text('Created At', style: TextStyle(fontWeight: FontWeight.bold))),
                                 DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
                               ],
-                              rows: _orders.map((order) {
+                              rows: _filteredOrders.map((order) {
                                 return DataRow(
                                   cells: [
                                     DataCell(Text(order.id.length >= 8 ? '#${order.id.substring(0, 8)}' : order.id,
@@ -474,6 +545,28 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
           ),
         ],
+      ),
+    );
+  }
+
+  List<AdminOrderItem> get _filteredOrders {
+    if (_typeFilter.isEmpty) return _orders;
+    return _orders.where((o) => o.orderType == _typeFilter).toList();
+  }
+
+  Widget _typeFilterChip(String label, String value) {
+    final isSelected = _typeFilter == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      onSelected: (_) {
+        setState(() => _typeFilter = value);
+      },
+      selectedColor: AdminTheme.pine100,
+      labelStyle: TextStyle(
+        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+        fontSize: 12,
       ),
     );
   }

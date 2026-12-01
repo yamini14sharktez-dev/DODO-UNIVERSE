@@ -13,6 +13,7 @@ import (
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/pkg/response"
+
 	"github.com/google/uuid"
 )
 
@@ -25,6 +26,29 @@ type Service interface {
 	TransitionStatus(ctx context.Context, actorID uuid.UUID, actorType string, orderID uuid.UUID, req *TransitionStatusRequest) error
 	RescheduleBooking(ctx context.Context, actorID uuid.UUID, actorType string, bookingID uuid.UUID, req *RescheduleRequest) error
 	GetStatusHistory(ctx context.Context, userID uuid.UUID, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
+	GetOrderComponents(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
+	UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error)
+
+	// Cart & Dynamic Packages (Phase 4)
+	CalculateQuote(ctx context.Context, item *CartItemQuoteRequest) (*ItemizedPriceBreakdown, error)
+	RevalidateCart(ctx context.Context, items []*CartItemQuoteRequest) (*CartRevalidationResponse, error)
+	ProcessCheckout(ctx context.Context, customerID uuid.UUID, req *CheckoutRequest) (*CheckoutResponse, error)
+	GetMasterOrder(ctx context.Context, customerID, masterOrderID uuid.UUID) (*models.MasterOrder, error)
+	GetListingComponentsWithRequirements(ctx context.Context, listingID uuid.UUID) ([]*ListingComponentDetail, error)
+
+	// Dynamic Stages & Fulfillment Trips (Phase 5)
+	GetOrderStages(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderStageInstance, error)
+	CompleteOrderStage(ctx context.Context, actorID uuid.UUID, actorRole string, orderID uuid.UUID, stageKey string, req *models.CompleteOrderStageRequest) (*models.OrderStageInstance, error)
+	CreateFulfillmentTrip(ctx context.Context, vendorID, orderID uuid.UUID, req *models.CreateFulfillmentTripRequest) (*models.OrderFulfillmentTrip, error)
+	ListFulfillmentTrips(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderFulfillmentTrip, error)
+	DispatchTrip(ctx context.Context, vendorID, tripID uuid.UUID) (*models.OrderFulfillmentTrip, error)
+	VerifyTripDelivery(ctx context.Context, actorID, tripID uuid.UUID, req *models.VerifyFulfillmentTripRequest) (*models.OrderFulfillmentTrip, error)
+
+	// Additional Support & Incident Requests (Phase 6)
+	CreateAdditionalRequest(ctx context.Context, userID, orderID uuid.UUID, req *models.CreateAdditionalSupportRequest) (*models.OrderAdditionalRequest, error)
+	ListAdditionalRequests(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderAdditionalRequest, error)
+	ResolveAdditionalRequest(ctx context.Context, actorID, reqID uuid.UUID, req *models.ResolveAdditionalSupportRequest) (*models.OrderAdditionalRequest, error)
+	CustomerIncidentDecision(ctx context.Context, customerID, reqID uuid.UUID, req *models.CustomerIncidentDecisionRequest) (*models.OrderAdditionalRequest, error)
 }
 
 type orderService struct {
@@ -54,18 +78,20 @@ type BookingRequest struct {
 }
 
 type RescheduleRequest struct {
-	NewDate   string    `json:"new_date"` // YYYY-MM-DD
-	NewStart  time.Time `json:"new_start"`
-	NewEnd    time.Time `json:"new_end"`
-	Timezone  string    `json:"timezone"`
-	Reason    string    `json:"reason"`
+	NewDate  string    `json:"new_date"` // YYYY-MM-DD
+	NewStart time.Time `json:"new_start"`
+	NewEnd   time.Time `json:"new_end"`
+	Timezone string    `json:"timezone"`
+	Reason   string    `json:"reason"`
 }
 
 type TransitionStatusRequest struct {
-	BookingID  *uuid.UUID `json:"booking_id,omitempty"`
-	FromStatus string     `json:"from_status"`
-	ToStatus   string     `json:"to_status"`
-	Reason     string     `json:"reason"`
+	BookingID         *uuid.UUID `json:"booking_id,omitempty"`
+	FromStatus        string     `json:"from_status"`
+	ToStatus          string     `json:"to_status"`
+	Reason            string     `json:"reason"`
+	DeclineReasonKey  string     `json:"decline_reason_key,omitempty"`
+	DeactivateListing bool       `json:"deactivate_listing,omitempty"`
 }
 
 func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UUID, req *ProductOrderRequest) (*models.AdminOrder, error) {
@@ -82,12 +108,22 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 		return nil, errors.New("this listing is currently inactive or not approved for orders")
 	}
 
+	// 1b. Centralized Availability Control: Verify vendor global registration is approved
+	gvr, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, listing.VendorID)
+	if err != nil || gvr == nil || gvr.Status != "approved" {
+		return nil, errors.New("vendor is currently inactive or suspended and cannot accept new orders")
+	}
+
 	if req.Quantity < listing.MinOrderQuantity {
 		return nil, fmt.Errorf("ordered quantity (%.2f) is below the minimum order quantity (%.2f)", req.Quantity, listing.MinOrderQuantity)
 	}
 
-	// Calculate prices strictly in Go backend (never trust client calculations)
-	subtotal := req.Quantity * listing.UnitPrice
+	// Calculate prices strictly in Go backend using approved final_price
+	effectivePrice := listing.FinalPrice
+	if effectivePrice <= 0 {
+		effectivePrice = listing.UnitPrice
+	}
+	subtotal := req.Quantity * effectivePrice
 	transportFee := 0.00
 	if listing.HasTransportation {
 		transportFee = listing.TransportationFee
@@ -98,14 +134,18 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 
 	orderID := uuid.New()
 	detailsPayload, _ := json.Marshal(map[string]interface{}{
-		"unit_price":          listing.UnitPrice,
-		"pricing_unit":        listing.PricingUnit,
-		"quantity":            req.Quantity,
-		"subtotal":            subtotal,
-		"has_transportation":  listing.HasTransportation,
-		"transportation_fee":  transportFee,
-		"delivery_address":    req.DeliveryAddress,
-		"customer_notes":      req.CustomerNotes,
+		"regular_price":      listing.RegularPrice,
+		"discount_type":      listing.DiscountType,
+		"discount_value":     listing.DiscountValue,
+		"final_price":        effectivePrice,
+		"unit_price":         effectivePrice,
+		"pricing_unit":       listing.PricingUnit,
+		"quantity":           req.Quantity,
+		"subtotal":           subtotal,
+		"has_transportation": listing.HasTransportation,
+		"transportation_fee": transportFee,
+		"delivery_address":   req.DeliveryAddress,
+		"customer_notes":     req.CustomerNotes,
 	})
 
 	order := &models.AdminOrder{
@@ -139,6 +179,12 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 	}
 	if !listing.IsActive || listing.ApprovalStatus != "approved" {
 		return nil, nil, errors.New("this listing is currently inactive or not approved for bookings")
+	}
+
+	// 1b. Centralized Availability Control: Verify vendor global registration is approved
+	gvr, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, listing.VendorID)
+	if err != nil || gvr == nil || gvr.Status != "approved" {
+		return nil, nil, errors.New("vendor is currently inactive or suspended and cannot accept new bookings")
 	}
 
 	// 2. Validate Timezone
@@ -263,24 +309,200 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 		return err
 	}
 
-	// Verify authorization
-	if actorType == "customer" && order.CustomerID != actorID {
-		return errors.New("unauthorized")
+	// Dynamically determine effective role based on relationship with this specific order
+	effectiveActor := actorType
+	if order.VendorID == actorID {
+		effectiveActor = "vendor"
+	} else if order.CustomerID == actorID {
+		effectiveActor = "customer"
+	} else if actorType == "admin" {
+		effectiveActor = "admin"
+	} else {
+		return errors.New("unauthorized: actor is not associated with this order")
 	}
-	if actorType == "vendor" && order.VendorID != actorID {
-		return errors.New("unauthorized")
+
+	// Validate vendor is globally approved when acting as vendor
+	if effectiveActor == "vendor" && s.store != nil && s.store.Vendor() != nil {
+		reg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, actorID)
+		if err != nil || reg == nil || reg.Status != "approved" {
+			return errors.New("unauthorized: vendor is not approved to perform vendor operations")
+		}
 	}
 
 	// Validate business status transition state machine
-	if err := validateTransition(actorType, req.FromStatus, req.ToStatus); err != nil {
+	if err := validateTransition(effectiveActor, req.FromStatus, req.ToStatus); err != nil {
 		return err
 	}
 
-	if req.BookingID != nil && *req.BookingID != uuid.Nil && booking != nil {
-		return s.store.Orders().TransitionBookingStatus(ctx, *req.BookingID, req.FromStatus, req.ToStatus, actorType, &actorID, req.Reason)
+	if req.ToStatus == "rejected" && strings.TrimSpace(req.Reason) == "" {
+		return errors.New("rejection reason is required when rejecting an order")
 	}
 
-	return s.store.Orders().TransitionOrderStatus(ctx, orderID, req.FromStatus, req.ToStatus, actorType, &actorID, req.Reason)
+	if req.BookingID != nil && *req.BookingID != uuid.Nil && booking != nil {
+		err = s.store.Orders().TransitionBookingStatus(ctx, *req.BookingID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
+	} else {
+		err = s.store.Orders().TransitionOrderStatus(ctx, orderID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
+	}
+
+	if err == nil {
+		s.syncStagesOnOrderTransition(ctx, orderID, req.ToStatus, actorID)
+
+		shortID := orderID.String()
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+
+		if req.ToStatus == "confirmed" {
+			if s.store != nil && s.store.Vendor() != nil {
+				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+					ID:               uuid.New(),
+					UserID:           order.CustomerID,
+					NotificationType: "order_accepted",
+					Title:            "Order Accepted!",
+					Message:          fmt.Sprintf("Your order #%s has been accepted by the vendor and is preparing for fulfillment.", shortID),
+					Category:         "customer",
+					ActionType:       "order_tracking",
+					CreatedAt:        time.Now().UTC(),
+				})
+			}
+		} else if req.ToStatus == "rejected" {
+			reasonText := strings.TrimSpace(req.Reason)
+			if reasonText == "" {
+				reasonText = "Vendor cannot fulfill this order at this time"
+			}
+
+			// If out-of-stock or requested to deactivate listing, mark product listing inactive
+			if req.DeactivateListing && order.ListingID != nil && s.store != nil && s.store.Admin() != nil {
+				_ = s.store.Admin().UpdateListingActiveStatus(ctx, *order.ListingID, false)
+			}
+
+			if s.store != nil && s.store.Vendor() != nil {
+				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+					ID:               uuid.New(),
+					UserID:           order.CustomerID,
+					NotificationType: "order_rejected",
+					Title:            "Order Declined",
+					Message:          fmt.Sprintf("Your order #%s was declined by the vendor: %s", shortID, reasonText),
+					Category:         "customer",
+					ActionType:       "order_details",
+					CreatedAt:        time.Now().UTC(),
+				})
+			}
+		}
+	}
+	return err
+}
+
+func (s *orderService) UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error) {
+	order, _, err := s.store.Orders().GetOrder(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("order not found: %w", err)
+	}
+	if order.CustomerID != customerID {
+		return nil, errors.New("unauthorized: you do not own this order")
+	}
+	if order.Status != "pending" {
+		return nil, errors.New("delivery address can only be changed while the order is pending")
+	}
+
+	var currentDetails map[string]interface{}
+	if len(order.OrderDetails) > 0 {
+		_ = json.Unmarshal(order.OrderDetails, &currentDetails)
+	}
+	if currentDetails == nil {
+		currentDetails = make(map[string]interface{})
+	}
+
+	var addrObj interface{}
+	_ = json.Unmarshal(newAddress, &addrObj)
+	currentDetails["delivery_address"] = addrObj
+
+	updatedDetailsBytes, _ := json.Marshal(currentDetails)
+	order.OrderDetails = updatedDetailsBytes
+
+	if err := s.store.Orders().UpdateOrderDeliveryAddress(ctx, orderID, updatedDetailsBytes, newAddress); err != nil {
+		return nil, err
+	}
+
+	// Append-only transition trail
+	_ = s.store.Orders().TransitionOrderStatus(ctx, orderID, "pending", "pending", "customer", &customerID, "Customer modified delivery address")
+
+	// Notice: order.ConfigurationSnapshot is explicitly UNTOUCHED, maintaining 100% frozen historical integrity!
+	return order, nil
+}
+
+func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID uuid.UUID, toStatus string, actorID uuid.UUID) {
+	if s.store == nil || s.store.Packages() == nil {
+		return
+	}
+	stages, err := s.store.Packages().ListOrderStageInstances(ctx, orderID)
+	if err != nil || len(stages) == 0 {
+		return
+	}
+
+	toStatus = strings.ToLower(strings.TrimSpace(toStatus))
+	switch toStatus {
+	case "confirmed":
+		for i, st := range stages {
+			if strings.EqualFold(st.StageKey, "CONFIRMED") {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				if i+1 < len(stages) && stages[i+1].Status == models.StageStatusPending {
+					_ = s.store.Packages().UpdateOrderStageStatus(ctx, stages[i+1].ID, models.StageStatusActive, nil, nil)
+				}
+				break
+			}
+		}
+
+	case "processing", "in_service":
+		for _, st := range stages {
+			if strings.EqualFold(st.StageKey, "CONFIRMED") && st.Status != models.StageStatusCompleted {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+			}
+			if strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") {
+				if st.Status == models.StageStatusPending {
+					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+				}
+			}
+		}
+
+	case "ready_for_delivery":
+		for _, st := range stages {
+			if strings.EqualFold(st.StageKey, "CONFIRMED") || strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") {
+				if st.Status != models.StageStatusCompleted {
+					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				}
+			}
+			if strings.EqualFold(st.StageKey, "DRIVER_ASSIGNED") || strings.EqualFold(st.StageKey, "READY_FOR_PICKUP") {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+			}
+		}
+
+	case "out_for_delivery", "shipped":
+		for _, st := range stages {
+			if strings.EqualFold(st.StageKey, "CONFIRMED") || strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") || strings.EqualFold(st.StageKey, "DRIVER_ASSIGNED") {
+				if st.Status != models.StageStatusCompleted {
+					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				}
+			}
+			if strings.EqualFold(st.StageKey, "IN_TRANSIT") {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+			}
+		}
+
+	case "completed":
+		for _, st := range stages {
+			if st.Status != models.StageStatusCompleted && st.Status != models.StageStatusSkipped {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+			}
+		}
+
+	case "rejected", "cancelled":
+		for _, st := range stages {
+			if st.Status != models.StageStatusCompleted {
+				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, "CANCELLED", &actorID, nil)
+			}
+		}
+	}
 }
 
 func validateTransition(actorType, from, to string) error {
@@ -295,14 +517,20 @@ func validateTransition(actorType, from, to string) error {
 		}
 		return fmt.Errorf("customers cannot transition order from '%s' to '%s'", from, to)
 	case "vendor":
-		// Vendors can confirm, reject, start service, deliver
-		if from == "pending" && (to == "confirmed" || to == "rejected") {
+		// Vendors can accept (confirm), reject, process, ready for delivery, dispatch/out for delivery, complete, or cancel
+		if from == "pending" && (to == "confirmed" || to == "rejected" || to == "cancelled") {
 			return nil
 		}
-		if from == "confirmed" && (to == "in_service" || to == "shipped" || to == "completed" || to == "cancelled") {
+		if from == "confirmed" && (to == "processing" || to == "in_service" || to == "ready_for_delivery" || to == "out_for_delivery" || to == "shipped" || to == "completed" || to == "cancelled") {
 			return nil
 		}
-		if from == "in_service" && to == "completed" {
+		if (from == "processing" || from == "in_service") && (to == "ready_for_delivery" || to == "out_for_delivery" || to == "shipped" || to == "completed" || to == "cancelled") {
+			return nil
+		}
+		if from == "ready_for_delivery" && (to == "out_for_delivery" || to == "shipped" || to == "completed" || to == "cancelled") {
+			return nil
+		}
+		if (from == "out_for_delivery" || from == "shipped") && to == "completed" {
 			return nil
 		}
 		return fmt.Errorf("vendors cannot transition order from '%s' to '%s'", from, to)
@@ -352,7 +580,21 @@ func (s *orderService) GetStatusHistory(ctx context.Context, userID uuid.UUID, o
 	return s.store.Orders().GetStatusHistory(ctx, orderID)
 }
 
+func (s *orderService) GetOrderComponents(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error) {
+	order, _, err := s.store.Orders().GetOrder(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if order.CustomerID != userID && order.VendorID != userID {
+		return nil, errors.New("unauthorized to view order components")
+	}
+	return s.store.Packages().ListOrderSelectedComponents(ctx, orderID)
+}
+
 func (s *orderService) getListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error) {
+	if l, err := s.store.Vendor().GetListing(ctx, listingID); err == nil && l != nil {
+		return l, nil
+	}
 	listings, _, err := s.store.Admin().ListListings(ctx, "", 500, 0)
 	if err != nil {
 		return nil, err
@@ -368,21 +610,56 @@ func (s *orderService) getListing(ctx context.Context, listingID uuid.UUID) (*mo
 // Handler handles customer order and booking HTTP requests.
 type Handler struct {
 	service Service
+	store   database.Store
 }
 
-func NewHandler(service Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service Service, store ...database.Store) *Handler {
+	var s database.Store
+	if len(store) > 0 {
+		s = store[0]
+	}
+	return &Handler{service: service, store: s}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Handler) http.Handler) {
+	var vendorGate func(http.Handler) http.Handler
+	if h.store != nil {
+		vendorGate = middleware.RequireGlobalVendorApproved(h.store)
+	} else {
+		vendorGate = func(next http.Handler) http.Handler { return next }
+	}
+
 	mux.Handle("POST /api/v1/orders/product", authMiddleware(http.HandlerFunc(h.HandlePlaceProductOrder)))
 	mux.Handle("POST /api/v1/orders/booking", authMiddleware(http.HandlerFunc(h.HandleBookServiceAppointment)))
 	mux.Handle("GET /api/v1/orders/buying", authMiddleware(http.HandlerFunc(h.HandleGetCustomerOrders)))
-	mux.Handle("GET /api/v1/orders/providing", authMiddleware(http.HandlerFunc(h.HandleGetVendorOrders)))
+	mux.Handle("GET /api/v1/orders/providing", authMiddleware(vendorGate(http.HandlerFunc(h.HandleGetVendorOrders))))
 	mux.Handle("GET /api/v1/orders/{id}", authMiddleware(http.HandlerFunc(h.HandleGetOrder)))
+	mux.Handle("PATCH /api/v1/orders/{id}/address", authMiddleware(http.HandlerFunc(h.HandleUpdateOrderDeliveryAddress)))
 	mux.Handle("POST /api/v1/orders/{id}/status", authMiddleware(http.HandlerFunc(h.HandleTransitionStatus)))
 	mux.Handle("POST /api/v1/bookings/{id}/reschedule", authMiddleware(http.HandlerFunc(h.HandleRescheduleBooking)))
 	mux.Handle("GET /api/v1/orders/{id}/history", authMiddleware(http.HandlerFunc(h.HandleGetStatusHistory)))
+
+	// Cart & Checkout Endpoints (Phase 4)
+	mux.Handle("POST /api/v1/cart/quote", authMiddleware(http.HandlerFunc(h.HandleCalculateQuote)))
+	mux.Handle("POST /api/v1/cart/revalidate", authMiddleware(http.HandlerFunc(h.HandleRevalidateCart)))
+	mux.Handle("POST /api/v1/orders/checkout", authMiddleware(http.HandlerFunc(h.HandleProcessCheckout)))
+	mux.Handle("GET /api/v1/orders/{id}/components", authMiddleware(http.HandlerFunc(h.HandleGetOrderComponents)))
+	mux.Handle("GET /api/v1/master-orders/{id}", authMiddleware(http.HandlerFunc(h.HandleGetMasterOrder)))
+	mux.Handle("GET /api/v1/listings/{id}/components", authMiddleware(http.HandlerFunc(h.HandleGetListingComponentsWithRequirements)))
+
+	// Dynamic Stages & Fulfillment Trips (Phase 5)
+	mux.Handle("GET /api/v1/orders/{id}/stages", authMiddleware(http.HandlerFunc(h.HandleGetOrderStages)))
+	mux.Handle("POST /api/v1/orders/{id}/stages/{stageKey}/complete", authMiddleware(http.HandlerFunc(h.HandleCompleteOrderStage)))
+	mux.Handle("POST /api/v1/orders/{id}/trips", authMiddleware(http.HandlerFunc(h.HandleCreateFulfillmentTrip)))
+	mux.Handle("GET /api/v1/orders/{id}/trips", authMiddleware(http.HandlerFunc(h.HandleListFulfillmentTrips)))
+	mux.Handle("POST /api/v1/trips/{tripId}/dispatch", authMiddleware(http.HandlerFunc(h.HandleDispatchTrip)))
+	mux.Handle("POST /api/v1/trips/{tripId}/verify-delivery", authMiddleware(http.HandlerFunc(h.HandleVerifyTripDelivery)))
+
+	// Additional Support & Incident Requests (Phase 6)
+	mux.Handle("POST /api/v1/orders/{id}/additional-requests", authMiddleware(http.HandlerFunc(h.HandleCreateAdditionalRequest)))
+	mux.Handle("GET /api/v1/orders/{id}/additional-requests", authMiddleware(http.HandlerFunc(h.HandleListAdditionalRequests)))
+	mux.Handle("POST /api/v1/additional-requests/{reqId}/resolve", authMiddleware(http.HandlerFunc(h.HandleResolveAdditionalRequest)))
+	mux.Handle("POST /api/v1/additional-requests/{reqId}/customer-decision", authMiddleware(http.HandlerFunc(h.HandleCustomerIncidentDecision)))
 }
 
 func (h *Handler) HandlePlaceProductOrder(w http.ResponseWriter, r *http.Request) {
@@ -454,6 +731,13 @@ func (h *Handler) HandleGetVendorOrders(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	uid, _ := uuid.Parse(claims.UserID)
+	if h.store != nil && h.store.Vendor() != nil {
+		reg, err := h.store.Vendor().GetGlobalVendorRegistration(r.Context(), uid)
+		if err != nil || reg == nil || reg.Status != "approved" {
+			response.Error(w, http.StatusForbidden, "GLOBAL_VENDOR_NOT_APPROVED", "You must obtain Admin approval for your Global Vendor Registration before accessing vendor orders.")
+			return
+		}
+	}
 	orders, err := h.service.ListVendorOrders(r.Context(), uid)
 	if err != nil {
 		response.InternalServerError(w, err.Error())
@@ -480,9 +764,72 @@ func (h *Handler) HandleGetOrder(w http.ResponseWriter, r *http.Request) {
 		response.NotFound(w, err.Error())
 		return
 	}
+	comps, _ := h.service.GetOrderComponents(r.Context(), uid, oid)
+	stages, _ := h.service.GetOrderStages(r.Context(), uid, oid)
+	history, _ := h.service.GetStatusHistory(r.Context(), uid, oid)
+
 	response.OK(w, map[string]interface{}{
-		"order":   order,
-		"booking": booking,
+		"order":      order,
+		"booking":    booking,
+		"components": comps,
+		"stages":     stages,
+		"history":    history,
+	})
+}
+
+func (h *Handler) HandleUpdateOrderDeliveryAddress(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	oid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid order ID", "INVALID_ORDER_ID")
+		return
+	}
+
+	var req struct {
+		DeliveryAddress json.RawMessage `json:"delivery_address"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.DeliveryAddress) == 0 {
+		response.BadRequest(w, "delivery_address is required", "INVALID_ADDRESS")
+		return
+	}
+
+	order, err := h.service.UpdateOrderDeliveryAddress(r.Context(), uid, oid, req.DeliveryAddress)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.BadRequest(w, err.Error(), "UPDATE_ADDRESS_FAILED")
+		return
+	}
+	response.OK(w, order)
+}
+
+func (h *Handler) HandleGetOrderComponents(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	oid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid order ID", "INVALID_ID")
+		return
+	}
+	comps, err := h.service.GetOrderComponents(r.Context(), uid, oid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":      comps,
+		"components": comps,
 	})
 }
 
@@ -505,9 +852,9 @@ func (h *Handler) HandleTransitionStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	actorType := "customer"
-	if claims.Role == models.RoleProvider {
-		actorType = "vendor"
+	actorType := ""
+	if claims.Role == models.RoleAdmin || claims.Role == "super_admin" {
+		actorType = "admin"
 	}
 
 	if err := h.service.TransitionStatus(r.Context(), uid, actorType, oid, &req); err != nil {
@@ -567,4 +914,150 @@ func (h *Handler) HandleGetStatusHistory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	response.OK(w, hist)
+}
+
+// -----------------------------------------------------------------------------
+// Cart & Checkout Handlers (Phase 4)
+// -----------------------------------------------------------------------------
+
+func (h *Handler) HandleCalculateQuote(w http.ResponseWriter, r *http.Request) {
+	var req CartItemQuoteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_REQUEST")
+		return
+	}
+	quote, err := h.service.CalculateQuote(r.Context(), &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "QUOTE_FAILED")
+		return
+	}
+	response.OK(w, quote)
+}
+
+func (h *Handler) HandleRevalidateCart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Items []*CartItemQuoteRequest `json:"items"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_REQUEST")
+		return
+	}
+	resp, err := h.service.RevalidateCart(r.Context(), req.Items)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, resp)
+}
+
+func (h *Handler) HandleProcessCheckout(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req CheckoutRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_REQUEST")
+		return
+	}
+	resp, err := h.service.ProcessCheckout(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "CHECKOUT_FAILED")
+		return
+	}
+	response.Created(w, resp)
+}
+
+func (h *Handler) HandleGetMasterOrder(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid master order ID", "INVALID_ID")
+		return
+	}
+	mo, err := h.service.GetMasterOrder(r.Context(), uid, id)
+	if err != nil {
+		response.NotFound(w, "Master order not found")
+		return
+	}
+	response.OK(w, mo)
+}
+
+type ListingComponentDetail struct {
+	*models.VendorListingComponent
+	RequirementFields []*models.ComponentRequirementField `json:"requirement_fields"`
+}
+
+func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context, listingID uuid.UUID) ([]*ListingComponentDetail, error) {
+	comps, err := s.store.Packages().ListComponentsForListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	var res []*ListingComponentDetail
+	configuredCompIDs := make(map[uuid.UUID]bool)
+	vendorCompNotOffered := make(map[uuid.UUID]bool)
+	for _, c := range comps {
+		configuredCompIDs[c.ComponentID] = true
+		if c.OfferingMode == models.OfferingModeNotOffered || !c.IsEnabled {
+			vendorCompNotOffered[c.ComponentID] = true
+			continue // Do not show components the vendor does not offer directly
+		}
+		fields, _ := s.store.Packages().ListRequirementFields(ctx, c.ComponentID)
+		res = append(res, &ListingComponentDetail{
+			VendorListingComponent: c,
+			RequirementFields:      fields,
+		})
+	}
+
+	// If the listing's service category has mapped components (like Transport) that the vendor does not offer:
+	// Automatically fallback to CUSTOMER_ARRANGED so the customer is notified and required to fill transport responsibility details!
+	listing, err := s.store.Admin().GetListing(ctx, listingID)
+	if err == nil && listing != nil && listing.CategoryID != uuid.Nil {
+		mappings, _ := s.store.Packages().ListComponentsForService(ctx, listing.CategoryID)
+		for _, m := range mappings {
+			if !configuredCompIDs[m.ComponentID] || vendorCompNotOffered[m.ComponentID] {
+				if m.AllowCustomerArranged {
+					fields, _ := s.store.Packages().ListRequirementFields(ctx, m.ComponentID)
+					res = append(res, &ListingComponentDetail{
+						VendorListingComponent: &models.VendorListingComponent{
+							ID:            uuid.New(),
+							ListingID:     listingID,
+							ComponentID:   m.ComponentID,
+							Component:     m.Component,
+							IsEnabled:     true,
+							OfferingMode:  models.OfferingModeCustomerArranged,
+							ProvisionMode: models.ProvisionModeCustomerArranged,
+						},
+						RequirementFields: fields,
+					})
+				}
+			}
+		}
+	}
+
+	return res, nil
+}
+
+func (h *Handler) HandleGetListingComponentsWithRequirements(w http.ResponseWriter, r *http.Request) {
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	comps, err := h.service.GetListingComponentsWithRequirements(r.Context(), listingID)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"items":      comps,
+		"components": comps,
+	})
 }

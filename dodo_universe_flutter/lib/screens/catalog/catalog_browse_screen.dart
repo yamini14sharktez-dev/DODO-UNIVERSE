@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/cart/cart_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../cart/multi_vendor_cart_screen.dart';
 import 'product_order_sheet.dart';
 import 'service_booking_sheet.dart';
 
 class CatalogBrowseScreen extends StatefulWidget {
   final VoidCallback onOrderPlaced;
+  final Map<String, dynamic>? initialCategory;
 
-  const CatalogBrowseScreen({super.key, required this.onOrderPlaced});
+  const CatalogBrowseScreen({super.key, required this.onOrderPlaced, this.initialCategory});
 
   @override
   State<CatalogBrowseScreen> createState() => _CatalogBrowseScreenState();
@@ -28,7 +31,21 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialCategory != null) {
+      _navStack.add(widget.initialCategory!);
+    }
     _loadCatalog();
+  }
+
+  @override
+  void didUpdateWidget(covariant CatalogBrowseScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCategory != null && widget.initialCategory != oldWidget.initialCategory) {
+      setState(() {
+        _navStack.clear();
+        _navStack.add(widget.initialCategory!);
+      });
+    }
   }
 
   Future<void> _loadCatalog() async {
@@ -138,6 +155,49 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: _loadCatalog,
           ),
+          ListenableBuilder(
+            listenable: CartService.instance,
+            builder: (context, _) {
+              final count = CartService.instance.itemCount;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.shopping_cart_outlined),
+                    tooltip: 'View Multi-Vendor Cart',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const MultiVendorCartScreen()),
+                      );
+                    },
+                  ),
+                  if (count > 0)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(
+                          color: AppTheme.accentOrange,
+                          shape: BoxShape.circle,
+                        ),
+                        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                        child: Text(
+                          '$count',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: _isLoading
@@ -313,7 +373,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
                                 physics: const NeverScrollableScrollPhysics(),
                                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                                   maxCrossAxisExtent: 440,
-                                  mainAxisExtent: 220,
+                                  mainAxisExtent: 330,
                                   crossAxisSpacing: 14,
                                   mainAxisSpacing: 14,
                                 ),
@@ -339,11 +399,23 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
   Widget _buildListingCard(Map<String, dynamic> listing) {
     final title = listing['title']?.toString() ?? 'Listing';
     final desc = listing['description']?.toString() ?? '';
-    final unitPrice = (listing['unit_price'] as num?)?.toDouble() ?? 0.0;
+    final finP = (listing['final_price'] as num?)?.toDouble();
+    final regP = (listing['regular_price'] as num?)?.toDouble();
+    final uPrice = (listing['unit_price'] as num?)?.toDouble() ?? 0.0;
+    final unitPrice = finP ?? (regP ?? uPrice);
     final pricingUnit = listing['pricing_unit']?.toString() ?? 'unit';
     final type = listing['listing_type']?.toString().toLowerCase() ?? 'service';
     final isService = type.contains('service') || type == 'bookable_service';
     final moq = (listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
+    final vendorName = listing['vendor_name']?.toString() ??
+        listing['vendor_business_name']?.toString() ??
+        'Verified Vendor';
+    final deliveryInfo = listing['delivery_info']?.toString() ??
+        (listing['metadata'] is Map ? (listing['metadata'] as Map)['delivery_info']?.toString() : null);
+
+    final discountPercent = (regP != null && regP > unitPrice && regP > 0)
+        ? (((regP - unitPrice) / regP) * 100).round()
+        : 0;
 
     return Card(
       elevation: 0,
@@ -352,7 +424,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
         side: BorderSide(color: Colors.grey.shade300),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -361,6 +433,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
                       padding: const EdgeInsets.all(8),
@@ -379,31 +452,106 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
                           Text(
-                            isService ? 'SERVICE APPOINTMENT' : 'PHYSICAL MATERIAL (MOQ: $moq)',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: isService ? AppTheme.primaryGreenDark : Colors.blue.shade700,
-                            ),
+                            title,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              const Icon(Icons.storefront_outlined, size: 12, color: AppTheme.textSecondary),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  vendorName,
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                    Text(
-                      '₹${unitPrice.toStringAsFixed(2)} / $pricingUnit',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryGreen),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '₹${unitPrice.toStringAsFixed(2)} / $pricingUnit',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.primaryGreen),
+                        ),
+                        if (regP != null && regP > unitPrice)
+                          Text(
+                            '₹${regP.toStringAsFixed(2)}',
+                            style: const TextStyle(fontSize: 10, decoration: TextDecoration.lineThrough, color: Colors.grey),
+                          ),
+                      ],
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: isService ? AppTheme.primaryGreenLight : Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        isService ? 'SERVICE APPOINTMENT' : 'PHYSICAL MATERIAL (MOQ: $moq $pricingUnit)',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          color: isService ? AppTheme.primaryGreenDark : Colors.blue.shade700,
+                        ),
+                      ),
+                    ),
+                    if (discountPercent > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade100,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '$discountPercent% OFF',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.red.shade800),
+                        ),
+                      ),
+                  ],
+                ),
                 if (desc.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Text(
                     desc,
-                    style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                if (deliveryInfo != null && deliveryInfo.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.local_shipping, size: 12, color: Colors.blueGrey),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          deliveryInfo,
+                          style: const TextStyle(fontSize: 10, color: Colors.blueGrey),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ],
@@ -414,7 +562,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen> {
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: isService ? AppTheme.primaryGreen : Colors.blue.shade700,
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 9),
                 ),
                 onPressed: () => _openOrderSheet(listing),
                 child: Text(

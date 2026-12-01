@@ -1,12 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/api_client.dart';
+import '../core/document_launcher.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
 
 class VendorApplicationsScreen extends StatefulWidget {
-  const VendorApplicationsScreen({super.key});
+  final AdminApiClient? apiClient;
+  final bool Function(String url)? documentOpener;
+  final bool Function(String url, String filename)? documentDownloader;
+  final Duration signedUrlRefreshThreshold;
+
+  const VendorApplicationsScreen({
+    super.key,
+    this.apiClient,
+    this.documentOpener,
+    this.documentDownloader,
+    this.signedUrlRefreshThreshold = const Duration(seconds: 90),
+  });
 
   @override
   State<VendorApplicationsScreen> createState() => _VendorApplicationsScreenState();
@@ -15,7 +28,7 @@ class VendorApplicationsScreen extends StatefulWidget {
 class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final _client = AdminApiClient();
+  AdminApiClient get _client => widget.apiClient ?? AdminApiClient();
 
   // Tab 1: Global Registrations
   List<GlobalVendorRegistrationItem> _globalRegistrations = [];
@@ -192,18 +205,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                 if (reg.documents.isEmpty)
                   const Text('No documents uploaded.')
                 else
-                  ...reg.documents.map((doc) {
-                    final d = doc is Map ? doc : {'path': doc.toString()};
-                    final docType = d['doc_type'] ?? 'document';
-                    final url = d['url'] ?? d['vault_path'] ?? d.toString();
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.attach_file, size: 20, color: AdminTheme.pine700),
-                      title: Text('$docType', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                      subtitle: Text(url.toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
-                    );
-                  }),
+                  ...reg.documents.map(_buildDocumentTile),
               ],
             ),
           ),
@@ -223,6 +225,267 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         ],
       ),
     );
+  }
+
+  Widget _buildDocumentTile(dynamic doc) {
+    final d = doc is Map ? doc : <String, dynamic>{'url': doc.toString()};
+    final docType = (d['label'] ?? d['doc_type'] ?? 'document').toString();
+    final vaultPath = (d['vault_path'] ?? d['url'] ?? d['path'] ?? '').toString().trim();
+    final filename = (d['filename'] ?? vaultPath.split('/').last).toString();
+    final canPreview = vaultPath.startsWith('vault/');
+
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.attach_file, size: 20, color: AdminTheme.pine700),
+      title: Text(
+        '$docType • $filename',
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        vaultPath.isNotEmpty ? vaultPath : doc.toString(),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 11),
+      ),
+      trailing: canPreview
+          ? TextButton.icon(
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+              label: const Text('Preview', style: TextStyle(fontSize: 12)),
+              onPressed: () => _previewDocument(docType, filename, vaultPath),
+            )
+          : null,
+    );
+  }
+
+  Future<void> _previewDocument(String docType, String filename, String vaultPath) async {
+    try {
+      String activeSignedUrl = await _client.getDocumentSignedUrl(vaultPath);
+      DateTime issuedAt = DateTime.now();
+      if (!mounted) return;
+      final lower = filename.toLowerCase();
+      final isImage = lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png');
+      final opener = widget.documentOpener ?? openDocumentUrl;
+      final downloader = widget.documentDownloader ?? downloadDocumentUrl;
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          bool isRefreshing = false;
+          String? inlineError;
+
+          return StatefulBuilder(
+            builder: (dialogCtx, setDialogState) {
+              Future<String?> ensureFreshSignedUrl({bool forceRefresh = false}) async {
+                final age = DateTime.now().difference(issuedAt);
+                if (!forceRefresh && age < widget.signedUrlRefreshThreshold) {
+                  return activeSignedUrl;
+                }
+                setDialogState(() {
+                  isRefreshing = true;
+                  inlineError = null;
+                });
+                try {
+                  final refreshed = await _client.getDocumentSignedUrl(vaultPath);
+                  activeSignedUrl = refreshed;
+                  issuedAt = DateTime.now();
+                  setDialogState(() {
+                    isRefreshing = false;
+                  });
+                  return activeSignedUrl;
+                } catch (e) {
+                  setDialogState(() {
+                    isRefreshing = false;
+                    inlineError = 'Signed link expired and could not be refreshed: $e';
+                  });
+                  return null;
+                }
+              }
+
+              return AlertDialog(
+                title: Text(
+                  '$docType ($filename)',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680, maxHeight: 520),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isImage)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              activeSignedUrl,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Unable to render image preview (link may have expired).',
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.refresh, size: 16),
+                                      label: const Text('Refresh Signed Link'),
+                                      onPressed: isRefreshing
+                                          ? null
+                                          : () => ensureFreshSignedUrl(forceRefresh: true),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.picture_as_pdf_outlined,
+                                      color: AdminTheme.pine700,
+                                      size: 28,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        'Private PDF ready ($filename). Signed access links auto-refresh when expired.',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AdminTheme.pine700,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      icon: const Icon(Icons.open_in_new, size: 16),
+                                      label: const Text('Open PDF'),
+                                      onPressed: isRefreshing
+                                          ? null
+                                          : () async {
+                                              final freshUrl = await ensureFreshSignedUrl();
+                                              if (freshUrl == null) return;
+                                              final opened = opener(freshUrl);
+                                              if (!opened && mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Direct tab open is unavailable on this platform. Use Copy Signed Link below.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                    ),
+                                    OutlinedButton.icon(
+                                      icon: const Icon(Icons.download_outlined, size: 16),
+                                      label: const Text('Download PDF'),
+                                      onPressed: isRefreshing
+                                          ? null
+                                          : () async {
+                                              final freshUrl = await ensureFreshSignedUrl();
+                                              if (freshUrl == null) return;
+                                              final downloaded = downloader(freshUrl, filename);
+                                              if (!downloaded && mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Direct download is unavailable on this platform. Use Copy Signed Link below.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                            },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (isRefreshing) ...[
+                          const SizedBox(height: 10),
+                          const LinearProgressIndicator(minHeight: 2),
+                        ],
+                        if (inlineError != null) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            inlineError!,
+                            style: const TextStyle(fontSize: 12, color: AdminTheme.error),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        SelectableText(
+                          activeSignedUrl,
+                          style: const TextStyle(fontSize: 11, color: Colors.black54),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Refresh Link'),
+                    onPressed: isRefreshing
+                        ? null
+                        : () => ensureFreshSignedUrl(forceRefresh: true),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.copy, size: 16),
+                    label: const Text('Copy Signed Link'),
+                    onPressed: () async {
+                      final freshUrl = await ensureFreshSignedUrl();
+                      if (freshUrl == null) return;
+                      await Clipboard.setData(ClipboardData(text: freshUrl));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Signed document link copied to clipboard.'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Document unavailable: $e'),
+          backgroundColor: AdminTheme.error,
+        ),
+      );
+    }
   }
 
   Future<void> _reviewGlobal(String id, String action) async {
@@ -376,12 +639,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                 if (app.documents.isEmpty)
                   const Text('No documents attached.')
                 else
-                  ...app.documents.map((doc) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.attach_file, size: 18),
-                        title: Text(doc.toString(), style: const TextStyle(fontSize: 12)),
-                      )),
+                  ...app.documents.map(_buildDocumentTile),
               ],
             ),
           ),
@@ -389,17 +647,56 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          if (app.status == 'pending' || app.status == 'under_review' || app.status == 'info_requested') ...[
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _approveService(app);
-              },
-              child: const Text('Approve Qualification', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+        if (app.status == 'approved') ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: AdminTheme.error),
+            icon: const Icon(Icons.block, size: 16),
+            label: const Text('Revoke Qualification'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _revokeService(app);
+            },
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: const Text('Delete Record'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _deleteService(app);
+            },
+          ),
         ],
+        if (app.status == 'rejected') ...[
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _approveService(app);
+            },
+            child: const Text('Re-Approve Qualification', style: TextStyle(color: Colors.white)),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: const Text('Delete Record'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _deleteService(app);
+            },
+          ),
+        ],
+        if (app.status == 'pending' || app.status == 'under_review' || app.status == 'info_requested') ...[
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _approveService(app);
+            },
+            child: const Text('Approve Qualification', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ],
       ),
     );
   }
@@ -454,6 +751,80 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.rejectVendorApplication(app.id, controller.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Application rejected.')));
+          _loadServiceApplications();
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AdminTheme.error));
+        }
+      }
+    }
+  }
+
+  Future<void> _revokeService(VendorApplicationItem app) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revoke Service Qualification'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Are you sure you want to revoke the qualification for "${app.businessName}"? This will suspend active listings under this category.'),
+            const SizedBox(height: 12),
+            TextField(controller: controller, decoration: const InputDecoration(labelText: 'Revocation Reason *', border: OutlineInputBorder()), maxLines: 3),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.error),
+            onPressed: () {
+              if (controller.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Revoke Qualification', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      try {
+        await _client.rejectVendorApplication(app.id, controller.text.trim());
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Qualification for "${app.businessName}" revoked.')));
+          _loadServiceApplications();
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AdminTheme.error));
+        }
+      }
+    }
+  }
+
+  Future<void> _deleteService(VendorApplicationItem app) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Qualification Record'),
+        content: Text('Permanently delete the service qualification record for "${app.businessName}"? This action cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Record', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      try {
+        await _client.deleteVendorApplication(app.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Qualification record for "${app.businessName}" deleted.')));
           _loadServiceApplications();
         }
       } catch (e) {
@@ -869,6 +1240,34 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                           color: AdminTheme.pine700,
                                           onPressed: () => _inspectServiceApplication(app),
                                         ),
+                                        if (app.status == 'approved') ...[
+                                          IconButton(
+                                            icon: const Icon(Icons.block, size: 18),
+                                            tooltip: 'Revoke Service Qualification',
+                                            color: AdminTheme.error,
+                                            onPressed: () => _revokeService(app),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete_outline, size: 18),
+                                            tooltip: 'Delete Qualification Record',
+                                            color: Colors.red,
+                                            onPressed: () => _deleteService(app),
+                                          ),
+                                        ],
+                                        if (app.status == 'rejected') ...[
+                                          IconButton(
+                                            icon: const Icon(Icons.check_circle_outline, size: 18),
+                                            tooltip: 'Re-Approve Qualification',
+                                            color: AdminTheme.success,
+                                            onPressed: () => _approveService(app),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete_outline, size: 18),
+                                            tooltip: 'Delete Qualification Record',
+                                            color: Colors.red,
+                                            onPressed: () => _deleteService(app),
+                                          ),
+                                        ],
                                         if (app.status == 'pending' || app.status == 'under_review' || app.status == 'info_requested') ...[
                                           IconButton(
                                             icon: const Icon(Icons.check_circle_outline, size: 18),

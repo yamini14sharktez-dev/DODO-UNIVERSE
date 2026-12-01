@@ -99,6 +99,7 @@ class ResponsiveRowColumn extends StatelessWidget {
   final CrossAxisAlignment crossAxisAlignment;
   final MainAxisAlignment mainAxisAlignment;
   final double spacing;
+  final bool? isColumn;
 
   const ResponsiveRowColumn({
     super.key,
@@ -107,13 +108,14 @@ class ResponsiveRowColumn extends StatelessWidget {
     this.crossAxisAlignment = CrossAxisAlignment.start,
     this.mainAxisAlignment = MainAxisAlignment.start,
     this.spacing = 16,
+    this.isColumn,
   });
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= breakpoint;
+        final isWide = isColumn != null ? !isColumn! : constraints.maxWidth >= breakpoint;
         if (isWide) {
           return Row(
             crossAxisAlignment: crossAxisAlignment,
@@ -134,7 +136,18 @@ class ResponsiveRowColumn extends StatelessWidget {
     if (children.isEmpty) return [];
     final List<Widget> spaced = [];
     for (int i = 0; i < children.length; i++) {
-      spaced.add(isHorizontal ? Expanded(child: children[i]) : children[i]);
+      final child = children[i];
+      if (isHorizontal) {
+        spaced.add(child);
+      } else {
+        if (child is Expanded) {
+          spaced.add(child.child);
+        } else if (child is Flexible) {
+          spaced.add(child.child);
+        } else {
+          spaced.add(child);
+        }
+      }
       if (i < children.length - 1) {
         spaced.add(
           isHorizontal ? SizedBox(width: spacing) : SizedBox(height: spacing),

@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -12,11 +13,12 @@ import (
 )
 
 type memoryVendorRepo struct {
-	mu          sync.RWMutex
-	globalRegs  map[uuid.UUID]*models.GlobalVendorRegistration
-	serviceApps map[string]*models.VendorApplication
-	suggestions map[uuid.UUID]*models.VendorCategorySuggestion
-	listings    map[uuid.UUID]*models.ProductListing
+	mu            sync.RWMutex
+	globalRegs    map[uuid.UUID]*models.GlobalVendorRegistration
+	serviceApps   map[string]*models.VendorApplication
+	suggestions   map[uuid.UUID]*models.VendorCategorySuggestion
+	listings      map[uuid.UUID]*models.ProductListing
+	notifications []*models.VendorNotification
 }
 
 type memoryOrderRepo struct {
@@ -123,6 +125,18 @@ func (r *memoryVendorRepo) ListAvailableMainServices(ctx context.Context) ([]*mo
 		return res, nil
 	}
 	return []*models.ServiceCategory{}, nil
+}
+
+func (r *memoryVendorRepo) GetServiceCategoryByID(ctx context.Context, id uuid.UUID) (*models.ServiceCategory, error) {
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.RLock()
+		defer globalMemAdmin.mu.RUnlock()
+		if cat, ok := globalMemAdmin.categories[id]; ok {
+			cp := *cat
+			return &cp, nil
+		}
+	}
+	return nil, fmt.Errorf("service category not found")
 }
 
 func (r *memoryVendorRepo) GetServiceForm(ctx context.Context, serviceID uuid.UUID) (*models.FormDefinition, error) {
@@ -255,6 +269,68 @@ func (r *memoryVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid
 		}
 	}
 	return res, nil
+}
+
+func (r *memoryVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if l, ok := r.listings[listingID]; ok {
+		return l, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (r *memoryVendorRepo) CreateListingUpdateRequest(ctx context.Context, req *models.ListingUpdateRequest) error {
+	return nil
+}
+
+func (r *memoryVendorRepo) ListVendorListingUpdateRequests(ctx context.Context, vendorID uuid.UUID) ([]*models.ListingUpdateRequest, error) {
+	return []*models.ListingUpdateRequest{}, nil
+}
+
+func (r *memoryVendorRepo) ListVendorNotifications(ctx context.Context, userID uuid.UUID) ([]*models.VendorNotification, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*models.VendorNotification, 0)
+	for _, n := range r.notifications {
+		if n.UserID == userID {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryVendorRepo) CreateNotification(ctx context.Context, n *models.VendorNotification) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n.ID == uuid.Nil {
+		n.ID = uuid.New()
+	}
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = time.Now().UTC()
+	}
+	r.notifications = append(r.notifications, n)
+	return nil
+}
+
+func (r *memoryVendorRepo) MarkVendorNotificationRead(ctx context.Context, userID, notificationID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryVendorRepo) MarkAllVendorNotificationsRead(ctx context.Context, userID uuid.UUID) error {
+	return nil
+}
+
+func (r *memoryVendorRepo) ListPendingCorrectionsForVendor(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error) {
+	return []*models.GlobalVendorCorrectionRequest{}, nil
+}
+
+func (r *memoryVendorRepo) SubmitVendorCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error {
+	return nil
+}
+
+func (r *memoryVendorRepo) ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, reg *models.GlobalVendorRegistration) error {
+	return r.SubmitGlobalVendorRegistration(ctx, reg)
 }
 
 // -----------------------------------------------------------------------------
@@ -486,4 +562,25 @@ func (r *memoryOrderRepo) GetStatusHistory(ctx context.Context, orderID uuid.UUI
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.history[orderID], nil
+}
+
+func (r *memoryOrderRepo) UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o, ok := r.orders[orderID]
+	if !ok {
+		return ErrNotFound
+	}
+	o.OrderDetails = newDetails
+	o.UpdatedAt = time.Now().UTC()
+	if len(newBookingAddress) > 0 {
+		for _, b := range r.bookings {
+			if b.OrderID == orderID {
+				b.ServiceAddress = newBookingAddress
+				b.UpdatedAt = time.Now().UTC()
+				break
+			}
+		}
+	}
+	return nil
 }

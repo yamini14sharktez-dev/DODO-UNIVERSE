@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -208,6 +209,123 @@ func scanUser(row *sql.Row) (*models.User, error) {
 	}
 	u.Role = models.UserRole(role)
 	return &u, nil
+}
+
+func (r *pgUserRepo) ListCustomerAddresses(ctx context.Context, customerID uuid.UUID) ([]*models.CustomerAddress, error) {
+	rows, err := getExec(r.db, r.tx).QueryContext(ctx, `
+		SELECT id, user_id, label, full_address, landmark, city, postal_code, latitude, longitude, is_default, created_at, updated_at
+		FROM public.customer_addresses
+		WHERE user_id = $1
+		ORDER BY is_default DESC, created_at DESC
+	`, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*models.CustomerAddress
+	for rows.Next() {
+		var a models.CustomerAddress
+		var lm sql.NullString
+		var lat, lon sql.NullFloat64
+		if err := rows.Scan(
+			&a.ID, &a.UserID, &a.Label, &a.FullAddress, &lm, &a.City, &a.PostalCode, &lat, &lon, &a.IsDefault, &a.CreatedAt, &a.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if lm.Valid {
+			a.Landmark = lm.String
+		}
+		if lat.Valid {
+			a.Latitude = &lat.Float64
+		}
+		if lon.Valid {
+			a.Longitude = &lon.Float64
+		}
+		list = append(list, &a)
+	}
+	return list, nil
+}
+
+func (r *pgUserRepo) GetCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) (*models.CustomerAddress, error) {
+	row := getExec(r.db, r.tx).QueryRowContext(ctx, `
+		SELECT id, user_id, label, full_address, landmark, city, postal_code, latitude, longitude, is_default, created_at, updated_at
+		FROM public.customer_addresses
+		WHERE id = $1 AND user_id = $2
+	`, addressID, customerID)
+
+	var a models.CustomerAddress
+	var lm sql.NullString
+	var lat, lon sql.NullFloat64
+	if err := row.Scan(
+		&a.ID, &a.UserID, &a.Label, &a.FullAddress, &lm, &a.City, &a.PostalCode, &lat, &lon, &a.IsDefault, &a.CreatedAt, &a.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if lm.Valid {
+		a.Landmark = lm.String
+	}
+	if lat.Valid {
+		a.Latitude = &lat.Float64
+	}
+	if lon.Valid {
+		a.Longitude = &lon.Float64
+	}
+	return &a, nil
+}
+
+func (r *pgUserRepo) CreateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	if addr.ID == uuid.Nil {
+		addr.ID = uuid.New()
+	}
+	now := time.Now().UTC()
+	addr.CreatedAt = now
+	addr.UpdatedAt = now
+
+	if addr.IsDefault {
+		_, _ = getExec(r.db, r.tx).ExecContext(ctx, `
+			UPDATE public.customer_addresses SET is_default = FALSE WHERE user_id = $1
+		`, addr.UserID)
+	}
+
+	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
+		INSERT INTO public.customer_addresses (id, user_id, label, full_address, landmark, city, postal_code, latitude, longitude, is_default, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.CreatedAt, addr.UpdatedAt)
+	return err
+}
+
+func (r *pgUserRepo) UpdateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
+	addr.UpdatedAt = time.Now().UTC()
+	if addr.IsDefault {
+		_, _ = getExec(r.db, r.tx).ExecContext(ctx, `
+			UPDATE public.customer_addresses SET is_default = FALSE WHERE user_id = $1 AND id != $2
+		`, addr.UserID, addr.ID)
+	}
+
+	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
+		UPDATE public.customer_addresses
+		SET label = $3, full_address = $4, landmark = $5, city = $6, postal_code = $7, latitude = $8, longitude = $9, is_default = $10, updated_at = $11
+		WHERE id = $1 AND user_id = $2
+	`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.UpdatedAt)
+	return err
+}
+
+func (r *pgUserRepo) DeleteCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
+		DELETE FROM public.customer_addresses WHERE id = $1 AND user_id = $2
+	`, addressID, customerID)
+	return err
+}
+
+func (r *pgUserRepo) SetDefaultCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
+	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
+		UPDATE public.customer_addresses SET is_default = (id = $1) WHERE user_id = $2
+	`, addressID, customerID)
+	return err
 }
 
 // -----------------------------------------------------------------------------

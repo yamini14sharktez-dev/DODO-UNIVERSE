@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 class AdminTheme {
   // Primary Scandinavian Forest Pine
+  static const Color primary = pine700;
   static const Color pine700 = Color(0xFF2D6A4F);
   static const Color pine600 = Color(0xFF40916C);
   static const Color pine800 = Color(0xFF265440);
