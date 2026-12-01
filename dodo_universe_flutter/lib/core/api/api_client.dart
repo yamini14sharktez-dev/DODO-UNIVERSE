@@ -194,7 +194,7 @@ class ApiClient {
     return Uri.parse(fullUrl);
   }
 
-  static const Duration requestTimeout = Duration(seconds: 10);
+  static const Duration requestTimeout = Duration(seconds: 45);
   bool _isRefreshing = false;
 
   Future<bool> tryRefreshToken() async {
