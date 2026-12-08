@@ -178,7 +178,13 @@ func (p *OTPProvider) SendSMS(ctx context.Context, to, message, otp string) erro
 		p.devRecorder.RecordSMS(to, message, otp)
 	}
 	if p.smsProvider != nil {
+		if otpSMS, ok := p.smsProvider.(OTPSMSProvider); ok {
+			return otpSMS.SendOTPSMS(ctx, to, otp, message)
+		}
 		return p.smsProvider.SendSMS(ctx, to, message)
+	}
+	if !p.isDevMode {
+		return fmt.Errorf("sms provider is not configured in production")
 	}
 	return nil
 }
@@ -190,6 +196,9 @@ func (p *OTPProvider) SendEmail(ctx context.Context, to, subject, body, otp stri
 	}
 	if p.emailProvider != nil {
 		return p.emailProvider.SendEmail(ctx, to, subject, body)
+	}
+	if !p.isDevMode {
+		return fmt.Errorf("email provider is not configured in production")
 	}
 	return nil
 }

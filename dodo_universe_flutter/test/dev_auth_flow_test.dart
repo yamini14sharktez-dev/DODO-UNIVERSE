@@ -533,7 +533,9 @@ void main() {
 
       expect(find.byType(HomeScreen), findsOneWidget);
 
-      // Tap logout
+      // Open Profile dropdown then tap logout
+      await tester.tap(find.byKey(const Key('header_profile_menu_button')));
+      await tester.pumpAndSettle();
       final logoutBtn = find.byKey(const Key('phase0_logout_button'));
       expect(logoutBtn, findsOneWidget);
       await tester.tap(logoutBtn);

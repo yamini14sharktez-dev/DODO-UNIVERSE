@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/admin_sidebar.dart';
@@ -15,9 +17,20 @@ class NotificationsScreen extends StatefulWidget {
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> with SingleTickerProviderStateMixin {
+class _NotificationsScreenState extends State<NotificationsScreen>
+    with SingleTickerProviderStateMixin, AdminAutoRefreshMixin {
   late TabController _tabController;
   final _client = AdminApiClient();
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.notifications};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 20);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadNotifications(silent: silent);
 
   // Tab 1: System Alerts (Live Persisted Notifications)
   List<AdminNotificationItem> _notifications = [];
@@ -48,24 +61,29 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
     super.dispose();
   }
 
-  Future<void> _loadNotifications() async {
-    setState(() {
-      _isLoadingNotifications = true;
-      _notificationsError = null;
-    });
+  Future<void> _loadNotifications({bool silent = false}) async {
+    if (!silent && _notifications.isEmpty) {
+      setState(() {
+        _isLoadingNotifications = true;
+        _notificationsError = null;
+      });
+    }
 
     try {
       final list = await _client.getNotifications();
       if (mounted) {
         setState(() {
           _notifications = list;
+          _notificationsError = null;
           _isLoadingNotifications = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _notificationsError = e.toString().replaceAll('Exception: ', '');
+          if (_notifications.isEmpty) {
+            _notificationsError = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoadingNotifications = false;
         });
       }
@@ -75,7 +93,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
   Future<void> _markRead(String id) async {
     try {
       await _client.markNotificationRead(id);
-      _loadNotifications();
+      AdminSyncService.instance.invalidate(const [
+        AdminSyncTopic.notifications,
+        AdminSyncTopic.dashboardMetrics,
+      ]);
     } catch (_) {}
   }
 
@@ -119,7 +140,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> with SingleTi
           const SnackBar(content: Text('Broadcast announcement dispatched and recorded successfully.')),
         );
       }
-      _loadNotifications();
+      AdminSyncService.instance.invalidate(const [
+        AdminSyncTopic.notifications,
+        AdminSyncTopic.dashboardMetrics,
+      ]);
     } catch (e) {
       setState(() => _isSending = false);
       if (mounted) {

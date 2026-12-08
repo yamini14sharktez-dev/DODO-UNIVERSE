@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/auth/go_auth_service.dart';
 import '../../../core/responsive/responsive_layout.dart';
+import '../../../core/sync/data_sync_service.dart';
 import '../../../core/theme/app_theme.dart';
+import 'widgets/listing_image_uploader.dart';
 import 'widgets/listing_live_preview.dart';
+import 'widgets/vendor_category_manager_dialog.dart';
 
 class CreateListingScreen extends StatefulWidget {
   final List<Map<String, dynamic>> approvedMainServices;
   final Map<String, dynamic>? lockedMainService;
   final Map<String, dynamic>? existingListing;
+  final String? initialVendorCategoryId;
   final ApiClient? apiClient;
 
   const CreateListingScreen({
@@ -16,6 +20,7 @@ class CreateListingScreen extends StatefulWidget {
     required this.approvedMainServices,
     this.lockedMainService,
     this.existingListing,
+    this.initialVendorCategoryId,
     this.apiClient,
   });
 
@@ -40,11 +45,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   // Step 1: Basic Info & Catalogue Selection
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
-  final _imageUrlCtrl = TextEditingController();
   final List<String> _images = [];
 
   Map<String, dynamic>? _selectedMainService;
   Map<String, dynamic>? _selectedSubcategoryNode;
+  String? _selectedVendorCategoryId;
+  List<Map<String, dynamic>> _vendorCategories = [];
   String _selectedListingType = 'direct_order';
 
   // Step 2: Type-specific Fields
@@ -83,13 +89,82 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   void initState() {
     super.initState();
     _initSelections();
+    _loadVendorCategories();
+  }
+
+  Future<void> _loadVendorCategories() async {
+    try {
+      final raw = await _api.listVendorCategories();
+      if (!mounted) return;
+      if (raw is List) {
+        final loaded = raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+
+        String? nextSelectedVc = _selectedVendorCategoryId;
+        Map<String, dynamic>? nextMainService = _selectedMainService;
+        Map<String, dynamic>? nextSubNode = _selectedSubcategoryNode;
+        String nextListingType = _selectedListingType;
+        String? reloadComponentsForCatId;
+
+        if (nextSelectedVc != null && nextSelectedVc.isNotEmpty) {
+          final matched = loaded
+              .where((c) => c['id']?.toString() == nextSelectedVc)
+              .firstOrNull;
+          if (matched == null) {
+            // Category does not belong to the logged-in vendor or no longer exists.
+            nextSelectedVc = null;
+          } else {
+            final vcMainId = matched['main_service_id']?.toString() ?? '';
+            if (widget.lockedMainService != null) {
+              if (vcMainId != widget.lockedMainService!['id']?.toString()) {
+                nextSelectedVc = null;
+              }
+            } else if (widget.existingListing == null && vcMainId.isNotEmpty) {
+              final approvedMatch = widget.approvedMainServices
+                  .where((m) => m['id']?.toString() == vcMainId)
+                  .firstOrNull;
+              if (approvedMatch == null) {
+                nextSelectedVc = null;
+              } else if (approvedMatch['id']?.toString() !=
+                  _selectedMainService?['id']?.toString()) {
+                nextMainService = approvedMatch;
+                final leaves = _collectEligibleNodes(approvedMatch);
+                nextSubNode = leaves.isNotEmpty ? leaves.first : null;
+                if (nextSubNode != null) {
+                  final allowed = _permittedTypesForNode(nextSubNode);
+                  if (allowed.isNotEmpty) {
+                    nextListingType = allowed.first;
+                  }
+                  reloadComponentsForCatId = nextSubNode['id']?.toString();
+                }
+              }
+            }
+          }
+        }
+
+        setState(() {
+          _vendorCategories = loaded;
+          _selectedVendorCategoryId = nextSelectedVc;
+          _selectedMainService = nextMainService;
+          _selectedSubcategoryNode = nextSubNode;
+          _selectedListingType = nextListingType;
+        });
+
+        if (reloadComponentsForCatId != null &&
+            reloadComponentsForCatId.isNotEmpty) {
+          _loadPermittedComponents(reloadComponentsForCatId,
+              showSpinner: false);
+        }
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _titleCtrl.dispose();
     _descCtrl.dispose();
-    _imageUrlCtrl.dispose();
     _regularPriceCtrl.dispose();
     _discountValCtrl.dispose();
     _unitCtrl.dispose();
@@ -137,6 +212,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       }
       _selectedListingType =
           existing['listing_type']?.toString() ?? 'direct_order';
+      final rawVcId = existing['vendor_category_id']?.toString().trim();
+      _selectedVendorCategoryId =
+          (rawVcId != null && rawVcId.isNotEmpty) ? rawVcId : null;
+    } else if (widget.initialVendorCategoryId != null &&
+        widget.initialVendorCategoryId!.trim().isNotEmpty) {
+      _selectedVendorCategoryId = widget.initialVendorCategoryId!.trim();
     }
 
     if (widget.lockedMainService != null) {
@@ -479,6 +560,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
       final payload = <String, dynamic>{
         'category_id': catId,
+        if (_selectedVendorCategoryId != null &&
+            _selectedVendorCategoryId!.isNotEmpty)
+          'vendor_category_id': _selectedVendorCategoryId
+        else if (widget.existingListing != null)
+          'clear_vendor_category': true,
         'title': _titleCtrl.text.trim(),
         'description': _descCtrl.text.trim(),
         'listing_type': _selectedListingType,
@@ -544,6 +630,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       }
 
       if (!mounted) return;
+      DataSyncService.instance.invalidate(const [
+        SyncTopic.vendorListings,
+        SyncTopic.vendorOverview,
+        SyncTopic.catalog,
+      ]);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -914,6 +1005,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   final subLeaves = _collectEligibleNodes(match);
                   setState(() {
                     _selectedMainService = match;
+                    _selectedVendorCategoryId = null;
                     _selectedSubcategoryNode =
                         subLeaves.isNotEmpty ? subLeaves.first : null;
                     if (_selectedSubcategoryNode != null) {
@@ -962,6 +1054,79 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               }
             });
             _loadPermittedComponents(val);
+          },
+        ),
+        const SizedBox(height: 14),
+        Builder(
+          builder: (context) {
+            final mainId = _selectedMainService?['id']?.toString() ?? '';
+            final groupOptions = buildVendorCategoryOptions(
+              _vendorCategories,
+              mainServiceId: mainId.isNotEmpty ? mainId : null,
+            )
+                .where(
+                    (o) => o.isActive || o.id == _selectedVendorCategoryId)
+                .toList();
+            final validSelected = _selectedVendorCategoryId != null &&
+                    groupOptions.any((o) => o.id == _selectedVendorCategoryId)
+                ? _selectedVendorCategoryId
+                : null;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    key: ValueKey('vc_${mainId}_${groupOptions.length}'),
+                    initialValue: validSelected,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'My Catalogue Group (Optional)',
+                      hintText: 'Organise under your custom category tree',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Direct (No custom group)'),
+                      ),
+                      ...groupOptions.map((opt) => DropdownMenuItem<String?>(
+                            value: opt.id,
+                            child: Text(
+                              opt.path,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )),
+                    ],
+                    onChanged: (val) =>
+                        setState(() => _selectedVendorCategoryId = val),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 54,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _purple,
+                      side: const BorderSide(color: _purple),
+                    ),
+                    icon: const Icon(Icons.account_tree_outlined, size: 18),
+                    label: const Text('Groups'),
+                    onPressed: () async {
+                      await showDialog(
+                        context: context,
+                        builder: (_) => VendorCategoryManagerDialog(
+                          apiClient: _api,
+                          approvedMainServices: widget.approvedMainServices,
+                          lockedMainService: _selectedMainService,
+                          listings: const [],
+                        ),
+                      );
+                      await _loadVendorCategories();
+                    },
+                  ),
+                ),
+              ],
+            );
           },
         ),
         const SizedBox(height: 16),
@@ -1031,50 +1196,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _imageUrlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Add Image URL',
-                  hintText: 'https://...',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: _purple, foregroundColor: Colors.white),
-              onPressed: () {
-                final url = _imageUrlCtrl.text.trim();
-                if (url.isNotEmpty) {
-                  setState(() {
-                    _images.add(url);
-                    _imageUrlCtrl.clear();
-                  });
-                }
-              },
-              child: const Text('Add'),
-            ),
-          ],
+        ListingImageUploader(
+          apiClient: _api,
+          images: _images,
+          onImagesChanged: (updated) {
+            setState(() {
+              _images
+                ..clear()
+                ..addAll(updated);
+            });
+          },
         ),
-        if (_images.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _images
-                .map((url) => Chip(
-                      label: Text(url.split('/').last,
-                          overflow: TextOverflow.ellipsis),
-                      onDeleted: () => setState(() => _images.remove(url)),
-                    ))
-                .toList(),
-          ),
-        ],
       ],
     );
   }
@@ -1553,6 +1685,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           _selectedSubcategoryNode?['display_path']?.toString() ?? '-',
           () => setState(() => _currentStep = 0),
         ),
+        if (_selectedVendorCategoryId != null &&
+            _selectedVendorCategoryId!.isNotEmpty)
+          _reviewRow(
+            'My Catalogue Group',
+            buildVendorCategoryOptions(_vendorCategories)
+                .where((o) => o.id == _selectedVendorCategoryId)
+                .map((o) => o.path)
+                .firstOrNull ??
+                'Custom Group',
+            () => setState(() => _currentStep = 0),
+          ),
         _reviewRow('Service Type', meta['label'] as String,
             () => setState(() => _currentStep = 0)),
         _reviewRow(

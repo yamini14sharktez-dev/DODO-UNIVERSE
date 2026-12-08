@@ -9,6 +9,8 @@ class AdminHeader extends StatelessWidget {
   final VoidCallback onLogout;
   final bool showMenuButton;
   final VoidCallback? onMenuPressed;
+  final int unreadNotifications;
+  final VoidCallback? onOpenNotifications;
 
   const AdminHeader({
     super.key,
@@ -17,6 +19,8 @@ class AdminHeader extends StatelessWidget {
     required this.onLogout,
     this.showMenuButton = false,
     this.onMenuPressed,
+    this.unreadNotifications = 0,
+    this.onOpenNotifications,
   });
 
   @override
@@ -35,46 +39,112 @@ class AdminHeader extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (showMenuButton) ...[
-                    IconButton(
-                      icon: const Icon(Icons.menu, color: AdminTheme.pine700),
-                      onPressed: onMenuPressed,
-                      tooltip: 'Toggle Navigation',
-                    ),
-                    const SizedBox(width: 4),
-                  ],
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: isCompact ? 15 : 18,
-                          fontWeight: FontWeight.w800,
-                          color: AdminTheme.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Row(
+                  children: [
+                    if (showMenuButton) ...[
+                      IconButton(
+                        icon: const Icon(Icons.menu, color: AdminTheme.pine700),
+                        onPressed: onMenuPressed,
+                        tooltip: 'Toggle Navigation',
                       ),
-                      if (!isCompact)
-                        const Text(
-                          'Live PostgreSQL records synchronized',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AdminTheme.textSecondary,
-                          ),
-                        ),
+                      const SizedBox(width: 4),
                     ],
-                  ),
-                ],
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: isCompact ? 15 : 18,
+                              fontWeight: FontWeight.w800,
+                              color: AdminTheme.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (!isCompact)
+                            const Text(
+                              'Live PostgreSQL records synchronized',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AdminTheme.textSecondary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (onOpenNotifications != null) ...[
+                    Tooltip(
+                      message: unreadNotifications > 0
+                          ? '$unreadNotifications unread notifications'
+                          : 'Notifications',
+                      child: InkWell(
+                        onTap: onOpenNotifications,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AdminTheme.pine50,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AdminTheme.border),
+                              ),
+                              child: const Icon(
+                                Icons.notifications_none_rounded,
+                                color: AdminTheme.pine700,
+                                size: 18,
+                              ),
+                            ),
+                            if (unreadNotifications > 0)
+                              Positioned(
+                                right: -4,
+                                top: -4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AdminTheme.error,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    unreadNotifications > 99
+                                        ? '99+'
+                                        : '$unreadNotifications',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: isCompact ? 6 : 12),
+                  ],
                   if (admin != null) ...[
                     Container(
                       width: 32,

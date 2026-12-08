@@ -80,7 +80,7 @@ func TestProvider_GlobalVendorDraftAndSubmit(t *testing.T) {
 		t.Fatalf("expected 200 on draft save, got %d: %s", w.Code, w.Body.String())
 	}
 
-	// Verify draft status in database
+	// Verify draft status in database and via GET /api/v1/vendor/global-status
 	reg, err := store.Vendor().GetGlobalVendorRegistration(context.Background(), userID)
 	if err != nil || reg == nil {
 		t.Fatalf("draft not saved in store: %v", err)
@@ -90,6 +90,19 @@ func TestProvider_GlobalVendorDraftAndSubmit(t *testing.T) {
 	}
 	if reg.LegalName != "Acme Services LLP" {
 		t.Fatalf("expected Acme Services LLP, got %s", reg.LegalName)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/vendor/global-status", nil)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on global-status after draft, got %d: %s", w.Code, w.Body.String())
+	}
+	var draftStatusResp map[string]interface{}
+	_ = json.Unmarshal(w.Body.Bytes(), &draftStatusResp)
+	draftData := draftStatusResp["data"].(map[string]interface{})
+	if draftData["status"] != "draft" || draftData["legal_name"] != "Acme Services LLP" || draftData["pan_number"] != "ABCDE1234F" {
+		t.Fatalf("unexpected draft retrieval payload: %v", draftData)
 	}
 
 	// 3. Submit incomplete registration (missing operating city/address) -> Must fail validation
@@ -179,6 +192,20 @@ func TestProvider_GlobalVendorDraftAndSubmit(t *testing.T) {
 	reg, _ = store.Vendor().GetGlobalVendorRegistration(context.Background(), userID)
 	if reg.Status != "pending_review" {
 		t.Fatalf("expected pending_review status after submit, got %s", reg.Status)
+	}
+
+	// Verify submitted registration data is retrieved via GET /api/v1/vendor/global-status
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/vendor/global-status", nil)
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on global-status after submit, got %d: %s", w.Code, w.Body.String())
+	}
+	var submittedStatusResp map[string]interface{}
+	_ = json.Unmarshal(w.Body.Bytes(), &submittedStatusResp)
+	submittedData := submittedStatusResp["data"].(map[string]interface{})
+	if submittedData["legal_name"] != "Acme Services LLP" || submittedData["business_type"] != "pvt_ltd" || submittedData["contact_email"] != "contact@acme.com" {
+		t.Fatalf("unexpected retrieved registration payload after submit: %v", submittedData)
 	}
 }
 
@@ -520,5 +547,404 @@ func TestProvider_MultiPermittedTypesAndApprovalSecurity(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &updWrap)
 	if updWrap.Data.ApprovalStatus != "approved" || !updWrap.Data.IsActive {
 		t.Fatalf("expected approved listing to stay approved & active, got status=%s active=%v", updWrap.Data.ApprovalStatus, updWrap.Data.IsActive)
+	}
+}
+
+func TestProvider_VendorCategories_HierarchyIsolationAndSafeDeletion(t *testing.T) {
+	h, store, vendorAID := setupProviderTest(t)
+	ctx := context.Background()
+
+	vendorBID := uuid.New()
+	_ = store.Users().Create(ctx, &models.User{
+		ID:                     vendorBID,
+		Phone:                  "+919876543999",
+		FullName:               "Vendor B",
+		Role:                   models.RoleProvider,
+		IsRegistrationComplete: true,
+	})
+
+	bricksRootID := uuid.New()
+	claySubID := uuid.New()
+	cementRootID := uuid.New()
+	_ = store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+		ID:                    bricksRootID,
+		Name:                  "Bricks",
+		Slug:                  "bricks",
+		PermittedListingTypes: []string{"direct_order"},
+		IsActive:              true,
+	})
+	_ = store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+		ID:                    claySubID,
+		ParentID:              &bricksRootID,
+		Name:                  "Clay Bricks",
+		Slug:                  "clay-bricks",
+		PermittedListingTypes: []string{"direct_order"},
+		IsActive:              true,
+	})
+	_ = store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+		ID:                    cementRootID,
+		Name:                  "Cement",
+		Slug:                  "cement",
+		PermittedListingTypes: []string{"direct_order"},
+		IsActive:              true,
+	})
+
+	// Approve Vendor A for Bricks only; approve Vendor B for Bricks & Cement
+	for _, vid := range []uuid.UUID{vendorAID, vendorBID} {
+		_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+			ID:           uuid.New(),
+			UserID:       vid,
+			BusinessName: "Vendor " + vid.String()[:4],
+			Status:       "approved",
+		})
+		_ = store.Vendor().CreateServiceApplication(ctx, &models.VendorApplication{
+			ID:           uuid.New(),
+			UserID:       vid,
+			CategoryID:   &bricksRootID,
+			BusinessName: "Vendor " + vid.String()[:4],
+			Status:       "approved",
+		})
+	}
+	_ = store.Vendor().CreateServiceApplication(ctx, &models.VendorApplication{
+		ID:           uuid.New(),
+		UserID:       vendorBID,
+		CategoryID:   &cementRootID,
+		BusinessName: "Vendor " + vendorBID.String()[:4],
+		Status:       "approved",
+	})
+
+	muxA := http.NewServeMux()
+	h.RegisterRoutes(muxA, authMiddleware(vendorAID, models.RoleProvider))
+	muxB := http.NewServeMux()
+	h.RegisterRoutes(muxB, authMiddleware(vendorBID, models.RoleProvider))
+
+	doJSON := func(mux *http.ServeMux, method, path string, body interface{}) *httptest.ResponseRecorder {
+		var r *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		} else {
+			r = bytes.NewReader(nil)
+		}
+		req := httptest.NewRequest(method, path, r)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Reject unapproved Main Service & non-root Admin subcategory
+	if rec := doJSON(muxA, http.MethodPost, "/api/v1/vendor/categories", map[string]interface{}{
+		"main_service_id": cementRootID.String(),
+		"name":            "OPC Cement",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unapproved Main Service, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(muxA, http.MethodPost, "/api/v1/vendor/categories", map[string]interface{}{
+		"main_service_id": claySubID.String(),
+		"name":            "Invalid Anchor",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when anchoring under Admin subcategory, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Create 4-level nested hierarchy for Vendor A
+	createCat := func(mux *http.ServeMux, mainID uuid.UUID, parentID *uuid.UUID, name string) models.VendorCategory {
+		payload := map[string]interface{}{
+			"main_service_id": mainID.String(),
+			"name":            name,
+		}
+		if parentID != nil {
+			payload["parent_id"] = parentID.String()
+		}
+		rec := doJSON(mux, http.MethodPost, "/api/v1/vendor/categories", payload)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("create vendor category %q failed (%d): %s", name, rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			Data models.VendorCategory `json:"data"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		return resp.Data
+	}
+
+	redBricks := createCat(muxA, bricksRootID, nil, "Red Bricks")
+	flyAsh := createCat(muxA, bricksRootID, nil, "Fly Ash Bricks")
+	kilnFired := createCat(muxA, bricksRootID, &redBricks.ID, "Kiln Fired")
+	standardBricks := createCat(muxA, bricksRootID, &kilnFired.ID, "Standard Bricks")
+	gradeA := createCat(muxA, bricksRootID, &standardBricks.ID, "Grade A 9-inch")
+
+	// 3. Duplicate sibling name rejected
+	if rec := doJSON(muxA, http.MethodPost, "/api/v1/vendor/categories", map[string]interface{}{
+		"main_service_id": bricksRootID.String(),
+		"parent_id":       redBricks.ID.String(),
+		"name":            "kiln fired",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for duplicate sibling name, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Reorder root groups
+	if rec := doJSON(muxA, http.MethodPut, "/api/v1/vendor/categories/reorder", map[string]interface{}{
+		"items": []map[string]interface{}{
+			{"id": flyAsh.ID.String(), "sort_order": 0},
+			{"id": redBricks.ID.String(), "sort_order": 1},
+		},
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on reorder, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Move Grade A under Fly Ash, and reject cycle when moving Red Bricks under Standard Bricks
+	if rec := doJSON(muxA, http.MethodPut, "/api/v1/vendor/categories/"+gradeA.ID.String(), map[string]interface{}{
+		"main_service_id": bricksRootID.String(),
+		"parent_id":       flyAsh.ID.String(),
+		"name":            "Grade A 9-inch",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 moving Grade A under Fly Ash, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(muxA, http.MethodPut, "/api/v1/vendor/categories/"+redBricks.ID.String(), map[string]interface{}{
+		"main_service_id": bricksRootID.String(),
+		"parent_id":       standardBricks.ID.String(),
+		"name":            "Red Bricks",
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on cycle move, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Cross-vendor isolation
+	if rec := doJSON(muxB, http.MethodPost, "/api/v1/vendor/categories", map[string]interface{}{
+		"main_service_id": bricksRootID.String(),
+		"parent_id":       redBricks.ID.String(),
+		"name":            "Hijacked Child",
+	}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 creating child under another vendor's category, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(muxB, http.MethodDelete, "/api/v1/vendor/categories/"+gradeA.ID.String(), nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 deleting another vendor's category, got %d", rec.Code)
+	}
+
+	// Vendor B listing creation + assignment checks
+	listingBBricks := &models.ProductListing{
+		ID:             uuid.New(),
+		VendorID:       vendorBID,
+		CategoryID:     claySubID,
+		Title:          "Vendor B Bricks",
+		ListingType:    "direct_order",
+		UnitPrice:      12,
+		ApprovalStatus: "approved",
+		IsActive:       true,
+	}
+	listingBCement := &models.ProductListing{
+		ID:             uuid.New(),
+		VendorID:       vendorBID,
+		CategoryID:     cementRootID,
+		Title:          "Vendor B Cement",
+		ListingType:    "direct_order",
+		UnitPrice:      380,
+		ApprovalStatus: "approved",
+		IsActive:       true,
+	}
+	vendorBCatBricks := createCat(muxB, bricksRootID, nil, "Solid Bricks")
+	_ = store.Vendor().CreateListing(ctx, listingBBricks)
+	_ = store.Vendor().CreateListing(ctx, listingBCement)
+
+	// Vendor B cannot attach Vendor A's category to Vendor B's listing
+	if rec := doJSON(muxB, http.MethodPut, "/api/v1/vendor/listings/"+listingBBricks.ID.String()+"/vendor-category", map[string]interface{}{
+		"vendor_category_id": gradeA.ID.String(),
+	}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 attaching another vendor's category to listing, got %d: %s", rec.Code, rec.Body.String())
+	}
+	// Vendor B cannot attach Bricks vendor category to Cement listing
+	if rec := doJSON(muxB, http.MethodPut, "/api/v1/vendor/listings/"+listingBCement.ID.String()+"/vendor-category", map[string]interface{}{
+		"vendor_category_id": vendorBCatBricks.ID.String(),
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 attaching cross-Main-Service category to listing, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Vendor A creates approved listing, assigns Grade A, checks path, and verifies safe deletion
+	listingA := &models.ProductListing{
+		ID:             uuid.New(),
+		VendorID:       vendorAID,
+		CategoryID:     claySubID,
+		Title:          "Premium Wire Cut",
+		ListingType:    "direct_order",
+		UnitPrice:      14,
+		ApprovalStatus: "approved",
+		IsActive:       true,
+	}
+	_ = store.Vendor().CreateListing(ctx, listingA)
+	assignRec := doJSON(muxA, http.MethodPut, "/api/v1/vendor/listings/"+listingA.ID.String()+"/vendor-category", map[string]interface{}{
+		"vendor_category_id": gradeA.ID.String(),
+	})
+	if assignRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 assigning own vendor category, got %d: %s", assignRec.Code, assignRec.Body.String())
+	}
+	var assignedResp struct {
+		Data models.ProductListing `json:"data"`
+	}
+	_ = json.Unmarshal(assignRec.Body.Bytes(), &assignedResp)
+	if assignedResp.Data.VendorCategoryID == nil || *assignedResp.Data.VendorCategoryID != gradeA.ID {
+		t.Fatalf("expected assigned vendor_category_id %s, got %+v", gradeA.ID, assignedResp.Data.VendorCategoryID)
+	}
+	if assignedResp.Data.VendorCategoryPath != "Fly Ash Bricks › Grade A 9-inch" {
+		t.Fatalf("expected VendorCategoryPath 'Fly Ash Bricks › Grade A 9-inch', got %q", assignedResp.Data.VendorCategoryPath)
+	}
+
+	// Deleting parent with children must fail (no unexpected cascade deletion)
+	if rec := doJSON(muxA, http.MethodDelete, "/api/v1/vendor/categories/"+redBricks.ID.String(), nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 deleting parent with children, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Deleting leaf ungroups listing without deleting the listing
+	if rec := doJSON(muxA, http.MethodDelete, "/api/v1/vendor/categories/"+gradeA.ID.String(), nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting leaf vendor category, got %d: %s", rec.Code, rec.Body.String())
+	}
+	afterDel, err := store.Vendor().GetListing(ctx, listingA.ID)
+	if err != nil || afterDel == nil || !afterDel.IsActive || afterDel.ApprovalStatus != "approved" {
+		t.Fatalf("listing damaged after category deletion: %+v err=%v", afterDel, err)
+	}
+	if afterDel.VendorCategoryID != nil {
+		t.Fatalf("expected listing vendor_category_id to be nil after group delete, got %v", afterDel.VendorCategoryID)
+	}
+}
+
+func TestProvider_CreateAndEditListingDirectlyInVendorCategory(t *testing.T) {
+	h, store, vendorAID := setupProviderTest(t)
+	ctx := context.Background()
+
+	vendorBID := uuid.New()
+	_ = store.Users().Create(ctx, &models.User{
+		ID:                     vendorBID,
+		Phone:                  "+919876543888",
+		FullName:               "Vendor B",
+		Role:                   models.RoleProvider,
+		IsRegistrationComplete: true,
+	})
+
+	bricksRootID := uuid.New()
+	claySubID := uuid.New()
+	cementRootID := uuid.New()
+	for _, c := range []*models.ServiceCategory{
+		{ID: bricksRootID, Name: "Bricks", Slug: "bricks-direct", PermittedListingTypes: []string{"direct_order"}, IsActive: true},
+		{ID: claySubID, ParentID: &bricksRootID, Name: "Clay Bricks", Slug: "clay-direct", PermittedListingTypes: []string{"direct_order"}, AllowListings: true, IsActive: true},
+		{ID: cementRootID, Name: "Cement", Slug: "cement-direct", PermittedListingTypes: []string{"direct_order"}, AllowListings: true, IsActive: true},
+	} {
+		_ = store.Admin().CreateCategory(ctx, c)
+	}
+
+	for _, vid := range []uuid.UUID{vendorAID, vendorBID} {
+		_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+			ID: uuid.New(), UserID: vid, BusinessName: "Vendor", Status: "approved",
+		})
+		_ = store.Vendor().CreateServiceApplication(ctx, &models.VendorApplication{
+			ID: uuid.New(), UserID: vid, CategoryID: &bricksRootID, BusinessName: "Vendor", Status: "approved",
+		})
+	}
+	_ = store.Vendor().CreateServiceApplication(ctx, &models.VendorApplication{
+		ID: uuid.New(), UserID: vendorAID, CategoryID: &cementRootID, BusinessName: "Vendor", Status: "approved",
+	})
+
+	rootVC := &models.VendorCategory{ID: uuid.New(), VendorID: vendorAID, MainServiceID: bricksRootID, Name: "Red Bricks", IsActive: true}
+	midVC := &models.VendorCategory{ID: uuid.New(), VendorID: vendorAID, MainServiceID: bricksRootID, ParentID: &rootVC.ID, Name: "Kiln Fired", IsActive: true}
+	deepVC := &models.VendorCategory{ID: uuid.New(), VendorID: vendorAID, MainServiceID: bricksRootID, ParentID: &midVC.ID, Name: "Grade A", IsActive: true}
+	cementVC := &models.VendorCategory{ID: uuid.New(), VendorID: vendorAID, MainServiceID: cementRootID, Name: "OPC 53", IsActive: true}
+	foreignVC := &models.VendorCategory{ID: uuid.New(), VendorID: vendorBID, MainServiceID: bricksRootID, Name: "Foreign Bricks", IsActive: true}
+	for _, vc := range []*models.VendorCategory{rootVC, midVC, deepVC, cementVC, foreignVC} {
+		_ = store.Vendor().CreateVendorCategory(ctx, vc)
+	}
+
+	muxA := http.NewServeMux()
+	h.RegisterRoutes(muxA, authMiddleware(vendorAID, models.RoleProvider))
+
+	doJSON := func(method, path string, body interface{}) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		rec := httptest.NewRecorder()
+		muxA.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Create listing directly inside root vendor category
+	recRoot := doJSON(http.MethodPost, "/api/v1/vendor/listings", map[string]interface{}{
+		"category_id":        claySubID.String(),
+		"vendor_category_id": rootVC.ID.String(),
+		"title":              "Standard Clay Brick",
+		"listing_type":       "direct_order",
+		"unit_price":         11.0,
+	})
+	if recRoot.Code != http.StatusOK {
+		t.Fatalf("expected 200 creating listing in root vendor category, got %d: %s", recRoot.Code, recRoot.Body.String())
+	}
+	var rootResp struct {
+		Data models.ProductListing `json:"data"`
+	}
+	_ = json.Unmarshal(recRoot.Body.Bytes(), &rootResp)
+	if rootResp.Data.VendorCategoryID == nil || *rootResp.Data.VendorCategoryID != rootVC.ID || rootResp.Data.VendorCategoryPath != "Red Bricks" {
+		t.Fatalf("expected root vendor category path 'Red Bricks', got id=%v path=%q", rootResp.Data.VendorCategoryID, rootResp.Data.VendorCategoryPath)
+	}
+
+	// 2. Create listing directly inside deeply nested 3-level vendor category
+	recDeep := doJSON(http.MethodPost, "/api/v1/vendor/listings", map[string]interface{}{
+		"category_id":        claySubID.String(),
+		"vendor_category_id": deepVC.ID.String(),
+		"title":              "Premium Kiln Brick",
+		"listing_type":       "direct_order",
+		"unit_price":         14.0,
+	})
+	if recDeep.Code != http.StatusOK {
+		t.Fatalf("expected 200 creating listing in deep vendor category, got %d: %s", recDeep.Code, recDeep.Body.String())
+	}
+	var deepResp struct {
+		Data models.ProductListing `json:"data"`
+	}
+	_ = json.Unmarshal(recDeep.Body.Bytes(), &deepResp)
+	if deepResp.Data.VendorCategoryPath != "Red Bricks › Kiln Fired › Grade A" {
+		t.Fatalf("expected deep path 'Red Bricks › Kiln Fired › Grade A', got %q", deepResp.Data.VendorCategoryPath)
+	}
+
+	// 3. Edit listing to change vendor category and then clear it
+	recEdit := doJSON(http.MethodPut, "/api/v1/vendor/listings/"+deepResp.Data.ID.String(), map[string]interface{}{
+		"vendor_category_id": midVC.ID.String(),
+		"title":              "Premium Kiln Brick Updated",
+	})
+	if recEdit.Code != http.StatusOK {
+		t.Fatalf("expected 200 changing assigned vendor category, got %d: %s", recEdit.Code, recEdit.Body.String())
+	}
+	var editResp struct {
+		Data models.ProductListing `json:"data"`
+	}
+	_ = json.Unmarshal(recEdit.Body.Bytes(), &editResp)
+	if editResp.Data.VendorCategoryPath != "Red Bricks › Kiln Fired" {
+		t.Fatalf("expected updated path 'Red Bricks › Kiln Fired', got %q", editResp.Data.VendorCategoryPath)
+	}
+
+	recClear := doJSON(http.MethodPut, "/api/v1/vendor/listings/"+deepResp.Data.ID.String(), map[string]interface{}{
+		"clear_vendor_category": true,
+	})
+	if recClear.Code != http.StatusOK {
+		t.Fatalf("expected 200 clearing vendor category, got %d: %s", recClear.Code, recClear.Body.String())
+	}
+	var clearResp struct {
+		Data models.ProductListing `json:"data"`
+	}
+	_ = json.Unmarshal(recClear.Body.Bytes(), &clearResp)
+	if clearResp.Data.VendorCategoryID != nil {
+		t.Fatalf("expected cleared vendor_category_id=nil, got %v", clearResp.Data.VendorCategoryID)
+	}
+
+	// 4. Reject direct creation with another vendor's category or cross-Main-Service category
+	if rec := doJSON(http.MethodPost, "/api/v1/vendor/listings", map[string]interface{}{
+		"category_id":        claySubID.String(),
+		"vendor_category_id": foreignVC.ID.String(),
+		"title":              "Foreign Category Attempt",
+		"listing_type":       "direct_order",
+		"unit_price":         10.0,
+	}); rec.Code == http.StatusOK {
+		t.Fatalf("expected rejection when creating listing with foreign vendor category, got 200")
+	}
+	if rec := doJSON(http.MethodPost, "/api/v1/vendor/listings", map[string]interface{}{
+		"category_id":        claySubID.String(),
+		"vendor_category_id": cementVC.ID.String(),
+		"title":              "Cross-Service Category Attempt",
+		"listing_type":       "direct_order",
+		"unit_price":         10.0,
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when creating Bricks listing inside Cement vendor category, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

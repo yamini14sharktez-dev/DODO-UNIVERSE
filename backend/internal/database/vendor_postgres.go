@@ -31,7 +31,7 @@ func (r *pgVendorRepo) q() queryExec {
 func (r *pgVendorRepo) GetGlobalVendorRegistration(ctx context.Context, userID uuid.UUID) (*models.GlobalVendorRegistration, error) {
 	query := `
 		SELECT gvr.id, gvr.user_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''), COALESCE(u.email, ''),
-		       COALESCE(gvr.legal_name, ''), gvr.business_name, COALESCE(gvr.business_type, ''),
+		       COALESCE(gvr.legal_name, ''), COALESCE(gvr.business_name, ''), COALESCE(gvr.business_type, ''),
 		       gvr.business_address, gvr.operating_locations, COALESCE(gvr.contact_phone, ''),
 		       COALESCE(gvr.contact_email, ''), COALESCE(gvr.pan_number, ''), COALESCE(gvr.gst_number, ''),
 		       COALESCE(gvr.aadhaar_last4, ''), gvr.documents, COALESCE(gvr.form_data, '{}'::jsonb), COALESCE(gvr.form_version, 1),
@@ -126,9 +126,14 @@ func (r *pgVendorRepo) SaveGlobalVendorDraft(ctx context.Context, reg *models.Gl
 		reg.ID = uuid.New()
 	}
 
+	opLocs := reg.OperatingLocations
+	if opLocs == nil {
+		opLocs = []string{}
+	}
+
 	_, err := r.q().ExecContext(ctx, query,
 		reg.ID, reg.UserID, reg.LegalName, reg.BusinessName, reg.BusinessType, bAddr,
-		pq.Array(reg.OperatingLocations), reg.ContactPhone, reg.ContactEmail,
+		pq.Array(opLocs), reg.ContactPhone, reg.ContactEmail,
 		reg.PANNumber, reg.GSTNumber, reg.AadhaarLast4, docs, fData, fVer, now,
 	)
 	if err != nil {
@@ -183,24 +188,28 @@ func (r *pgVendorRepo) SubmitGlobalVendorRegistration(ctx context.Context, reg *
 			status = 'submitted',
 			submitted_at = $16,
 			updated_at = $16
-		WHERE public.global_vendor_registrations.status IN ('draft', 'additional_info_required', 'legacy_pending_review', 'rejected')
 		WHERE public.global_vendor_registrations.status IN ('draft', 'additional_info_required', 'legacy_pending_review', 'rejected', 'reverification_required', 'correction_requested')
+		RETURNING id
 	`
 	if reg.ID == uuid.Nil {
 		reg.ID = uuid.New()
 	}
 
-	res, err := r.q().ExecContext(ctx, query,
-		reg.ID, reg.UserID, reg.LegalName, reg.BusinessName, reg.BusinessType, bAddr,
-		pq.Array(reg.OperatingLocations), reg.ContactPhone, reg.ContactEmail,
-		reg.PANNumber, reg.GSTNumber, reg.AadhaarLast4, docs, fData, fVer, now,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to submit global vendor registration: %w", err)
+	opLocs := reg.OperatingLocations
+	if opLocs == nil {
+		opLocs = []string{}
 	}
-	rows, _ := res.RowsAffected()
-	if rows == 0 {
-		return errors.New("cannot submit registration in its current state")
+
+	err := r.q().QueryRowContext(ctx, query,
+		reg.ID, reg.UserID, reg.LegalName, reg.BusinessName, reg.BusinessType, bAddr,
+		pq.Array(opLocs), reg.ContactPhone, reg.ContactEmail,
+		reg.PANNumber, reg.GSTNumber, reg.AadhaarLast4, docs, fData, fVer, now,
+	).Scan(&reg.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("cannot submit registration in its current state")
+		}
+		return fmt.Errorf("failed to submit global vendor registration: %w", err)
 	}
 
 	_, _ = r.q().ExecContext(ctx, `
@@ -228,7 +237,7 @@ func (r *pgVendorRepo) ListAvailableMainServices(ctx context.Context) ([]*models
 			       is_active, sort_order, category_type, permitted_listing_types, allow_listings, booking_rules,
 			       created_at, updated_at
 			FROM public.service_categories
-			WHERE parent_id IS NULL AND is_active = TRUE
+			WHERE parent_id IS NULL AND is_active = TRUE AND archived_at IS NULL AND deleted_at IS NULL
 
 			UNION ALL
 
@@ -238,7 +247,7 @@ func (r *pgVendorRepo) ListAvailableMainServices(ctx context.Context) ([]*models
 			       c.created_at, c.updated_at
 			FROM public.service_categories c
 			INNER JOIN active_tree at ON c.parent_id = at.id
-			WHERE c.is_active = TRUE
+			WHERE c.is_active = TRUE AND c.archived_at IS NULL AND c.deleted_at IS NULL
 		)
 		SELECT id, parent_id, name, slug, COALESCE(description, ''), COALESCE(icon_url, ''),
 		       is_active, sort_order, category_type, COALESCE(permitted_listing_types, '[]'::jsonb), allow_listings, COALESCE(booking_rules, '{}'::jsonb),
@@ -625,6 +634,23 @@ func (r *pgVendorRepo) GetRootServiceAncestor(ctx context.Context, categoryID uu
 	return rootID, nil
 }
 
+func (r *pgVendorRepo) IsCategoryChainActive(ctx context.Context, categoryID uuid.UUID) (bool, error) {
+	query := `
+		WITH RECURSIVE category_path AS (
+			SELECT id, parent_id, is_active, archived_at, deleted_at FROM public.service_categories WHERE id = $1
+			UNION ALL
+			SELECT c.id, c.parent_id, c.is_active, c.archived_at, c.deleted_at FROM public.service_categories c
+			JOIN category_path cp ON c.id = cp.parent_id
+		)
+		SELECT COALESCE(COUNT(*) > 0 AND BOOL_AND(is_active AND archived_at IS NULL AND deleted_at IS NULL), FALSE) FROM category_path;
+	`
+	var active bool
+	if err := r.q().QueryRowContext(ctx, query, categoryID).Scan(&active); err != nil {
+		return false, fmt.Errorf("failed to check category chain active status: %w", err)
+	}
+	return active, nil
+}
+
 func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.ProductListing) error {
 	now := time.Now().UTC()
 	if listing.ID == uuid.Nil {
@@ -665,23 +691,23 @@ func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.Produc
 
 	query := `
 		INSERT INTO public.product_listings (
-			id, vendor_id, category_id, title, description, listing_type,
+			id, vendor_id, category_id, vendor_category_id, title, description, listing_type,
 			unit_price, pricing_unit, min_order_quantity, has_transportation,
 			transportation_fee, is_active, approval_status, review_notes, service_rules,
 			regular_price, discount_type, discount_value, final_price,
 			max_order_quantity, min_order_value, available_stock, images,
 			created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10,
-			$11, $12, $13, $14, $15,
-			$16, $17, $18, $19,
-			$20, $21, $22, $23,
-			$24, $24
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11,
+			$12, $13, $14, $15, $16,
+			$17, $18, $19, $20,
+			$21, $22, $23, $24,
+			$25, $25
 		)
 	`
 	_, err := r.q().ExecContext(ctx, query,
-		listing.ID, listing.VendorID, listing.CategoryID, listing.Title, listing.Description, listing.ListingType,
+		listing.ID, listing.VendorID, listing.CategoryID, listing.VendorCategoryID, listing.Title, listing.Description, listing.ListingType,
 		listing.UnitPrice, listing.PricingUnit, listing.MinOrderQuantity, listing.HasTransportation,
 		listing.TransportationFee, listing.IsActive, appStatus, listing.ReviewNotes, sRules,
 		listing.RegularPrice, listing.DiscountType, listing.DiscountValue, listing.FinalPrice,
@@ -697,6 +723,7 @@ func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.Produc
 func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error) {
 	query := `
 		SELECT pl.id, pl.vendor_id, COALESCE(u.full_name, 'Vendor'), pl.category_id, COALESCE(sc.name, 'General'),
+		       pl.vendor_category_id, COALESCE(vc.name, ''),
 		       pl.title, COALESCE(pl.description, ''), pl.listing_type,
 		       pl.unit_price, pl.pricing_unit, pl.min_order_quantity,
 		       pl.has_transportation, COALESCE(pl.transportation_fee, 0.00),
@@ -709,6 +736,7 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 		FROM public.product_listings pl
 		LEFT JOIN public.app_users u ON pl.vendor_id = u.id
 		LEFT JOIN public.service_categories sc ON pl.category_id = sc.id
+		LEFT JOIN public.vendor_categories vc ON pl.vendor_category_id = vc.id
 		WHERE pl.vendor_id = $1 AND pl.deleted_at IS NULL
 		ORDER BY pl.created_at DESC
 	`
@@ -725,6 +753,7 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 		var maxOrd, minVal, availStock sql.NullFloat64
 		if err := rows.Scan(
 			&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
+			&pl.VendorCategoryID, &pl.VendorCategoryName,
 			&pl.Title, &pl.Description, &pl.ListingType,
 			&pl.UnitPrice, &pl.PricingUnit, &pl.MinOrderQuantity,
 			&pl.HasTransportation, &pl.TransportationFee,
@@ -757,6 +786,7 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error) {
 	query := `
 		SELECT pl.id, pl.vendor_id, COALESCE(u.full_name, 'Vendor'), pl.category_id, COALESCE(sc.name, 'General'),
+		       pl.vendor_category_id, COALESCE(vc.name, ''),
 		       pl.title, COALESCE(pl.description, ''), pl.listing_type,
 		       pl.unit_price, pl.pricing_unit, pl.min_order_quantity,
 		       pl.has_transportation, COALESCE(pl.transportation_fee, 0.00),
@@ -769,6 +799,7 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 		FROM public.product_listings pl
 		LEFT JOIN public.app_users u ON pl.vendor_id = u.id
 		LEFT JOIN public.service_categories sc ON pl.category_id = sc.id
+		LEFT JOIN public.vendor_categories vc ON pl.vendor_category_id = vc.id
 		WHERE pl.id = $1 AND pl.deleted_at IS NULL
 	`
 	pl := &models.ProductListing{}
@@ -776,6 +807,7 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 	var maxOrd, minVal, availStock sql.NullFloat64
 	err := r.q().QueryRowContext(ctx, query, listingID).Scan(
 		&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
+		&pl.VendorCategoryID, &pl.VendorCategoryName,
 		&pl.Title, &pl.Description, &pl.ListingType,
 		&pl.UnitPrice, &pl.PricingUnit, &pl.MinOrderQuantity,
 		&pl.HasTransportation, &pl.TransportationFee,
@@ -1050,5 +1082,183 @@ func (r *pgVendorRepo) ResubmitGlobalRegistration(ctx context.Context, userID uu
 	`, "Vendor Resubmitted Registration",
 		fmt.Sprintf("Vendor %s has resubmitted their registration after corrections.", reg.BusinessName), now)
 
+	return nil
+}
+
+func (r *pgVendorRepo) ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error) {
+	query := `
+		SELECT id, vendor_id, main_service_id, parent_id, name, COALESCE(description, ''),
+		       sort_order, is_active, created_at, updated_at
+		FROM public.vendor_categories
+		WHERE vendor_id = $1
+	`
+	args := []interface{}{vendorID}
+	if mainServiceID != nil {
+		query += ` AND main_service_id = $2`
+		args = append(args, *mainServiceID)
+	}
+	query += ` ORDER BY sort_order ASC, name ASC`
+
+	rows, err := r.q().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list vendor categories: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]*models.VendorCategory, 0)
+	for rows.Next() {
+		vc := &models.VendorCategory{}
+		if err := rows.Scan(
+			&vc.ID, &vc.VendorID, &vc.MainServiceID, &vc.ParentID, &vc.Name,
+			&vc.Description, &vc.SortOrder, &vc.IsActive, &vc.CreatedAt, &vc.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, vc)
+	}
+	return list, nil
+}
+
+func (r *pgVendorRepo) ListPublicVendorCategories(ctx context.Context, vendorID uuid.UUID) ([]*models.VendorCategory, error) {
+	rows, err := r.q().QueryContext(ctx, `
+		SELECT id, vendor_id, main_service_id, parent_id, name, COALESCE(description, ''),
+		       sort_order, is_active, created_at, updated_at
+		FROM public.vendor_categories
+		WHERE vendor_id = $1 AND is_active = TRUE
+		ORDER BY sort_order ASC, name ASC
+	`, vendorID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list public vendor categories: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]*models.VendorCategory, 0)
+	for rows.Next() {
+		vc := &models.VendorCategory{}
+		if err := rows.Scan(
+			&vc.ID, &vc.VendorID, &vc.MainServiceID, &vc.ParentID, &vc.Name,
+			&vc.Description, &vc.SortOrder, &vc.IsActive, &vc.CreatedAt, &vc.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, vc)
+	}
+	return list, nil
+}
+
+func (r *pgVendorRepo) GetVendorCategoryByID(ctx context.Context, id uuid.UUID) (*models.VendorCategory, error) {
+	vc := &models.VendorCategory{}
+	err := r.q().QueryRowContext(ctx, `
+		SELECT id, vendor_id, main_service_id, parent_id, name, COALESCE(description, ''),
+		       sort_order, is_active, created_at, updated_at
+		FROM public.vendor_categories
+		WHERE id = $1
+	`, id).Scan(
+		&vc.ID, &vc.VendorID, &vc.MainServiceID, &vc.ParentID, &vc.Name,
+		&vc.Description, &vc.SortOrder, &vc.IsActive, &vc.CreatedAt, &vc.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return vc, nil
+}
+
+func (r *pgVendorRepo) CreateVendorCategory(ctx context.Context, cat *models.VendorCategory) error {
+	now := time.Now().UTC()
+	if cat.ID == uuid.Nil {
+		cat.ID = uuid.New()
+	}
+	cat.CreatedAt = now
+	cat.UpdatedAt = now
+	_, err := r.q().ExecContext(ctx, `
+		INSERT INTO public.vendor_categories (
+			id, vendor_id, main_service_id, parent_id, name, description,
+			sort_order, is_active, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+	`, cat.ID, cat.VendorID, cat.MainServiceID, cat.ParentID, cat.Name, cat.Description,
+		cat.SortOrder, cat.IsActive, now)
+	return err
+}
+
+func (r *pgVendorRepo) UpdateVendorCategory(ctx context.Context, cat *models.VendorCategory) error {
+	now := time.Now().UTC()
+	cat.UpdatedAt = now
+	res, err := r.q().ExecContext(ctx, `
+		UPDATE public.vendor_categories
+		SET parent_id = $3, name = $4, description = $5, sort_order = $6,
+		    is_active = $7, updated_at = $8
+		WHERE id = $1 AND vendor_id = $2
+	`, cat.ID, cat.VendorID, cat.ParentID, cat.Name, cat.Description, cat.SortOrder, cat.IsActive, now)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *pgVendorRepo) ReorderVendorCategories(ctx context.Context, vendorID uuid.UUID, items []VendorCategoryReorderItem) error {
+	now := time.Now().UTC()
+	for _, it := range items {
+		if _, err := r.q().ExecContext(ctx, `
+			UPDATE public.vendor_categories
+			SET sort_order = $3, updated_at = $4
+			WHERE id = $1 AND vendor_id = $2
+		`, it.ID, vendorID, it.SortOrder, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *pgVendorRepo) CountVendorCategoryChildren(ctx context.Context, categoryID uuid.UUID) (int, error) {
+	var count int
+	if err := r.q().QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM public.vendor_categories WHERE parent_id = $1
+	`, categoryID).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+func (r *pgVendorRepo) DeleteVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID) error {
+	now := time.Now().UTC()
+	if _, err := r.q().ExecContext(ctx, `
+		UPDATE public.product_listings
+		SET vendor_category_id = NULL, updated_at = $3
+		WHERE vendor_id = $1 AND vendor_category_id = $2 AND deleted_at IS NULL
+	`, vendorID, categoryID, now); err != nil {
+		return err
+	}
+	res, err := r.q().ExecContext(ctx, `
+		DELETE FROM public.vendor_categories
+		WHERE id = $1 AND vendor_id = $2
+	`, categoryID, vendorID)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *pgVendorRepo) AssignListingVendorCategory(ctx context.Context, vendorID, listingID uuid.UUID, vendorCategoryID *uuid.UUID) error {
+	now := time.Now().UTC()
+	res, err := r.q().ExecContext(ctx, `
+		UPDATE public.product_listings
+		SET vendor_category_id = $3, updated_at = $4
+		WHERE id = $1 AND vendor_id = $2 AND deleted_at IS NULL
+	`, listingID, vendorID, vendorCategoryID, now)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrNotFound
+	}
 	return nil
 }

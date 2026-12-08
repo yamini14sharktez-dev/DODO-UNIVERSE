@@ -23,6 +23,16 @@ type Config struct {
 	SupabaseURL            string
 	SupabaseServiceRoleKey string
 	SupabaseStorageBucket  string
+	SMSProvider            string
+	MSG91AuthKey           string
+	MSG91TemplateID        string
+	MSG91SenderID          string
+	EmailProvider          string
+	ResendAPIKey           string
+	EmailFrom              string
+	RazorpayKeyID          string
+	RazorpayKeySecret      string
+	RazorpayWebhookSecret  string
 }
 
 // Load reads configuration from environment variables with safe development defaults.
@@ -80,6 +90,16 @@ func Load() (*Config, error) {
 		SupabaseURL:            strings.TrimRight(getEnv("SUPABASE_URL", ""), "/"),
 		SupabaseServiceRoleKey: getEnv("SUPABASE_SERVICE_ROLE_KEY", ""),
 		SupabaseStorageBucket:  getEnv("SUPABASE_STORAGE_BUCKET", "vendor-documents"),
+		SMSProvider:            strings.ToLower(strings.TrimSpace(getEnv("SMS_PROVIDER", ""))),
+		MSG91AuthKey:           getEnv("MSG91_AUTH_KEY", ""),
+		MSG91TemplateID:        getEnv("MSG91_TEMPLATE_ID", ""),
+		MSG91SenderID:          getEnv("MSG91_SENDER_ID", ""),
+		EmailProvider:          strings.ToLower(strings.TrimSpace(getEnv("EMAIL_PROVIDER", ""))),
+		ResendAPIKey:           getEnv("RESEND_API_KEY", ""),
+		EmailFrom:              getEnv("EMAIL_FROM", ""),
+		RazorpayKeyID:          strings.TrimSpace(getEnv("RAZORPAY_KEY_ID", "")),
+		RazorpayKeySecret:      strings.TrimSpace(getEnv("RAZORPAY_KEY_SECRET", "")),
+		RazorpayWebhookSecret:  strings.TrimSpace(getEnv("RAZORPAY_WEBHOOK_SECRET", "")),
 	}
 
 	if err := cfg.Validate(); err != nil {

@@ -1,47 +1,91 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final AdminApiClient? apiClient;
+
+  const DashboardScreen({super.key, this.apiClient});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
-  final _client = AdminApiClient();
+class _DashboardScreenState extends State<DashboardScreen>
+    with AdminAutoRefreshMixin {
+  AdminApiClient get _client => widget.apiClient ?? AdminApiClient();
   bool _isLoading = true;
   String? _error;
   DashboardMetrics? _metrics;
 
   @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.dashboardMetrics};
+
+  @override
   void initState() {
     super.initState();
-    _loadMetrics();
+    final cached = AdminSyncService.instance.cachedMetrics;
+    if (cached != null) {
+      _metrics = cached;
+      _isLoading = false;
+    }
+    AdminSyncService.instance.addListener(_onSharedMetricsUpdated);
+    _loadMetrics(silent: cached != null);
   }
 
-  Future<void> _loadMetrics() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    AdminSyncService.instance.removeListener(_onSharedMetricsUpdated);
+    super.dispose();
+  }
+
+  void _onSharedMetricsUpdated() {
+    if (!mounted) return;
+    final latest = AdminSyncService.instance.cachedMetrics;
+    if (latest != null && latest != _metrics) {
+      setState(() {
+        _metrics = latest;
+        _isLoading = false;
+        _error = null;
+      });
+    }
+  }
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadMetrics(silent: silent, force: true);
+
+  Future<void> _loadMetrics({bool silent = false, bool force = false}) async {
+    if (!silent && _metrics == null) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
-      final metrics = await _client.getDashboardMetrics();
+      final metrics = await AdminSyncService.instance.fetchDashboardMetrics(
+        _client,
+        force: force,
+      );
       if (mounted) {
         setState(() {
           _metrics = metrics;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_metrics == null) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
@@ -77,7 +121,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: _loadMetrics,
+              onPressed: () => _loadMetrics(force: true),
               icon: const Icon(Icons.refresh),
               label: const Text('Try Again'),
               style: ElevatedButton.styleFrom(
@@ -100,25 +144,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Platform Overview',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AdminTheme.textPrimary,
-                        ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Real-time operational statistics and system health (Strictly zero mock data)',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Platform Overview',
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AdminTheme.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Real-time operational statistics and system health (Strictly zero mock data)',
+                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 12),
               OutlinedButton.icon(
-                onPressed: _loadMetrics,
+                onPressed: () => _loadMetrics(silent: true, force: true),
                 icon: const Icon(Icons.refresh, size: 16),
                 label: const Text('Refresh'),
                 style: OutlinedButton.styleFrom(

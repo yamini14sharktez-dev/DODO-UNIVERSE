@@ -53,13 +53,28 @@ type Service interface {
 	DeleteListing(ctx context.Context, vendorID, listingID uuid.UUID) error
 	AddListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
 	RemoveListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
+	ReorderListingImages(ctx context.Context, vendorID, listingID uuid.UUID, images []string) ([]string, error)
+	UploadVendorImage(ctx context.Context, vendorID uuid.UUID, folder, filename string, r io.Reader) (string, error)
+
+	// Vendor-Specific Organisational Categories
+	ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error)
+	CreateVendorCategory(ctx context.Context, vendorID uuid.UUID, req *VendorCategoryRequest) (*models.VendorCategory, error)
+	UpdateVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID, req *VendorCategoryRequest) (*models.VendorCategory, error)
+	ReorderVendorCategories(ctx context.Context, vendorID uuid.UUID, req *ReorderVendorCategoriesRequest) error
+	DeleteVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID) error
+	AssignListingVendorCategory(ctx context.Context, vendorID, listingID uuid.UUID, vendorCategoryID *uuid.UUID) (*models.ProductListing, error)
 }
 
-var ErrForbiddenDocumentAccess = errors.New("forbidden: you do not have access to this document")
+var (
+	ErrForbiddenDocumentAccess     = errors.New("forbidden: you do not have access to this document")
+	ErrForbiddenVendorCategory     = errors.New("forbidden: you do not own this vendor category")
+	ErrVendorCategoryHasChildren   = errors.New("cannot delete category while it still has nested subcategories; move or delete child categories first")
+)
 
 type providerService struct {
-	store      database.Store
-	docStorage storage.DocumentStorage
+	store        database.Store
+	docStorage   storage.DocumentStorage
+	imageStorage storage.ImageStorage
 }
 
 func NewService(store database.Store) Service {
@@ -70,12 +85,17 @@ func NewService(store database.Store) Service {
 }
 
 func NewServiceWithStorage(store database.Store, docStorage storage.DocumentStorage) Service {
+	return NewServiceWithStorages(store, docStorage, nil)
+}
+
+func NewServiceWithStorages(store database.Store, docStorage storage.DocumentStorage, imageStorage storage.ImageStorage) Service {
 	if docStorage == nil {
 		docStorage = storage.UnconfiguredDocumentStorage{}
 	}
 	return &providerService{
-		store:      store,
-		docStorage: docStorage,
+		store:        store,
+		docStorage:   docStorage,
+		imageStorage: imageStorage,
 	}
 }
 
@@ -157,6 +177,7 @@ type SuggestCategoryRequest struct {
 
 type CreateListingRequest struct {
 	CategoryID        uuid.UUID       `json:"category_id"`
+	VendorCategoryID  *uuid.UUID      `json:"vendor_category_id,omitempty"`
 	Title             string          `json:"title"`
 	Description       string          `json:"description"`
 	ListingType       string          `json:"listing_type"`
@@ -195,7 +216,9 @@ type UpdateListingRequest struct {
 }
 
 type UpdateVendorListingRequest struct {
-	Title             string          `json:"title"`
+	VendorCategoryID    *uuid.UUID      `json:"vendor_category_id,omitempty"`
+	ClearVendorCategory bool            `json:"clear_vendor_category,omitempty"`
+	Title               string          `json:"title"`
 	Description       string          `json:"description"`
 	ListingType       string          `json:"listing_type"`
 	Action            string          `json:"action"` // save_draft | submit
@@ -213,6 +236,27 @@ type UpdateVendorListingRequest struct {
 	TransportationFee float64         `json:"transportation_fee"`
 	ServiceRules      json.RawMessage `json:"service_rules,omitempty"`
 	Images            []string        `json:"images,omitempty"`
+}
+
+type VendorCategoryRequest struct {
+	MainServiceID uuid.UUID  `json:"main_service_id"`
+	ParentID      *uuid.UUID `json:"parent_id,omitempty"`
+	MoveToRoot    bool       `json:"move_to_root,omitempty"`
+	Name          string     `json:"name"`
+	Description   string     `json:"description"`
+	SortOrder     *int       `json:"sort_order,omitempty"`
+	IsActive      *bool      `json:"is_active,omitempty"`
+}
+
+type ReorderVendorCategoriesRequest struct {
+	Items []struct {
+		ID        uuid.UUID `json:"id"`
+		SortOrder int       `json:"sort_order"`
+	} `json:"items"`
+}
+
+type AssignListingVendorCategoryRequest struct {
+	VendorCategoryID *uuid.UUID `json:"vendor_category_id"`
 }
 
 func (s *providerService) GetGlobalStatus(ctx context.Context, userID uuid.UUID) (*models.GlobalVendorRegistration, error) {
@@ -740,6 +784,19 @@ func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, r
 	if !targetCat.IsActive {
 		return nil, errors.New("selected service is inactive and cannot be listed")
 	}
+	if chainActive, chainErr := s.store.Vendor().IsCategoryChainActive(ctx, req.CategoryID); chainErr == nil && !chainActive {
+		return nil, errors.New("selected service or its parent Main Service is inactive and cannot be listed")
+	}
+	// Validate optional vendor-owned category ownership & Main Service consistency
+	var vendorCategoryName string
+	if req.VendorCategoryID != nil {
+		vc, vcErr := s.validateVendorCategoryForService(ctx, userID, *req.VendorCategoryID, rootServiceID)
+		if vcErr != nil {
+			return nil, vcErr
+		}
+		vendorCategoryName = vc.Name
+	}
+
 	catType := strings.TrimSpace(targetCat.CategoryType)
 	if catType == "container" || catType == "category_only" {
 		return nil, errors.New("cannot create a listing against a category or container node; please select an actual service or product")
@@ -821,7 +878,9 @@ func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, r
 	listing := &models.ProductListing{
 		VendorID:          userID,
 		CategoryID:        req.CategoryID,
-		Title:             strings.TrimSpace(req.Title),
+		VendorCategoryID:   req.VendorCategoryID,
+		VendorCategoryName: vendorCategoryName,
+		Title:              strings.TrimSpace(req.Title),
 		Description:       req.Description,
 		ListingType:       listingType,
 		UnitPrice:         uPrice,
@@ -856,11 +915,17 @@ func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, r
 		})
 	}
 
+	s.populateListingVendorCategoryPaths(ctx, listing.VendorID, listing)
 	return listing, nil
 }
 
 func (s *providerService) ListListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error) {
-	return s.store.Vendor().ListVendorListings(ctx, vendorID)
+	list, err := s.store.Vendor().ListVendorListings(ctx, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	s.populateListingVendorCategoryPaths(ctx, vendorID, list...)
+	return list, nil
 }
 
 func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID uuid.UUID, req *UpdateVendorListingRequest) (*models.ProductListing, error) {
@@ -938,6 +1003,22 @@ func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID
 	if req.Images != nil {
 		current.Images = req.Images
 	}
+	if req.ClearVendorCategory {
+		current.VendorCategoryID = nil
+		current.VendorCategoryName = ""
+		current.VendorCategoryPath = ""
+	} else if req.VendorCategoryID != nil {
+		rootServiceID, rootErr := s.store.Vendor().GetRootServiceAncestor(ctx, current.CategoryID)
+		if rootErr != nil {
+			return nil, fmt.Errorf("invalid category hierarchy: %w", rootErr)
+		}
+		vc, vcErr := s.validateVendorCategoryForService(ctx, vendorID, *req.VendorCategoryID, rootServiceID)
+		if vcErr != nil {
+			return nil, vcErr
+		}
+		current.VendorCategoryID = &vc.ID
+		current.VendorCategoryName = vc.Name
+	}
 
 	// Rule 3: Preserve existing approved listings active/approved; never allow vendor self-approval.
 	action := strings.ToLower(strings.TrimSpace(req.Action))
@@ -966,6 +1047,7 @@ func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID
 	} else if current.ApprovalStatus == "draft" && action == "save_draft" {
 		_ = s.store.Admin().UpdateListingApprovalWithNotes(ctx, listingID, "draft", "")
 	}
+	s.populateListingVendorCategoryPaths(ctx, vendorID, current)
 	return current, nil
 }
 
@@ -1009,11 +1091,52 @@ func (s *providerService) RemoveListingImage(ctx context.Context, vendorID, list
 	if err := s.store.Admin().RemoveListingImage(ctx, listingID, imageURL); err != nil {
 		return nil, err
 	}
+	if s.imageStorage != nil {
+		if objPath, ok := s.imageStorage.ExtractObjectPath(imageURL); ok {
+			_ = s.imageStorage.DeleteImage(ctx, objPath)
+		}
+	}
 	updated, err := s.store.Vendor().GetListing(ctx, listingID)
 	if err != nil {
 		return nil, err
 	}
 	return updated.Images, nil
+}
+
+func (s *providerService) ReorderListingImages(ctx context.Context, vendorID, listingID uuid.UUID, images []string) ([]string, error) {
+	current, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if current.VendorID != vendorID {
+		return nil, errors.New("unauthorized: cannot modify another vendor's listing")
+	}
+	if err := s.store.Admin().ReorderListingImages(ctx, listingID, images); err != nil {
+		return nil, err
+	}
+	updated, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	return updated.Images, nil
+}
+
+func (s *providerService) UploadVendorImage(ctx context.Context, vendorID uuid.UUID, folder, filename string, r io.Reader) (string, error) {
+	if s.imageStorage == nil {
+		return "", storage.ErrStorageNotConfigured
+	}
+	data, contentType, ext, err := storage.ValidateAndReadImage(filename, r)
+	if err != nil {
+		return "", err
+	}
+	safeFolder := strings.Trim(strings.ToLower(strings.TrimSpace(folder)), "/")
+	switch safeFolder {
+	case "listings", "profile", "services":
+	default:
+		safeFolder = "listings"
+	}
+	objectPath := fmt.Sprintf("vendors/%s/%s/%s%s", vendorID.String(), safeFolder, uuid.NewString(), ext)
+	return s.imageStorage.UploadImage(ctx, objectPath, contentType, data)
 }
 
 func (s *providerService) CreateListingUpdateRequest(ctx context.Context, vendorID uuid.UUID, listingID uuid.UUID, req *UpdateListingRequest) (*models.ListingUpdateRequest, error) {
@@ -1230,11 +1353,19 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("GET /api/v1/vendor/services/{serviceId}/form", authMiddleware(globalGate(http.HandlerFunc(h.HandleGetServiceForm))))
 	mux.Handle("POST /api/v1/vendor/services/apply", authMiddleware(globalGate(http.HandlerFunc(h.HandleApplyService))))
 	mux.Handle("POST /api/v1/vendor/categories/suggest", authMiddleware(globalGate(http.HandlerFunc(h.HandleSuggestCategory))))
+	mux.Handle("GET /api/v1/vendor/categories", authMiddleware(globalGate(http.HandlerFunc(h.HandleListVendorCategories))))
+	mux.Handle("POST /api/v1/vendor/categories", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateVendorCategory))))
+	mux.Handle("PUT /api/v1/vendor/categories/reorder", authMiddleware(globalGate(http.HandlerFunc(h.HandleReorderVendorCategories))))
+	mux.Handle("PUT /api/v1/vendor/categories/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleUpdateVendorCategory))))
+	mux.Handle("DELETE /api/v1/vendor/categories/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleDeleteVendorCategory))))
+	mux.Handle("PUT /api/v1/vendor/listings/{id}/vendor-category", authMiddleware(globalGate(http.HandlerFunc(h.HandleAssignListingVendorCategory))))
 	mux.Handle("POST /api/v1/vendor/listings", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateListing))))
 	mux.Handle("PUT /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleUpdateVendorListing))))
 	mux.Handle("DELETE /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleDeleteVendorListing))))
 	mux.Handle("POST /api/v1/vendor/listings/{id}/images", authMiddleware(globalGate(http.HandlerFunc(h.HandleAddVendorListingImage))))
+	mux.Handle("PUT /api/v1/vendor/listings/{id}/images/reorder", authMiddleware(globalGate(http.HandlerFunc(h.HandleReorderVendorListingImages))))
 	mux.Handle("DELETE /api/v1/vendor/listings/{id}/images", authMiddleware(globalGate(http.HandlerFunc(h.HandleRemoveVendorListingImage))))
+	mux.Handle("POST /api/v1/vendor/images/upload", authMiddleware(globalGate(http.HandlerFunc(h.HandleUploadVendorImage))))
 	mux.Handle("POST /api/v1/vendor/listings/{id}/update-request", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateListingUpdateRequest))))
 	mux.Handle("GET /api/v1/vendor/listings/update-requests", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingUpdateRequests))))
 
@@ -1540,6 +1671,81 @@ func (h *Handler) HandleRemoveVendorListingImage(w http.ResponseWriter, r *http.
 		return
 	}
 	response.OK(w, map[string]interface{}{"images": images})
+}
+
+func (h *Handler) HandleReorderVendorListingImages(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+
+	var req struct {
+		Images []string `json:"images"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+
+	images, err := h.service.ReorderListingImages(r.Context(), vendorID, listingID, req.Images)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.BadRequest(w, err.Error(), "REORDER_IMAGES_FAILED")
+		return
+	}
+	response.OK(w, map[string]interface{}{"images": images})
+}
+
+func (h *Handler) HandleUploadVendorImage(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+
+	if err := r.ParseMultipartForm(storage.MaxImageSizeBytes + (1 << 20)); err != nil {
+		response.BadRequest(w, "Image size exceeds 5MB limit", "FILE_TOO_LARGE")
+		return
+	}
+	folder := r.FormValue("folder")
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		file, header, err = r.FormFile("file")
+		if err != nil {
+			response.BadRequest(w, "Image file is required", "FILE_REQUIRED")
+			return
+		}
+	}
+	defer file.Close()
+
+	imageURL, err := h.service.UploadVendorImage(r.Context(), vendorID, folder, header.Filename, file)
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrImageTooLarge):
+			response.BadRequest(w, err.Error(), "FILE_TOO_LARGE")
+		case errors.Is(err, storage.ErrInvalidImageType):
+			response.BadRequest(w, err.Error(), "INVALID_FILE_TYPE")
+		case errors.Is(err, storage.ErrEmptyImage):
+			response.BadRequest(w, err.Error(), "EMPTY_FILE")
+		case errors.Is(err, storage.ErrStorageNotConfigured):
+			response.InternalServerError(w, "Image storage service is not configured")
+		default:
+			response.InternalServerError(w, err.Error())
+		}
+		return
+	}
+	response.OK(w, map[string]string{"image_url": imageURL})
 }
 
 func (h *Handler) HandleUploadDocument(w http.ResponseWriter, r *http.Request) {
@@ -1931,5 +2137,505 @@ func (h *Handler) HandleSaveListingComponents(w http.ResponseWriter, r *http.Req
 		return
 	}
 	response.OK(w, map[string]string{"message": "Listing components updated successfully"})
+}
+
+func (s *providerService) ensureApprovedVendorForMainService(ctx context.Context, vendorID, mainServiceID uuid.UUID) error {
+	globalReg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, vendorID)
+	if err != nil || globalReg == nil || globalReg.Status != "approved" {
+		return errors.New("operation rejected: global vendor registration is not approved")
+	}
+	rootCat, err := s.store.Vendor().GetServiceCategoryByID(ctx, mainServiceID)
+	if err != nil || rootCat == nil {
+		return errors.New("selected Admin Main Service does not exist")
+	}
+	if rootCat.ParentID != nil {
+		return errors.New("vendor groups must be anchored under an Admin root Main Service")
+	}
+	if !rootCat.IsActive || rootCat.ArchivedAt != nil || rootCat.DeletedAt != nil {
+		return errors.New("selected Admin Main Service is currently inactive")
+	}
+	app, err := s.store.Vendor().GetVendorServiceApplication(ctx, vendorID, mainServiceID)
+	if err != nil || app == nil || app.Status != "approved" {
+		return errors.New("operation rejected: vendor is not approved for the selected Main Service")
+	}
+	return nil
+}
+
+func (s *providerService) validateVendorCategoryForService(ctx context.Context, vendorID, vendorCategoryID, expectedMainServiceID uuid.UUID) (*models.VendorCategory, error) {
+	vc, err := s.store.Vendor().GetVendorCategoryByID(ctx, vendorCategoryID)
+	if err != nil || vc == nil {
+		return nil, database.ErrNotFound
+	}
+	if vc.VendorID != vendorID {
+		return nil, ErrForbiddenVendorCategory
+	}
+	if vc.MainServiceID != expectedMainServiceID {
+		return nil, errors.New("vendor category does not belong to the selected approved Main Service")
+	}
+	return vc, nil
+}
+
+func sameOptionalUUID(a, b *uuid.UUID) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+func hasSiblingVendorCategoryName(siblings []*models.VendorCategory, mainServiceID uuid.UUID, parentID *uuid.UUID, name string, excludeID uuid.UUID) bool {
+	target := strings.ToLower(strings.TrimSpace(name))
+	for _, s := range siblings {
+		if s.ID == excludeID || s.MainServiceID != mainServiceID || !sameOptionalUUID(s.ParentID, parentID) {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(s.Name)) == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *providerService) ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error) {
+	globalReg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, vendorID)
+	if err != nil || globalReg == nil || globalReg.Status != "approved" {
+		return nil, errors.New("operation rejected: global vendor registration is not approved")
+	}
+	return s.store.Vendor().ListVendorCategories(ctx, vendorID, mainServiceID)
+}
+
+func (s *providerService) CreateVendorCategory(ctx context.Context, vendorID uuid.UUID, req *VendorCategoryRequest) (*models.VendorCategory, error) {
+	if req == nil || req.MainServiceID == uuid.Nil {
+		return nil, errors.New("main_service_id is required")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, errors.New("category name is required")
+	}
+	if err := s.ensureApprovedVendorForMainService(ctx, vendorID, req.MainServiceID); err != nil {
+		return nil, err
+	}
+	if req.ParentID != nil {
+		if _, err := s.validateVendorCategoryForService(ctx, vendorID, *req.ParentID, req.MainServiceID); err != nil {
+			return nil, err
+		}
+	}
+	existing, err := s.store.Vendor().ListVendorCategories(ctx, vendorID, &req.MainServiceID)
+	if err != nil {
+		return nil, err
+	}
+	if hasSiblingVendorCategoryName(existing, req.MainServiceID, req.ParentID, name, uuid.Nil) {
+		return nil, errors.New("a sibling category with this name already exists")
+	}
+
+	sortOrder := 0
+	if req.SortOrder != nil {
+		sortOrder = *req.SortOrder
+	} else {
+		for _, item := range existing {
+			if sameOptionalUUID(item.ParentID, req.ParentID) && item.SortOrder >= sortOrder {
+				sortOrder = item.SortOrder + 1
+			}
+		}
+	}
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	cat := &models.VendorCategory{
+		ID:            uuid.New(),
+		VendorID:      vendorID,
+		MainServiceID: req.MainServiceID,
+		ParentID:      req.ParentID,
+		Name:          name,
+		Description:   strings.TrimSpace(req.Description),
+		SortOrder:     sortOrder,
+		IsActive:      isActive,
+	}
+	if err := s.store.Vendor().CreateVendorCategory(ctx, cat); err != nil {
+		return nil, err
+	}
+	return cat, nil
+}
+
+func (s *providerService) UpdateVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID, req *VendorCategoryRequest) (*models.VendorCategory, error) {
+	if req == nil {
+		return nil, errors.New("invalid request payload")
+	}
+	current, err := s.store.Vendor().GetVendorCategoryByID(ctx, categoryID)
+	if err != nil || current == nil {
+		return nil, database.ErrNotFound
+	}
+	if current.VendorID != vendorID {
+		return nil, ErrForbiddenVendorCategory
+	}
+	if err := s.ensureApprovedVendorForMainService(ctx, vendorID, current.MainServiceID); err != nil {
+		return nil, err
+	}
+
+	updated := *current
+	if trimmed := strings.TrimSpace(req.Name); trimmed != "" {
+		updated.Name = trimmed
+	}
+	if req.Description != "" || req.MoveToRoot || req.Name != "" {
+		if req.Description != "" {
+			updated.Description = strings.TrimSpace(req.Description)
+		}
+	}
+	if req.SortOrder != nil {
+		updated.SortOrder = *req.SortOrder
+	}
+	if req.IsActive != nil {
+		updated.IsActive = *req.IsActive
+	}
+
+	allCats, err := s.store.Vendor().ListVendorCategories(ctx, vendorID, &current.MainServiceID)
+	if err != nil {
+		return nil, err
+	}
+	catByID := make(map[uuid.UUID]*models.VendorCategory, len(allCats))
+	for _, c := range allCats {
+		catByID[c.ID] = c
+	}
+
+	if req.MoveToRoot {
+		updated.ParentID = nil
+	} else if req.ParentID != nil {
+		if *req.ParentID == categoryID {
+			return nil, errors.New("a category cannot be its own parent")
+		}
+		if _, err := s.validateVendorCategoryForService(ctx, vendorID, *req.ParentID, current.MainServiceID); err != nil {
+			return nil, err
+		}
+		// Walk ancestors of new parent to prevent circular hierarchy cycles
+		currID := *req.ParentID
+		visited := map[uuid.UUID]bool{}
+		for {
+			if currID == categoryID {
+				return nil, errors.New("invalid move: cannot move a category inside its own descendant")
+			}
+			if visited[currID] {
+				break
+			}
+			visited[currID] = true
+			node, ok := catByID[currID]
+			if !ok || node.ParentID == nil {
+				break
+			}
+			currID = *node.ParentID
+		}
+		p := *req.ParentID
+		updated.ParentID = &p
+	}
+
+	if hasSiblingVendorCategoryName(allCats, updated.MainServiceID, updated.ParentID, updated.Name, updated.ID) {
+		return nil, errors.New("a sibling category with this name already exists")
+	}
+
+	if err := s.store.Vendor().UpdateVendorCategory(ctx, &updated); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (s *providerService) ReorderVendorCategories(ctx context.Context, vendorID uuid.UUID, req *ReorderVendorCategoriesRequest) error {
+	if req == nil || len(req.Items) == 0 {
+		return errors.New("reorder items are required")
+	}
+	globalReg, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, vendorID)
+	if err != nil || globalReg == nil || globalReg.Status != "approved" {
+		return errors.New("operation rejected: global vendor registration is not approved")
+	}
+	owned, err := s.store.Vendor().ListVendorCategories(ctx, vendorID, nil)
+	if err != nil {
+		return err
+	}
+	ownedSet := make(map[uuid.UUID]bool, len(owned))
+	for _, vc := range owned {
+		ownedSet[vc.ID] = true
+	}
+	dbItems := make([]database.VendorCategoryReorderItem, 0, len(req.Items))
+	for _, it := range req.Items {
+		if !ownedSet[it.ID] {
+			existing, getErr := s.store.Vendor().GetVendorCategoryByID(ctx, it.ID)
+			if getErr == nil && existing != nil && existing.VendorID != vendorID {
+				return ErrForbiddenVendorCategory
+			}
+			return database.ErrNotFound
+		}
+		dbItems = append(dbItems, database.VendorCategoryReorderItem{
+			ID:        it.ID,
+			SortOrder: it.SortOrder,
+		})
+	}
+	return s.store.Vendor().ReorderVendorCategories(ctx, vendorID, dbItems)
+}
+
+func (s *providerService) DeleteVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID) error {
+	vc, err := s.store.Vendor().GetVendorCategoryByID(ctx, categoryID)
+	if err != nil || vc == nil {
+		return database.ErrNotFound
+	}
+	if vc.VendorID != vendorID {
+		return ErrForbiddenVendorCategory
+	}
+	children, err := s.store.Vendor().CountVendorCategoryChildren(ctx, categoryID)
+	if err != nil {
+		return err
+	}
+	if children > 0 {
+		return ErrVendorCategoryHasChildren
+	}
+	return s.store.Vendor().DeleteVendorCategory(ctx, vendorID, categoryID)
+}
+
+func (s *providerService) AssignListingVendorCategory(ctx context.Context, vendorID, listingID uuid.UUID, vendorCategoryID *uuid.UUID) (*models.ProductListing, error) {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil || listing == nil {
+		return nil, fmt.Errorf("listing not found: %w", err)
+	}
+	if listing.VendorID != vendorID {
+		return nil, errors.New("unauthorized: cannot modify another vendor's listing")
+	}
+	if vendorCategoryID != nil {
+		rootServiceID, rootErr := s.store.Vendor().GetRootServiceAncestor(ctx, listing.CategoryID)
+		if rootErr != nil {
+			return nil, fmt.Errorf("invalid category hierarchy: %w", rootErr)
+		}
+		if err := s.ensureApprovedVendorForMainService(ctx, vendorID, rootServiceID); err != nil {
+			return nil, err
+		}
+		if _, err := s.validateVendorCategoryForService(ctx, vendorID, *vendorCategoryID, rootServiceID); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.store.Vendor().AssignListingVendorCategory(ctx, vendorID, listingID, vendorCategoryID); err != nil {
+		return nil, err
+	}
+	updated, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	s.populateListingVendorCategoryPaths(ctx, vendorID, updated)
+	return updated, nil
+}
+
+func (s *providerService) populateListingVendorCategoryPaths(ctx context.Context, vendorID uuid.UUID, listings ...*models.ProductListing) {
+	hasAny := false
+	for _, l := range listings {
+		if l != nil && l.VendorCategoryID != nil && *l.VendorCategoryID != uuid.Nil {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		return
+	}
+	cats, err := s.store.Vendor().ListVendorCategories(ctx, vendorID, nil)
+	if err != nil {
+		return
+	}
+	byID := make(map[uuid.UUID]*models.VendorCategory, len(cats))
+	for _, c := range cats {
+		if c != nil {
+			byID[c.ID] = c
+		}
+	}
+	for _, l := range listings {
+		if l == nil || l.VendorCategoryID == nil || *l.VendorCategoryID == uuid.Nil {
+			continue
+		}
+		vc, ok := byID[*l.VendorCategoryID]
+		if !ok {
+			continue
+		}
+		l.VendorCategoryName = vc.Name
+		var names []string
+		visited := make(map[uuid.UUID]bool)
+		curr := vc
+		for curr != nil && !visited[curr.ID] {
+			visited[curr.ID] = true
+			if curr.Name != "" {
+				names = append(names, curr.Name)
+			}
+			if curr.ParentID == nil || *curr.ParentID == uuid.Nil {
+				break
+			}
+			curr = byID[*curr.ParentID]
+		}
+		for i, j := 0, len(names)-1; i < j; i, j = i+1, j-1 {
+			names[i], names[j] = names[j], names[i]
+		}
+		l.VendorCategoryPath = strings.Join(names, " › ")
+	}
+}
+
+func (h *Handler) HandleListVendorCategories(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	var mainServiceID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("main_service_id")); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			response.BadRequest(w, "Invalid main_service_id", "INVALID_MAIN_SERVICE_ID")
+			return
+		}
+		mainServiceID = &parsed
+	}
+	cats, err := h.service.ListVendorCategories(r.Context(), vendorID, mainServiceID)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "VENDOR_CATEGORY_LIST_FAILED")
+		return
+	}
+	response.OK(w, cats)
+}
+
+func (h *Handler) HandleCreateVendorCategory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	var req VendorCategoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	cat, err := h.service.CreateVendorCategory(r.Context(), vendorID, &req)
+	if err != nil {
+		if errors.Is(err, ErrForbiddenVendorCategory) {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.BadRequest(w, err.Error(), "VENDOR_CATEGORY_CREATE_FAILED")
+		return
+	}
+	response.OK(w, cat)
+}
+
+func (h *Handler) HandleUpdateVendorCategory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	catID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid category ID", "INVALID_CATEGORY_ID")
+		return
+	}
+	var req VendorCategoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	cat, err := h.service.UpdateVendorCategory(r.Context(), vendorID, catID, &req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrForbiddenVendorCategory):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Vendor category not found")
+		default:
+			response.BadRequest(w, err.Error(), "VENDOR_CATEGORY_UPDATE_FAILED")
+		}
+		return
+	}
+	response.OK(w, cat)
+}
+
+func (h *Handler) HandleReorderVendorCategories(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	var req ReorderVendorCategoriesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	if err := h.service.ReorderVendorCategories(r.Context(), vendorID, &req); err != nil {
+		switch {
+		case errors.Is(err, ErrForbiddenVendorCategory):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Vendor category not found")
+		default:
+			response.BadRequest(w, err.Error(), "VENDOR_CATEGORY_REORDER_FAILED")
+		}
+		return
+	}
+	response.OK(w, map[string]string{"message": "Vendor categories reordered successfully"})
+}
+
+func (h *Handler) HandleDeleteVendorCategory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	catID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid category ID", "INVALID_CATEGORY_ID")
+		return
+	}
+	if err := h.service.DeleteVendorCategory(r.Context(), vendorID, catID); err != nil {
+		switch {
+		case errors.Is(err, ErrForbiddenVendorCategory):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Vendor category not found")
+		case errors.Is(err, ErrVendorCategoryHasChildren):
+			response.BadRequest(w, err.Error(), "CATEGORY_HAS_CHILDREN")
+		default:
+			response.BadRequest(w, err.Error(), "VENDOR_CATEGORY_DELETE_FAILED")
+		}
+		return
+	}
+	response.OK(w, map[string]string{"message": "Vendor category deleted successfully"})
+}
+
+func (h *Handler) HandleAssignListingVendorCategory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	var req AssignListingVendorCategoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	listing, err := h.service.AssignListingVendorCategory(r.Context(), vendorID, listingID, req.VendorCategoryID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrForbiddenVendorCategory) || strings.Contains(err.Error(), "unauthorized"):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Resource not found")
+		default:
+			response.BadRequest(w, err.Error(), "ASSIGN_CATEGORY_FAILED")
+		}
+		return
+	}
+	response.OK(w, listing)
 }
 

@@ -82,9 +82,46 @@ type ServiceCategory struct {
 	PermittedListingTypes []string           `json:"permitted_listing_types"`
 	AllowListings         bool               `json:"allow_listings"`
 	BookingRules          json.RawMessage    `json:"booking_rules,omitempty"`
+	ArchivedAt            *time.Time         `json:"archived_at,omitempty"`
+	DeletedAt             *time.Time         `json:"deleted_at,omitempty"`
+	DeletedBy             *uuid.UUID         `json:"deleted_by,omitempty"`
+	DeletionReason        string             `json:"deletion_reason,omitempty"`
 	Children              []*ServiceCategory `json:"children,omitempty"`
 	CreatedAt             time.Time          `json:"created_at"`
 	UpdatedAt             time.Time          `json:"updated_at"`
+}
+
+type CategoryDeleteImpact struct {
+	CategoryID           uuid.UUID `json:"category_id"`
+	CategoryName         string    `json:"category_name"`
+	SubcategoriesCount   int       `json:"subcategories_count"`
+	PredefinedCount      int       `json:"predefined_services_count"`
+	ComponentMappings    int       `json:"component_mappings_count"`
+	FormDefinitions      int       `json:"form_definitions_count"`
+	PricingCommission    int       `json:"pricing_commission_count"`
+	VendorListingsCount  int       `json:"vendor_listings_count"`
+	VendorAppsCount      int       `json:"vendor_applications_count"`
+	SuggestionsCount     int       `json:"suggestions_count"`
+	QuotationReqCount    int       `json:"quotation_requests_count"`
+	DisputeTicketsCount  int       `json:"dispute_tickets_count"`
+	OrdersCount          int       `json:"orders_count"`
+	BookingsCount        int       `json:"bookings_count"`
+	PaymentRecordsCount  int       `json:"payment_records_count"`
+	HasBusinessRecords   bool      `json:"has_business_records"`
+	DeletionMode         string    `json:"deletion_mode"` // "physical" or "soft_delete"
+}
+
+type PermanentDeleteCategoryRequest struct {
+	Reason      string `json:"reason"`
+	ConfirmName string `json:"confirm_name"`
+}
+
+type PermanentDeleteResult struct {
+	CategoryID         uuid.UUID             `json:"category_id"`
+	CategoryName       string                `json:"category_name"`
+	Mode               string                `json:"mode"` // "physical" or "soft_delete"
+	Impact             *CategoryDeleteImpact `json:"impact"`
+	ExclusiveImageURLs []string              `json:"-"`
 }
 
 // ExplicitBackwardCompatibleListingTypes maps legacy category_type values to explicit permitted_listing_types
@@ -278,13 +315,31 @@ type VendorCategorySuggestion struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
+// VendorCategory represents a vendor-owned organizational group/subcategory scoped to
+// one vendor and one approved root Admin Main Service.
+type VendorCategory struct {
+	ID            uuid.UUID  `json:"id"`
+	VendorID      uuid.UUID  `json:"vendor_id"`
+	MainServiceID uuid.UUID  `json:"main_service_id"`
+	ParentID      *uuid.UUID `json:"parent_id,omitempty"`
+	Name          string     `json:"name"`
+	Description   string     `json:"description,omitempty"`
+	SortOrder     int        `json:"sort_order"`
+	IsActive      bool       `json:"is_active"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
 // ProductListing represents vendor products or services configured on the platform.
 type ProductListing struct {
-	ID                uuid.UUID       `json:"id"`
-	VendorID          uuid.UUID       `json:"vendor_id"`
-	VendorName        string          `json:"vendor_name,omitempty"`
-	CategoryID        uuid.UUID       `json:"category_id"`
-	CategoryName      string          `json:"category_name,omitempty"`
+	ID                 uuid.UUID       `json:"id"`
+	VendorID           uuid.UUID       `json:"vendor_id"`
+	VendorName         string          `json:"vendor_name,omitempty"`
+	CategoryID         uuid.UUID       `json:"category_id"`
+	CategoryName       string          `json:"category_name,omitempty"`
+	VendorCategoryID   *uuid.UUID      `json:"vendor_category_id,omitempty"`
+	VendorCategoryName string          `json:"vendor_category_name,omitempty"`
+	VendorCategoryPath string          `json:"vendor_category_path,omitempty"`
 	Title             string          `json:"title"`
 	Description       string          `json:"description,omitempty"`
 	ListingType       string          `json:"listing_type"`
@@ -401,19 +456,26 @@ type OrderStatusHistory struct {
 type AdminOrder struct {
 	ID                uuid.UUID       `json:"id"`
 	OrderType         string          `json:"order_type"` // product_order, service_booking, hybrid
-	CustomerID        uuid.UUID       `json:"customer_id"`
-	CustomerName      string          `json:"customer_name,omitempty"`
-	CustomerPhone     string          `json:"customer_phone,omitempty"`
-	VendorID          uuid.UUID       `json:"vendor_id"`
-	VendorName        string          `json:"vendor_name,omitempty"`
-	VendorPhone       string          `json:"vendor_phone,omitempty"`
-	ListingID         *uuid.UUID      `json:"listing_id,omitempty"`
-	ListingTitle      string          `json:"listing_title,omitempty"`
-	Status            string          `json:"status"`
-	TotalAmount       float64         `json:"total_amount"`
-	CommissionAmount  float64         `json:"commission_amount"`
-	OrderDetails      json.RawMessage `json:"order_details"`
-	Booking           *ServiceBooking `json:"booking,omitempty"`
+	CustomerID            uuid.UUID       `json:"customer_id"`
+	CustomerName          string          `json:"customer_name,omitempty"`
+	CustomerPhone         string          `json:"customer_phone,omitempty"`
+	VendorID              uuid.UUID       `json:"vendor_id"`
+	VendorName            string          `json:"vendor_name,omitempty"`
+	VendorBusinessName    string          `json:"vendor_business_name,omitempty"`
+	VendorPhone           string          `json:"vendor_phone,omitempty"`
+	ListingID             *uuid.UUID      `json:"listing_id,omitempty"`
+	ListingTitle          string          `json:"listing_title,omitempty"`
+	ListingImage          string          `json:"listing_image,omitempty"`
+	ListingImages         []string        `json:"listing_images,omitempty"`
+	Status                string          `json:"status"`
+	TotalAmount           float64         `json:"total_amount"`
+	CommissionAmount      float64         `json:"commission_amount"`
+	PaymentMethod         string          `json:"payment_method,omitempty"`
+	PaymentStatus         string          `json:"payment_status,omitempty"`
+	PaymentVerified       bool            `json:"payment_verified"`
+	PaidAmount            float64         `json:"paid_amount,omitempty"`
+	OrderDetails          json.RawMessage `json:"order_details"`
+	Booking               *ServiceBooking `json:"booking,omitempty"`
 	DisputeReason         string          `json:"dispute_reason,omitempty"`
 	DisputeResolution     string          `json:"dispute_resolution,omitempty"`
 	ResolvedBy            *uuid.UUID      `json:"resolved_by,omitempty"`
@@ -494,6 +556,7 @@ type AdminDashboardMetrics struct {
 	CompletedOrders            int64       `json:"completed_orders"`
 	CancelledOrders            int64       `json:"cancelled_orders"`
 	PendingQuoteRequests       int64       `json:"pending_quote_requests"`
+	UnreadNotifications        int64       `json:"unread_notifications"`
 	TotalPaymentVolume         float64     `json:"total_payment_volume"`
 	RecentActivity             []*AuditLog `json:"recent_activity"`
 }
@@ -502,4 +565,193 @@ type AdminDashboardMetrics struct {
 type AdminAuthResponse struct {
 	Admin  *AdminUser  `json:"admin"`
 	Tokens *AuthTokens `json:"tokens"`
+}
+
+const (
+	BannerDestinationNone              = "none"
+	BannerDestinationMainService       = "main_service"
+	BannerDestinationCategory          = "category"
+	BannerDestinationPredefinedService = "predefined_service"
+
+	BannerCarouselConfigSettingKey = "banner_carousel_config"
+	MinBannerRotationSeconds       = 2
+	MaxBannerRotationSeconds       = 60
+	DefaultBannerRotationSeconds   = 5
+)
+
+// PromotionalBanner represents an Admin-configured promotional banner shown on Customer Home.
+type PromotionalBanner struct {
+	ID                      uuid.UUID  `json:"id"`
+	Name                    string     `json:"name"`
+	ImageURL                string     `json:"image_url"`
+	Title                   string     `json:"title,omitempty"`
+	Subtitle                string     `json:"subtitle,omitempty"`
+	ButtonText              string     `json:"button_text,omitempty"`
+	DestinationType         string     `json:"destination_type"`
+	DestinationCategoryID   *uuid.UUID `json:"destination_category_id,omitempty"`
+	DestinationCategoryName string     `json:"destination_category_name,omitempty"`
+	DestinationAvailable    bool       `json:"destination_available"`
+	DisplayOrder            int        `json:"display_order"`
+	StartsAt                *time.Time `json:"starts_at,omitempty"`
+	EndsAt                  *time.Time `json:"ends_at,omitempty"`
+	IsActive                bool       `json:"is_active"`
+	IsPublished             bool       `json:"is_published"`
+	CreatedBy               *uuid.UUID `json:"created_by,omitempty"`
+	UpdatedBy               *uuid.UUID `json:"updated_by,omitempty"`
+	CreatedAt               time.Time  `json:"created_at"`
+	UpdatedAt               time.Time  `json:"updated_at"`
+	DeletedAt               *time.Time `json:"deleted_at,omitempty"`
+}
+
+// BannerCarouselConfig controls Customer Home promotional banner carousel playback.
+type BannerCarouselConfig struct {
+	AutoRotateEnabled       bool `json:"auto_rotate_enabled"`
+	RotationIntervalSeconds int  `json:"rotation_interval_seconds"`
+	ManualNavigationEnabled bool `json:"manual_navigation_enabled"`
+}
+
+// PublicPromotionalBannersResponse is the Customer-facing payload for Home banners and playback settings.
+type PublicPromotionalBannersResponse struct {
+	Banners        []*PromotionalBanner `json:"banners"`
+	CarouselConfig BannerCarouselConfig `json:"carousel_config"`
+}
+
+// DefaultBannerCarouselConfig returns safe defaults when system_settings is not yet customized.
+func DefaultBannerCarouselConfig() BannerCarouselConfig {
+	return BannerCarouselConfig{
+		AutoRotateEnabled:       true,
+		RotationIntervalSeconds: DefaultBannerRotationSeconds,
+		ManualNavigationEnabled: true,
+	}
+}
+
+// ParseAndValidateBannerCarouselConfig validates and normalizes carousel settings stored in system_settings.
+func ParseAndValidateBannerCarouselConfig(raw interface{}) (BannerCarouselConfig, error) {
+	cfg := DefaultBannerCarouselConfig()
+	if raw == nil {
+		return cfg, jsonError("banner_carousel_config value is required")
+	}
+
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return cfg, jsonError("invalid banner_carousel_config format")
+	}
+
+	var m map[string]interface{}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return cfg, jsonError("banner_carousel_config must be a JSON object")
+	}
+
+	if v, ok := m["auto_rotate_enabled"]; ok {
+		bVal, isBool := v.(bool)
+		if !isBool {
+			return cfg, jsonError("auto_rotate_enabled must be a boolean")
+		}
+		cfg.AutoRotateEnabled = bVal
+	}
+	if v, ok := m["manual_navigation_enabled"]; ok {
+		bVal, isBool := v.(bool)
+		if !isBool {
+			return cfg, jsonError("manual_navigation_enabled must be a boolean")
+		}
+		cfg.ManualNavigationEnabled = bVal
+	}
+	if v, ok := m["rotation_interval_seconds"]; ok {
+		fVal, isNum := v.(float64)
+		if !isNum || fVal < float64(MinBannerRotationSeconds) || fVal > float64(MaxBannerRotationSeconds) {
+			return cfg, jsonError("rotation_interval_seconds must be between 2 and 60 seconds")
+		}
+		if fVal != float64(int(fVal)) {
+			return cfg, jsonError("rotation_interval_seconds must be a whole number")
+		}
+		cfg.RotationIntervalSeconds = int(fVal)
+	}
+
+	return cfg, nil
+}
+
+type modelValidationError string
+
+func (e modelValidationError) Error() string { return string(e) }
+
+func jsonError(msg string) error { return modelValidationError(msg) }
+
+// IsCategoryContainer matches Admin catalogue rules distinguishing structural containers/subcategories
+// from predefined services without relying on allow_listings alone.
+func (c *ServiceCategory) IsCategoryContainer() bool {
+	if c == nil {
+		return false
+	}
+	return c.CategoryType == "container" || c.CategoryType == "category_only"
+}
+
+// BannerDestinationMatches reports whether this ServiceCategory node satisfies the exact tier
+// required by destType according to Admin catalogue rules.
+func (c *ServiceCategory) BannerDestinationMatches(destType string) bool {
+	if c == nil {
+		return false
+	}
+	switch destType {
+	case BannerDestinationMainService:
+		return c.ParentID == nil
+	case BannerDestinationCategory:
+		return c.ParentID != nil && c.IsCategoryContainer()
+	case BannerDestinationPredefinedService:
+		return c.ParentID != nil && !c.IsCategoryContainer()
+	default:
+		return false
+	}
+}
+
+// IsCategoryChainAvailable verifies that a ServiceCategory and all ancestors up to the root
+// Main Service are active, unarchived, and not soft-deleted.
+func IsCategoryChainAvailable(c *ServiceCategory, byID map[uuid.UUID]*ServiceCategory) bool {
+	curr := c
+	for i := 0; i < 20 && curr != nil; i++ {
+		if !curr.IsActive || curr.ArchivedAt != nil || curr.DeletedAt != nil {
+			return false
+		}
+		if curr.ParentID == nil {
+			return true
+		}
+		parent, ok := byID[*curr.ParentID]
+		if !ok {
+			return false
+		}
+		curr = parent
+	}
+	return false
+}
+
+const (
+	HomeSectionOurServices     = "our_services"
+	HomeSectionPopularServices = "popular_services"
+)
+
+// HomeServiceSectionItem represents an Admin-configured Main Service entry inside
+// Customer Home's Our Services or Popular Services section.
+type HomeServiceSectionItem struct {
+	ID             uuid.UUID       `json:"id"`
+	SectionType    string          `json:"section_type"`
+	CategoryID     uuid.UUID       `json:"category_id"`
+	DisplayOrder   int             `json:"display_order"`
+	IsActive       bool            `json:"is_active"`
+	Name           string          `json:"name,omitempty"`
+	Slug           string          `json:"slug,omitempty"`
+	IconURL        string          `json:"icon_url,omitempty"`
+	BookingRules   json.RawMessage `json:"booking_rules,omitempty"`
+	CategoryActive bool            `json:"category_is_active"`
+	OptionCount    int             `json:"option_count"`
+	VendorCount    int             `json:"vendor_count"`
+	WithinRadius   *bool           `json:"within_radius,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+// HomeServiceSectionsResponse returns configured Our Services and Popular Services.
+type HomeServiceSectionsResponse struct {
+	OurServices      []*HomeServiceSectionItem `json:"our_services"`
+	PopularServices  []*HomeServiceSectionItem `json:"popular_services"`
+	LocationVerified bool                      `json:"location_verified"`
+	LocationNotice   string                    `json:"location_notice,omitempty"`
 }

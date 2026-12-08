@@ -1,29 +1,48 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../orders/order_dynamic_tracking_screen.dart';
+import '../orders/order_view_helpers.dart';
 
 class VendorOrdersScreen extends StatefulWidget {
   final bool isEmbedded;
-  const VendorOrdersScreen({super.key, this.isEmbedded = false});
+  final String? initialOrderId;
+  const VendorOrdersScreen({
+    super.key,
+    this.isEmbedded = false,
+    this.initialOrderId,
+  });
 
   @override
   State<VendorOrdersScreen> createState() => _VendorOrdersScreenState();
 }
 
 class _VendorOrdersScreenState extends State<VendorOrdersScreen>
-    with WidgetsBindingObserver {
+    with AutoRefreshMixin<VendorOrdersScreen> {
   ApiClient get _api => GoAuthService.instance.apiClient;
 
   List<dynamic> _allOrders = [];
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
+  bool _isFetching = false;
   String? _error;
   String _selectedStatusFilter = 'all';
-  Timer? _pollingTimer;
+  bool _initialOrderHandled = false;
+
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.vendorOrders};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 10);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadOrders(isBackground: true);
 
   final List<Map<String, String>> _statusFilters = [
     {'key': 'all', 'label': 'All Orders'},
@@ -39,40 +58,14 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _loadOrders();
-    _startPolling();
-  }
-
-  void _startPolling() {
-    _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && !_isLoading) {
-        _loadOrders(isBackground: true);
-      }
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadOrders(isBackground: true);
-      _startPolling();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pollingTimer?.cancel();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pollingTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
   }
 
   Future<void> _loadOrders({bool isBackground = false}) async {
-    if (!isBackground) {
+    if (_isFetching) return;
+    _isFetching = true;
+    final silent = isBackground || _hasLoadedOnce;
+    if (!silent) {
       setState(() {
         _isLoading = true;
         _error = null;
@@ -82,19 +75,56 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
     try {
       final res = await _api.getVendorOrders();
       if (mounted) {
+        final loaded = res is List ? res : <dynamic>[];
         setState(() {
-          _allOrders = res is List ? res : [];
+          _allOrders = loaded;
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
+        _handleInitialOrderIfNeeded(loaded);
       }
     } catch (e) {
-      if (mounted && !isBackground) {
+      if (mounted && !silent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
         });
       }
+    } finally {
+      _isFetching = false;
     }
+  }
+
+  void _handleInitialOrderIfNeeded(List<dynamic> orders) {
+    final targetId = widget.initialOrderId?.trim() ?? '';
+    if (_initialOrderHandled || targetId.isEmpty) return;
+    _initialOrderHandled = true;
+
+    Map<String, dynamic>? match;
+    for (final o in orders) {
+      if (o is Map && o['id']?.toString() == targetId) {
+        match = Map<String, dynamic>.from(o);
+        break;
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (match != null) {
+        _openOrderDetails(match);
+      } else {
+        final shortId = targetId.length > 8 ? targetId.substring(0, 8) : targetId;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Order #$shortId was not found in your vendor orders or belongs to another account.',
+            ),
+            backgroundColor: AppTheme.errorRed,
+          ),
+        );
+      }
+    });
   }
 
   List<dynamic> get _filteredOrders {
@@ -122,12 +152,14 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
     String orderId,
     String currentStatus,
     String newStatus, {
+    String? bookingId,
     String? reason,
     String? declineReasonKey,
     bool deactivateListing = false,
   }) async {
     try {
       await _api.transitionOrderStatus(orderId, {
+        if (bookingId != null && bookingId.isNotEmpty) 'booking_id': bookingId,
         'from_status': currentStatus,
         'to_status': newStatus,
         'reason': reason ?? 'Updated by vendor',
@@ -147,7 +179,16 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                     : AppTheme.primaryGreen),
           ),
         );
-        _loadOrders();
+        DataSyncService.instance.invalidate(const [
+          SyncTopic.vendorOrders,
+          SyncTopic.vendorOverview,
+          SyncTopic.vendorListings,
+          SyncTopic.vendorWallet,
+          SyncTopic.orders,
+          SyncTopic.orderDetail,
+          SyncTopic.notifications,
+        ]);
+        _loadOrders(isBackground: true);
       }
     } catch (e) {
       if (mounted) {
@@ -348,7 +389,16 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
         order: order,
         onStatusChanged: () {
           Navigator.pop(ctx);
-          _loadOrders();
+          DataSyncService.instance.invalidate(const [
+          SyncTopic.vendorOrders,
+          SyncTopic.vendorOverview,
+          SyncTopic.vendorListings,
+          SyncTopic.vendorWallet,
+          SyncTopic.orders,
+          SyncTopic.orderDetail,
+          SyncTopic.notifications,
+        ]);
+        _loadOrders(isBackground: true);
         },
       ),
     );
@@ -597,8 +647,16 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
         .replaceAll('T', ' ')
         .split('.')
         .first;
-    final qty = (order['quantity'] as num?)?.toDouble() ?? 1.0;
-    final unit = order['pricing_unit']?.toString() ?? 'piece';
+    final booking = asJsonMap(order['booking']);
+    final isBooking =
+        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final bookingId = booking['id']?.toString() ?? '';
+    final bookingStatus = booking['booking_status']?.toString() ?? '';
+    final effectiveFrom =
+        isBooking && bookingStatus.isNotEmpty ? bookingStatus : status;
+    final items = extractOrderItems(order);
+    final primaryItem = items.first;
+    final payment = extractOrderPaymentInfo(order);
 
     return Card(
       elevation: 0,
@@ -663,7 +721,11 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Qty: ${qty.toInt()} $unit • Ordered: $date',
+                    isBooking
+                        ? '${formatBookingScheduleText(order)} • Ordered: $date'
+                        : (items.length > 1
+                            ? '${items.length} items • Ordered: $date'
+                            : 'Qty: ${primaryItem.formattedQuantity} • Ordered: $date'),
                     style: const TextStyle(
                         color: AppTheme.textSecondary, fontSize: 11),
                   ),
@@ -684,10 +746,11 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                   color: AppTheme.primaryGreen)),
-                          const Text('PAID via UPI',
+                          Text(
+                              '${payment.methodLabel} • ${payment.statusLabel}',
                               style: TextStyle(
                                   fontSize: 10,
-                                  color: Colors.green,
+                                  color: payment.badgeForeground,
                                   fontWeight: FontWeight.w600)),
                         ],
                       ),
@@ -720,7 +783,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                                   visualDensity: VisualDensity.compact,
                                 ),
                                 onPressed: () => _updateOrderStatus(
-                                    orderId, status, 'confirmed',
+                                    orderId, effectiveFrom, 'confirmed',
+                                    bookingId: bookingId,
                                     reason: 'Accepted by vendor'),
                                 child: const Text('Accept',
                                     style: TextStyle(
@@ -860,11 +924,22 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
   }
 
   Future<void> _updateStatus(String newStatus, {String? reason}) async {
-    final orderId = widget.order['id']?.toString() ?? '';
-    final curStatus = widget.order['status']?.toString() ?? 'pending';
+    final order = _fullDetails?['order'] is Map
+        ? _fullDetails!['order'] as Map<String, dynamic>
+        : widget.order;
+    final booking = asJsonMap(_fullDetails?['booking'] ?? order['booking']);
+    final isBooking =
+        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final bookingId = booking['id']?.toString() ?? '';
+    final bookingStatus = booking['booking_status']?.toString() ?? '';
+    final orderId = order['id']?.toString() ?? '';
+    final curStatus = (isBooking && bookingStatus.isNotEmpty)
+        ? bookingStatus
+        : (order['status']?.toString() ?? 'pending');
 
     try {
       await _api.transitionOrderStatus(orderId, {
+        if (isBooking && bookingId.isNotEmpty) 'booking_id': bookingId,
         'from_status': curStatus,
         'to_status': newStatus,
         'reason': reason ?? 'Updated by vendor',
@@ -893,7 +968,12 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
     final customerName = order['customer_name']?.toString() ?? 'Customer';
     final customerPhone = order['customer_phone']?.toString() ?? '';
     final components = (_fullDetails?['components'] as List<dynamic>?) ?? [];
-    final deliveryAddress = order['delivery_address'];
+    final booking = asJsonMap(_fullDetails?['booking'] ?? order['booking']);
+    final isBooking =
+        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final deliveryAddress = extractOrderOrBookingAddress(
+        order, booking.isNotEmpty ? booking : null);
+    final payment = extractOrderPaymentInfo(order);
 
     // Parse snapshot
     Map<String, dynamic> snapshot = {};
@@ -1005,12 +1085,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                             if (customerPhone.isNotEmpty)
                               _buildInfoRow('Contact Phone', customerPhone),
                             _buildInfoRow(
-                              'Delivery Address',
-                              deliveryAddress is Map
-                                  ? (deliveryAddress['full_address'] ??
-                                      deliveryAddress['city'] ??
-                                      'Provided on map')
-                                  : (deliveryAddress?.toString() ?? 'On File'),
+                              isBooking ? 'Service Address' : 'Delivery Address',
+                              deliveryAddress,
                             ),
                             if (order['customer_notes'] != null &&
                                 order['customer_notes'].toString().isNotEmpty)
@@ -1160,17 +1236,20 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           children: [
                             _buildInfoRow(
                                 'Order Total', '₹${total.toStringAsFixed(2)}'),
-                            _buildInfoRow(
-                                'Payment Method', 'Instant UPI (PhonePe/GPay)'),
-                            _buildInfoRow(
-                                'Payment Status', 'PAID / ESCROW VERIFIED'),
+                            _buildInfoRow('Payment Method', payment.methodLabel),
+                            _buildInfoRow('Payment Status', payment.statusLabel),
                           ],
                         ),
                       ),
                       const SizedBox(height: 20),
 
                       // Actionable Status Workflow Buttons
-                      _buildActionButtons(orderId, status),
+                      _buildActionButtons(
+                        orderId,
+                        status,
+                        isBooking: isBooking,
+                        booking: booking,
+                      ),
                     ],
                   ),
           ),
@@ -1213,7 +1292,12 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
     );
   }
 
-  Widget _buildActionButtons(String orderId, String currentStatus) {
+  Widget _buildActionButtons(
+    String orderId,
+    String currentStatus, {
+    required bool isBooking,
+    required Map<String, dynamic> booking,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1244,7 +1328,44 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                     reason: 'Order rejected by vendor'),
               ),
             ],
-            if (currentStatus == 'confirmed') ...[
+            if (isBooking &&
+                (currentStatus == 'confirmed' ||
+                    currentStatus == 'rescheduled' ||
+                    (booking['booking_status']?.toString() == 'confirmed' ||
+                        booking['booking_status']?.toString() ==
+                            'rescheduled'))) ...[
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.purple),
+                icon: const Icon(Icons.engineering,
+                    size: 16, color: Colors.white),
+                label: const Text('Start Service',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('in_service',
+                    reason: 'Service started by provider'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
+                icon: const Icon(Icons.done_all, size: 16, color: Colors.white),
+                label: const Text('Mark Completed',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('completed',
+                    reason: 'Service completed by provider'),
+              ),
+            ] else if (isBooking &&
+                (currentStatus == 'in_service' ||
+                    booking['booking_status']?.toString() ==
+                        'in_service')) ...[
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen),
+                icon: const Icon(Icons.done_all, size: 16, color: Colors.white),
+                label: const Text('Mark Completed',
+                    style: TextStyle(color: Colors.white)),
+                onPressed: () => _updateStatus('completed',
+                    reason: 'Service completed by provider'),
+              ),
+            ] else if (currentStatus == 'confirmed') ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.purple),
                 icon: const Icon(Icons.engineering,

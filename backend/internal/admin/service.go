@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -74,6 +75,10 @@ type Service interface {
 	CreateCategory(ctx context.Context, cat *models.ServiceCategory, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
 	UpdateCategory(ctx context.Context, cat *models.ServiceCategory, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
 	DeleteCategory(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error
+	ArchiveMainService(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error
+	RestoreMainService(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error
+	GetCategoryDeleteImpact(ctx context.Context, id uuid.UUID) (*models.CategoryDeleteImpact, error)
+	PermanentDeleteMainService(ctx context.Context, id uuid.UUID, req *models.PermanentDeleteCategoryRequest, actor *models.AdminClaims, ip string) (*models.PermanentDeleteResult, error)
 
 	// Form Builder
 	ListFormDefinitions(ctx context.Context) ([]*models.FormDefinition, error)
@@ -93,6 +98,8 @@ type Service interface {
 	UpdateListingStatus(ctx context.Context, id uuid.UUID, isActive bool, actor *models.AdminClaims, ip string) error
 	AddListingImage(ctx context.Context, id uuid.UUID, imageURL string, actor *models.AdminClaims, ip string) error
 	RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string, actor *models.AdminClaims, ip string) error
+	ReorderListingImages(ctx context.Context, id uuid.UUID, images []string, actor *models.AdminClaims, ip string) ([]string, error)
+	UploadAdminImage(ctx context.Context, folder, filename string, r io.Reader, actor *models.AdminClaims, ip string) (string, error)
 
 	// Orders
 	ListOrders(ctx context.Context, status, search string, limit, offset int) ([]*models.AdminOrder, int64, error)
@@ -155,21 +162,40 @@ type Service interface {
 
 	// Document Preview / Signed URL
 	GetDocumentSignedURL(ctx context.Context, vaultPath string) (string, error)
+
+	// Promotional Banners & Carousel Configuration
+	ListPromotionalBanners(ctx context.Context) ([]*models.PromotionalBanner, error)
+	GetPromotionalBanner(ctx context.Context, id uuid.UUID) (*models.PromotionalBanner, error)
+	CreatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error)
+	UpdatePromotionalBanner(ctx context.Context, id uuid.UUID, banner *models.PromotionalBanner, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error)
+	UpdatePromotionalBannerStatus(ctx context.Context, id uuid.UUID, isActive *bool, isPublished *bool, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error)
+	DeletePromotionalBanner(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error
+	GetBannerCarouselConfig(ctx context.Context) (models.BannerCarouselConfig, error)
+	UpdateBannerCarouselConfig(ctx context.Context, raw interface{}, actor *models.AdminClaims, ip string) (models.BannerCarouselConfig, error)
+
+	// Home Service Sections (Our Services & Popular Services)
+	ListHomeServiceSections(ctx context.Context) (*models.HomeServiceSectionsResponse, error)
+	UpdateHomeServiceSection(ctx context.Context, sectionType string, items []*models.HomeServiceSectionItem, actor *models.AdminClaims, ip string) ([]*models.HomeServiceSectionItem, error)
 }
 
 type adminService struct {
 	store             database.Store
 	docStorage        storage.DocumentStorage
+	imageStorage      storage.ImageStorage
 	jwtSecret         []byte
 	jwtExpiryMinutes  int
 	refreshExpiryDays int
 }
 
 func NewService(store database.Store, jwtSecret string, jwtExpiryMinutes, refreshExpiryDays int) Service {
-	return NewServiceWithStorage(store, storage.UnconfiguredDocumentStorage{}, jwtSecret, jwtExpiryMinutes, refreshExpiryDays)
+	return NewServiceWithStorages(store, storage.UnconfiguredDocumentStorage{}, nil, jwtSecret, jwtExpiryMinutes, refreshExpiryDays)
 }
 
 func NewServiceWithStorage(store database.Store, docStorage storage.DocumentStorage, jwtSecret string, jwtExpiryMinutes, refreshExpiryDays int) Service {
+	return NewServiceWithStorages(store, docStorage, nil, jwtSecret, jwtExpiryMinutes, refreshExpiryDays)
+}
+
+func NewServiceWithStorages(store database.Store, docStorage storage.DocumentStorage, imageStorage storage.ImageStorage, jwtSecret string, jwtExpiryMinutes, refreshExpiryDays int) Service {
 	if jwtExpiryMinutes <= 0 {
 		jwtExpiryMinutes = 60
 	}
@@ -182,6 +208,7 @@ func NewServiceWithStorage(store database.Store, docStorage storage.DocumentStor
 	return &adminService{
 		store:             store,
 		docStorage:        docStorage,
+		imageStorage:      imageStorage,
 		jwtSecret:         []byte(jwtSecret),
 		jwtExpiryMinutes:  jwtExpiryMinutes,
 		refreshExpiryDays: refreshExpiryDays,
@@ -840,6 +867,67 @@ func (s *adminService) DeleteCategory(ctx context.Context, id uuid.UUID, actor *
 	return err
 }
 
+func (s *adminService) ArchiveMainService(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error {
+	if err := s.store.Admin().ArchiveMainService(ctx, id); err != nil {
+		return err
+	}
+	if actor != nil {
+		actorID, _ := uuid.Parse(actor.AdminID)
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "ARCHIVE", "main_service", id.String(), nil, nil, ip)
+	}
+	return nil
+}
+
+func (s *adminService) RestoreMainService(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error {
+	if err := s.store.Admin().RestoreMainService(ctx, id); err != nil {
+		return err
+	}
+	if actor != nil {
+		actorID, _ := uuid.Parse(actor.AdminID)
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "RESTORE", "main_service", id.String(), nil, nil, ip)
+	}
+	return nil
+}
+
+func (s *adminService) GetCategoryDeleteImpact(ctx context.Context, id uuid.UUID) (*models.CategoryDeleteImpact, error) {
+	return s.store.Admin().GetCategoryDeleteImpact(ctx, id)
+}
+
+func (s *adminService) PermanentDeleteMainService(ctx context.Context, id uuid.UUID, req *models.PermanentDeleteCategoryRequest, actor *models.AdminClaims, ip string) (*models.PermanentDeleteResult, error) {
+	if req == nil || strings.TrimSpace(req.Reason) == "" {
+		return nil, fmt.Errorf("deletion reason is required")
+	}
+	impact, err := s.store.Admin().GetCategoryDeleteImpact(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(req.ConfirmName), strings.TrimSpace(impact.CategoryName)) {
+		return nil, fmt.Errorf("confirmation name does not match Main Service name %q", impact.CategoryName)
+	}
+
+	var adminIDPtr *uuid.UUID
+	if actor != nil {
+		if parsed, parseErr := uuid.Parse(actor.AdminID); parseErr == nil {
+			adminIDPtr = &parsed
+		}
+	}
+
+	res, err := s.store.Admin().PermanentDeleteMainService(ctx, id, adminIDPtr, strings.TrimSpace(req.Reason))
+	if err != nil {
+		return nil, err
+	}
+
+	// Safe storage cleanup ONLY after DB transaction commits and ONLY for exclusive category images
+	if res.Mode == "physical" && s.imageStorage != nil {
+		for _, imgURL := range res.ExclusiveImageURLs {
+			if objPath, ok := s.imageStorage.ExtractObjectPath(imgURL); ok && strings.HasPrefix(objPath, "categories/") {
+				_ = s.imageStorage.DeleteImage(ctx, objPath)
+			}
+		}
+	}
+	return res, nil
+}
+
 // -----------------------------------------------------------------------------
 // Dynamic Form Definitions (Global Registration + Main Service Verification Only)
 // -----------------------------------------------------------------------------
@@ -932,10 +1020,51 @@ func (s *adminService) AddListingImage(ctx context.Context, id uuid.UUID, imageU
 func (s *adminService) RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string, actor *models.AdminClaims, ip string) error {
 	err := s.store.Admin().RemoveListingImage(ctx, id, imageURL)
 	if err == nil {
+		if s.imageStorage != nil {
+			if objPath, ok := s.imageStorage.ExtractObjectPath(imageURL); ok {
+				_ = s.imageStorage.DeleteImage(ctx, objPath)
+			}
+		}
 		actorID, _ := uuid.Parse(actor.AdminID)
 		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REMOVE_LISTING_IMAGE", "listing", id.String(), nil, map[string]string{"image_url": imageURL}, ip)
 	}
 	return err
+}
+
+func (s *adminService) ReorderListingImages(ctx context.Context, id uuid.UUID, images []string, actor *models.AdminClaims, ip string) ([]string, error) {
+	if err := s.store.Admin().ReorderListingImages(ctx, id, images); err != nil {
+		return nil, err
+	}
+	updated, err := s.store.Admin().GetListing(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	actorID, _ := uuid.Parse(actor.AdminID)
+	_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REORDER_LISTING_IMAGES", "listing", id.String(), nil, map[string]interface{}{"images": updated.Images}, ip)
+	return updated.Images, nil
+}
+
+func (s *adminService) UploadAdminImage(ctx context.Context, folder, filename string, r io.Reader, actor *models.AdminClaims, ip string) (string, error) {
+	if s.imageStorage == nil {
+		return "", storage.ErrStorageNotConfigured
+	}
+	data, contentType, ext, err := storage.ValidateAndReadImage(filename, r)
+	if err != nil {
+		return "", err
+	}
+	safeFolder := strings.Trim(strings.ToLower(strings.TrimSpace(folder)), "/")
+	switch safeFolder {
+	case "categories", "listings", "services", "banners":
+	default:
+		safeFolder = "categories"
+	}
+	objectPath := fmt.Sprintf("admin/%s/%s%s", safeFolder, uuid.NewString(), ext)
+	url, err := s.imageStorage.UploadImage(ctx, objectPath, contentType, data)
+	if err == nil && actor != nil {
+		actorID, _ := uuid.Parse(actor.AdminID)
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "UPLOAD_ADMIN_IMAGE", "image", objectPath, nil, map[string]string{"image_url": url}, ip)
+	}
+	return url, err
 }
 
 func (s *adminService) UpdateListingApproval(ctx context.Context, id uuid.UUID, approvalStatus string, actor *models.AdminClaims, ip string) error {
@@ -1121,10 +1250,29 @@ func (s *adminService) GetSettings(ctx context.Context) (map[string]interface{},
 }
 
 func (s *adminService) UpdateSetting(ctx context.Context, key string, val interface{}, actor *models.AdminClaims, ip string) error {
-	actorID, _ := uuid.Parse(actor.AdminID)
-	err := s.store.Admin().UpdateSetting(ctx, key, val, actorID)
+	cleanKey := strings.TrimSpace(key)
+	if cleanKey == "" {
+		return fmt.Errorf("%w: setting key is required", ErrBannerValidation)
+	}
+	storeVal := val
+	if cleanKey == models.BannerCarouselConfigSettingKey {
+		cfg, err := models.ParseAndValidateBannerCarouselConfig(val)
+		if err != nil {
+			return fmt.Errorf("%w: %s", ErrBannerValidation, err.Error())
+		}
+		storeVal = cfg
+	}
+
+	var actorID uuid.UUID
+	var actorName, actorRole string
+	if actor != nil {
+		actorID, _ = uuid.Parse(actor.AdminID)
+		actorName = actor.FullName
+		actorRole = string(actor.Role)
+	}
+	err := s.store.Admin().UpdateSetting(ctx, cleanKey, storeVal, actorID)
 	if err == nil {
-		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "UPDATE_SETTING", "setting", key, nil, val, ip)
+		_ = s.logAction(ctx, actorID, actorName, actorRole, "UPDATE_SETTING", "setting", cleanKey, nil, storeVal, ip)
 	}
 	return err
 }
@@ -1447,5 +1595,405 @@ func (s *adminService) GetDocumentSignedURL(ctx context.Context, vaultPath strin
 		return "", errors.New("invalid document path")
 	}
 	return s.docStorage.CreateSignedURL(ctx, cleanPath, 120)
+}
+
+// -----------------------------------------------------------------------------
+// Promotional Banners & Carousel Configuration
+// -----------------------------------------------------------------------------
+
+// ErrBannerValidation indicates client input failed banner or carousel config validation.
+var ErrBannerValidation = errors.New("banner validation error")
+
+func bannerActorInfo(actor *models.AdminClaims) (uuid.UUID, *uuid.UUID, string, string) {
+	if actor == nil {
+		return uuid.Nil, nil, "", ""
+	}
+	parsed, err := uuid.Parse(actor.AdminID)
+	if err != nil || parsed == uuid.Nil {
+		return uuid.Nil, nil, actor.FullName, string(actor.Role)
+	}
+	return parsed, &parsed, actor.FullName, string(actor.Role)
+}
+
+func (s *adminService) buildCategoryLookup(ctx context.Context) (map[uuid.UUID]*models.ServiceCategory, error) {
+	cats, err := s.store.Admin().ListCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]*models.ServiceCategory, len(cats))
+	for _, c := range cats {
+		byID[c.ID] = c
+	}
+	return byID, nil
+}
+
+func hydrateBannerAvailability(b *models.PromotionalBanner, byID map[uuid.UUID]*models.ServiceCategory) {
+	if b == nil {
+		return
+	}
+	if b.DestinationType == models.BannerDestinationNone {
+		b.DestinationAvailable = b.DestinationCategoryID == nil
+		b.DestinationCategoryName = ""
+		return
+	}
+	if b.DestinationCategoryID == nil {
+		b.DestinationAvailable = false
+		return
+	}
+	target, ok := byID[*b.DestinationCategoryID]
+	if !ok {
+		b.DestinationAvailable = false
+		return
+	}
+	b.DestinationCategoryName = target.Name
+	b.DestinationAvailable = models.IsCategoryChainAvailable(target, byID) &&
+		target.BannerDestinationMatches(b.DestinationType)
+}
+
+func validateBannerPayload(b *models.PromotionalBanner, byID map[uuid.UUID]*models.ServiceCategory) error {
+	if b == nil {
+		return fmt.Errorf("%w: banner payload is required", ErrBannerValidation)
+	}
+	b.Name = strings.TrimSpace(b.Name)
+	b.ImageURL = strings.TrimSpace(b.ImageURL)
+	b.Title = strings.TrimSpace(b.Title)
+	b.Subtitle = strings.TrimSpace(b.Subtitle)
+	b.ButtonText = strings.TrimSpace(b.ButtonText)
+	b.DestinationType = strings.TrimSpace(strings.ToLower(b.DestinationType))
+	if b.DestinationType == "" {
+		b.DestinationType = models.BannerDestinationNone
+	}
+
+	if b.Name == "" {
+		return fmt.Errorf("%w: banner name is required", ErrBannerValidation)
+	}
+	if b.ImageURL == "" {
+		return fmt.Errorf("%w: banner image_url is required", ErrBannerValidation)
+	}
+	if b.StartsAt != nil && b.EndsAt != nil && !b.EndsAt.After(*b.StartsAt) {
+		return fmt.Errorf("%w: ends_at must be after starts_at", ErrBannerValidation)
+	}
+
+	switch b.DestinationType {
+	case models.BannerDestinationNone:
+		if b.DestinationCategoryID != nil && *b.DestinationCategoryID != uuid.Nil {
+			return fmt.Errorf("%w: destination_category_id must be omitted when destination_type is none", ErrBannerValidation)
+		}
+		b.DestinationCategoryID = nil
+		b.DestinationCategoryName = ""
+		b.DestinationAvailable = true
+		return nil
+	case models.BannerDestinationMainService, models.BannerDestinationCategory, models.BannerDestinationPredefinedService:
+		if b.DestinationCategoryID == nil || *b.DestinationCategoryID == uuid.Nil {
+			return fmt.Errorf("%w: destination_category_id is required for destination_type %q", ErrBannerValidation, b.DestinationType)
+		}
+		target, ok := byID[*b.DestinationCategoryID]
+		if !ok {
+			return fmt.Errorf("%w: selected destination does not exist", ErrBannerValidation)
+		}
+		if !models.IsCategoryChainAvailable(target, byID) {
+			return fmt.Errorf("%w: selected destination or its parent hierarchy is inactive, archived, or deleted", ErrBannerValidation)
+		}
+		if !target.BannerDestinationMatches(b.DestinationType) {
+			return fmt.Errorf("%w: selected catalogue node does not match destination_type %q", ErrBannerValidation, b.DestinationType)
+		}
+		b.DestinationCategoryName = target.Name
+		b.DestinationAvailable = true
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid destination_type %q", ErrBannerValidation, b.DestinationType)
+	}
+}
+
+func (s *adminService) cleanupUnusedBannerImage(ctx context.Context, oldImageURL string) {
+	if s.imageStorage == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(oldImageURL)
+	if trimmed == "" {
+		return
+	}
+	objPath, ok := s.imageStorage.ExtractObjectPath(trimmed)
+	if !ok || !strings.HasPrefix(objPath, "admin/banners/") {
+		return
+	}
+	refs, err := s.store.Admin().CountActiveImageURLReferences(ctx, trimmed, nil)
+	if err != nil || refs > 0 {
+		return
+	}
+	_ = s.imageStorage.DeleteImage(ctx, objPath)
+}
+
+func (s *adminService) ListPromotionalBanners(ctx context.Context) ([]*models.PromotionalBanner, error) {
+	banners, err := s.store.Admin().ListPromotionalBanners(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	byID, err := s.buildCategoryLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if banners == nil {
+		banners = []*models.PromotionalBanner{}
+	}
+	for _, b := range banners {
+		hydrateBannerAvailability(b, byID)
+	}
+	return banners, nil
+}
+
+func (s *adminService) GetPromotionalBanner(ctx context.Context, id uuid.UUID) (*models.PromotionalBanner, error) {
+	b, err := s.store.Admin().GetPromotionalBanner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	byID, err := s.buildCategoryLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hydrateBannerAvailability(b, byID)
+	return b, nil
+}
+
+func (s *adminService) CreatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error) {
+	byID, err := s.buildCategoryLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateBannerPayload(banner, byID); err != nil {
+		return nil, err
+	}
+
+	actorID, actorPtr, actorName, actorRole := bannerActorInfo(actor)
+	banner.CreatedBy = actorPtr
+	banner.UpdatedBy = actorPtr
+
+	if err := s.store.Admin().CreatePromotionalBanner(ctx, banner); err != nil {
+		return nil, err
+	}
+	_ = s.logAction(ctx, actorID, actorName, actorRole, "CREATE", "promotional_banner", banner.ID.String(), nil, banner, ip)
+	if banner.IsPublished {
+		_ = s.logAction(ctx, actorID, actorName, actorRole, "PUBLISH", "promotional_banner", banner.ID.String(), nil, map[string]bool{"is_published": true}, ip)
+	}
+	return banner, nil
+}
+
+func (s *adminService) UpdatePromotionalBanner(ctx context.Context, id uuid.UUID, input *models.PromotionalBanner, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error) {
+	oldBanner, err := s.store.Admin().GetPromotionalBanner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	byID, err := s.buildCategoryLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if input == nil {
+		return nil, fmt.Errorf("%w: banner payload is required", ErrBannerValidation)
+	}
+
+	updated := *input
+	updated.ID = id
+	updated.CreatedAt = oldBanner.CreatedAt
+	updated.CreatedBy = oldBanner.CreatedBy
+
+	if err := validateBannerPayload(&updated, byID); err != nil {
+		return nil, err
+	}
+
+	actorID, actorPtr, actorName, actorRole := bannerActorInfo(actor)
+	updated.UpdatedBy = actorPtr
+
+	if err := s.store.Admin().UpdatePromotionalBanner(ctx, &updated); err != nil {
+		return nil, err
+	}
+
+	_ = s.logAction(ctx, actorID, actorName, actorRole, "UPDATE", "promotional_banner", id.String(), oldBanner, &updated, ip)
+	if !oldBanner.IsPublished && updated.IsPublished {
+		_ = s.logAction(ctx, actorID, actorName, actorRole, "PUBLISH", "promotional_banner", id.String(), map[string]bool{"is_published": false}, map[string]bool{"is_published": true}, ip)
+	} else if oldBanner.IsPublished && !updated.IsPublished {
+		_ = s.logAction(ctx, actorID, actorName, actorRole, "UNPUBLISH", "promotional_banner", id.String(), map[string]bool{"is_published": true}, map[string]bool{"is_published": false}, ip)
+	}
+
+	if oldBanner.ImageURL != updated.ImageURL {
+		s.cleanupUnusedBannerImage(ctx, oldBanner.ImageURL)
+	}
+	return &updated, nil
+}
+
+func (s *adminService) UpdatePromotionalBannerStatus(ctx context.Context, id uuid.UUID, isActive *bool, isPublished *bool, actor *models.AdminClaims, ip string) (*models.PromotionalBanner, error) {
+	if isActive == nil && isPublished == nil {
+		return nil, fmt.Errorf("%w: at least one of is_active or is_published must be provided", ErrBannerValidation)
+	}
+	oldBanner, err := s.store.Admin().GetPromotionalBanner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	updated := *oldBanner
+	if isActive != nil {
+		updated.IsActive = *isActive
+	}
+	if isPublished != nil {
+		updated.IsPublished = *isPublished
+	}
+
+	byID, err := s.buildCategoryLookup(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Only allow activating or publishing when the destination hierarchy is currently valid
+	if (isActive != nil && updated.IsActive) || (isPublished != nil && updated.IsPublished) {
+		if err := validateBannerPayload(&updated, byID); err != nil {
+			return nil, err
+		}
+	} else {
+		hydrateBannerAvailability(&updated, byID)
+	}
+
+	actorID, actorPtr, actorName, actorRole := bannerActorInfo(actor)
+	updated.UpdatedBy = actorPtr
+
+	if err := s.store.Admin().UpdatePromotionalBanner(ctx, &updated); err != nil {
+		return nil, err
+	}
+
+	if isPublished != nil && oldBanner.IsPublished != updated.IsPublished {
+		action := "UNPUBLISH"
+		if updated.IsPublished {
+			action = "PUBLISH"
+		}
+		_ = s.logAction(ctx, actorID, actorName, actorRole, action, "promotional_banner", id.String(), oldBanner, &updated, ip)
+	}
+	if isActive != nil && oldBanner.IsActive != updated.IsActive {
+		action := "DEACTIVATE"
+		if updated.IsActive {
+			action = "ACTIVATE"
+		}
+		_ = s.logAction(ctx, actorID, actorName, actorRole, action, "promotional_banner", id.String(), oldBanner, &updated, ip)
+	}
+
+	return &updated, nil
+}
+
+func (s *adminService) DeletePromotionalBanner(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) error {
+	oldBanner, err := s.store.Admin().GetPromotionalBanner(ctx, id)
+	if err != nil {
+		return err
+	}
+	actorID, actorPtr, actorName, actorRole := bannerActorInfo(actor)
+	if err := s.store.Admin().SoftDeletePromotionalBanner(ctx, id, actorPtr); err != nil {
+		return err
+	}
+	_ = s.logAction(ctx, actorID, actorName, actorRole, "DELETE", "promotional_banner", id.String(), oldBanner, nil, ip)
+	s.cleanupUnusedBannerImage(ctx, oldBanner.ImageURL)
+	return nil
+}
+
+func (s *adminService) GetBannerCarouselConfig(ctx context.Context) (models.BannerCarouselConfig, error) {
+	settings, err := s.store.Admin().GetSettings(ctx)
+	if err != nil {
+		return models.DefaultBannerCarouselConfig(), err
+	}
+	raw, exists := settings[models.BannerCarouselConfigSettingKey]
+	if !exists || raw == nil {
+		return models.DefaultBannerCarouselConfig(), nil
+	}
+	cfg, parseErr := models.ParseAndValidateBannerCarouselConfig(raw)
+	if parseErr != nil {
+		return models.DefaultBannerCarouselConfig(), nil
+	}
+	return cfg, nil
+}
+
+func (s *adminService) UpdateBannerCarouselConfig(ctx context.Context, raw interface{}, actor *models.AdminClaims, ip string) (models.BannerCarouselConfig, error) {
+	cfg, err := models.ParseAndValidateBannerCarouselConfig(raw)
+	if err != nil {
+		return cfg, fmt.Errorf("%w: %s", ErrBannerValidation, err.Error())
+	}
+	if err := s.UpdateSetting(ctx, models.BannerCarouselConfigSettingKey, cfg, actor, ip); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func isValidHomeSectionType(sectionType string) bool {
+	return sectionType == models.HomeSectionOurServices || sectionType == models.HomeSectionPopularServices
+}
+
+func (s *adminService) ListHomeServiceSections(ctx context.Context) (*models.HomeServiceSectionsResponse, error) {
+	items, err := s.store.Admin().ListHomeServiceSections(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	resp := &models.HomeServiceSectionsResponse{
+		OurServices:     make([]*models.HomeServiceSectionItem, 0),
+		PopularServices: make([]*models.HomeServiceSectionItem, 0),
+	}
+	for _, it := range items {
+		if it.SectionType == models.HomeSectionOurServices {
+			resp.OurServices = append(resp.OurServices, it)
+		} else if it.SectionType == models.HomeSectionPopularServices {
+			resp.PopularServices = append(resp.PopularServices, it)
+		}
+	}
+	return resp, nil
+}
+
+func (s *adminService) UpdateHomeServiceSection(ctx context.Context, sectionType string, items []*models.HomeServiceSectionItem, actor *models.AdminClaims, ip string) ([]*models.HomeServiceSectionItem, error) {
+	sec := strings.TrimSpace(sectionType)
+	if !isValidHomeSectionType(sec) {
+		return nil, fmt.Errorf("%w: invalid section_type %q (expected 'our_services' or 'popular_services')", ErrBannerValidation, sectionType)
+	}
+
+	cats, err := s.store.Admin().ListCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catByID := make(map[uuid.UUID]*models.ServiceCategory, len(cats))
+	for _, c := range cats {
+		catByID[c.ID] = c
+	}
+
+	seen := make(map[uuid.UUID]bool, len(items))
+	validated := make([]*models.HomeServiceSectionItem, 0, len(items))
+	for idx, it := range items {
+		if it == nil || it.CategoryID == uuid.Nil {
+			return nil, fmt.Errorf("%w: item %d is missing category_id", ErrBannerValidation, idx)
+		}
+		if seen[it.CategoryID] {
+			return nil, fmt.Errorf("%w: duplicate Main Service selected in %s", ErrBannerValidation, sec)
+		}
+		cat, ok := catByID[it.CategoryID]
+		if !ok || cat.DeletedAt != nil {
+			return nil, fmt.Errorf("%w: Main Service %s was not found", ErrBannerValidation, it.CategoryID)
+		}
+		if cat.ParentID != nil {
+			return nil, fmt.Errorf("%w: only top-level Main Services may be added to %s (cannot add subcategory or Predefined Service %q)", ErrBannerValidation, sec, cat.Name)
+		}
+		if cat.ArchivedAt != nil {
+			return nil, fmt.Errorf("%w: archived Main Service %q cannot be added to %s", ErrBannerValidation, cat.Name, sec)
+		}
+		seen[it.CategoryID] = true
+		validated = append(validated, &models.HomeServiceSectionItem{
+			ID:           it.ID,
+			SectionType:  sec,
+			CategoryID:   it.CategoryID,
+			DisplayOrder: idx,
+			IsActive:     it.IsActive,
+		})
+	}
+
+	oldItems, _ := s.store.Admin().ListHomeServiceSections(ctx, sec)
+	if err := s.store.Admin().ReplaceHomeServiceSection(ctx, sec, validated); err != nil {
+		return nil, err
+	}
+	saved, err := s.store.Admin().ListHomeServiceSections(ctx, sec)
+	if err != nil {
+		return nil, err
+	}
+	actorID, _, actorName, actorRole := bannerActorInfo(actor)
+	_ = s.logAction(ctx, actorID, actorName, actorRole, "UPDATE", "home_service_section", sec, oldItems, saved, ip)
+	return saved, nil
 }
 

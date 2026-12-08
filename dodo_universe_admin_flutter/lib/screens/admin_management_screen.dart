@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -12,11 +14,19 @@ class AdminManagementScreen extends StatefulWidget {
   State<AdminManagementScreen> createState() => _AdminManagementScreenState();
 }
 
-class _AdminManagementScreenState extends State<AdminManagementScreen> {
+class _AdminManagementScreenState extends State<AdminManagementScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   List<AdminUser> _admins = [];
   bool _isLoading = true;
   String? _error;
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.admins};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadAdmins(silent: silent);
 
   @override
   void initState() {
@@ -24,24 +34,29 @@ class _AdminManagementScreenState extends State<AdminManagementScreen> {
     _loadAdmins();
   }
 
-  Future<void> _loadAdmins() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadAdmins({bool silent = false}) async {
+    if (!silent && _admins.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getAdmins();
       if (mounted) {
         setState(() {
           _admins = list;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_admins.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
@@ -130,7 +145,7 @@ class _AdminManagementScreenState extends State<AdminManagementScreen> {
             SnackBar(content: Text('Administrator "${nameCtrl.text.trim()}" provisioned.')),
           );
         }
-        _loadAdmins();
+        AdminSyncService.instance.invalidate(const [AdminSyncTopic.admins]);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -144,7 +159,7 @@ class _AdminManagementScreenState extends State<AdminManagementScreen> {
   Future<void> _toggleAdminActive(AdminUser admin) async {
     try {
       await _client.updateAdmin(admin.id, {'is_active': !admin.isActive});
-      _loadAdmins();
+      AdminSyncService.instance.invalidate(const [AdminSyncTopic.admins]);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

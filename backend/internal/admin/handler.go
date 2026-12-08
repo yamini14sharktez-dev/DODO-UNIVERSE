@@ -78,6 +78,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("POST /api/v1/admin/categories", adminAuth(http.HandlerFunc(h.HandleCreateCategory)))
 	mux.Handle("PUT /api/v1/admin/categories/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateCategory)))
 	mux.Handle("DELETE /api/v1/admin/categories/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteCategory)))
+	mux.Handle("POST /api/v1/admin/categories/{id}/archive", adminAuth(http.HandlerFunc(h.HandleArchiveMainService)))
+	mux.Handle("POST /api/v1/admin/categories/{id}/restore", adminAuth(http.HandlerFunc(h.HandleRestoreMainService)))
+	mux.Handle("GET /api/v1/admin/categories/{id}/delete-impact", adminAuth(http.HandlerFunc(h.HandleGetCategoryDeleteImpact)))
+	mux.Handle("POST /api/v1/admin/categories/{id}/permanent-delete", adminAuth(http.HandlerFunc(h.HandlePermanentDeleteMainService)))
 
 	// Dynamic Form Builder (Global Registration + Main Service Verification + Component Requirements)
 	mux.Handle("GET /api/v1/admin/forms", adminAuth(http.HandlerFunc(h.HandleListFormDefinitions)))
@@ -103,7 +107,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("PATCH /api/v1/admin/listings/{id}/approval", adminAuth(http.HandlerFunc(h.HandleUpdateListingApproval)))
 	mux.Handle("PATCH /api/v1/admin/listings/{id}/status", adminAuth(http.HandlerFunc(h.HandleUpdateListingStatus)))
 	mux.Handle("POST /api/v1/admin/listings/{id}/images", adminAuth(http.HandlerFunc(h.HandleAddListingImage)))
+	mux.Handle("PUT /api/v1/admin/listings/{id}/images/reorder", adminAuth(http.HandlerFunc(h.HandleReorderListingImages)))
 	mux.Handle("DELETE /api/v1/admin/listings/{id}/images", adminAuth(http.HandlerFunc(h.HandleRemoveListingImage)))
+	mux.Handle("POST /api/v1/admin/images/upload", adminAuth(http.HandlerFunc(h.HandleUploadAdminImage)))
 
 	// Bookings & Orders
 	mux.Handle("GET /api/v1/admin/orders", adminAuth(http.HandlerFunc(h.HandleListOrders)))
@@ -159,6 +165,20 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("PUT /api/v1/admin/components/{id}/requirements/reorder", adminAuth(http.HandlerFunc(h.HandleReorderRequirementFields)))
 	mux.Handle("PUT /api/v1/admin/components/requirements/{id}", adminAuth(http.HandlerFunc(h.HandleUpdateRequirementField)))
 	mux.Handle("DELETE /api/v1/admin/components/requirements/{id}", adminAuth(http.HandlerFunc(h.HandleDeleteRequirementField)))
+
+	// Promotional Banners & Carousel Settings
+	mux.Handle("GET /api/v1/admin/banners", adminAuth(http.HandlerFunc(h.HandleListPromotionalBanners)))
+	mux.Handle("POST /api/v1/admin/banners", adminAuth(http.HandlerFunc(h.HandleCreatePromotionalBanner)))
+	mux.Handle("GET /api/v1/admin/banners/carousel-config", adminAuth(http.HandlerFunc(h.HandleGetBannerCarouselConfig)))
+	mux.Handle("PUT /api/v1/admin/banners/carousel-config", adminAuth(http.HandlerFunc(h.HandleUpdateBannerCarouselConfig)))
+	mux.Handle("GET /api/v1/admin/banners/{id}", adminAuth(http.HandlerFunc(h.HandleGetPromotionalBanner)))
+	mux.Handle("PUT /api/v1/admin/banners/{id}", adminAuth(http.HandlerFunc(h.HandleUpdatePromotionalBanner)))
+	mux.Handle("PATCH /api/v1/admin/banners/{id}/status", adminAuth(http.HandlerFunc(h.HandleUpdatePromotionalBannerStatus)))
+	mux.Handle("DELETE /api/v1/admin/banners/{id}", adminAuth(http.HandlerFunc(h.HandleDeletePromotionalBanner)))
+
+	// Home Service Sections (Our Services & Popular Services)
+	mux.Handle("GET /api/v1/admin/home-sections", adminAuth(http.HandlerFunc(h.HandleListHomeServiceSections)))
+	mux.Handle("PUT /api/v1/admin/home-sections/{sectionType}", adminAuth(http.HandlerFunc(h.HandleUpdateHomeServiceSection)))
 }
 
 // -----------------------------------------------------------------------------
@@ -477,6 +497,68 @@ func (h *Handler) HandleDeleteCategory(w http.ResponseWriter, r *http.Request) {
 	response.OK(w, map[string]string{"message": "Category deleted successfully"})
 }
 
+func (h *Handler) HandleArchiveMainService(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.ArchiveMainService(r.Context(), id, claims, r.RemoteAddr); err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Main Service archived successfully"})
+}
+
+func (h *Handler) HandleRestoreMainService(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RestoreMainService(r.Context(), id, claims, r.RemoteAddr); err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Main Service restored successfully"})
+}
+
+func (h *Handler) HandleGetCategoryDeleteImpact(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	impact, err := h.service.GetCategoryDeleteImpact(r.Context(), id)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, impact)
+}
+
+func (h *Handler) HandlePermanentDeleteMainService(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	var req models.PermanentDeleteCategoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	res, err := h.service.PermanentDeleteMainService(r.Context(), id, &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, res)
+}
+
 // -----------------------------------------------------------------------------
 // Dynamic Form Handlers (Global Registration + Main Service Verification Only)
 // -----------------------------------------------------------------------------
@@ -780,6 +862,62 @@ func (h *Handler) HandleRemoveListingImage(w http.ResponseWriter, r *http.Reques
 	response.OK(w, map[string]string{"message": "Listing image removed successfully"})
 }
 
+func (h *Handler) HandleReorderListingImages(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid UUID")
+		return
+	}
+	var req struct {
+		Images []string `json:"images"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	images, err := h.service.ReorderListingImages(r.Context(), id, req.Images, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"images": images})
+}
+
+func (h *Handler) HandleUploadAdminImage(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(storage.MaxImageSizeBytes + (1 << 20)); err != nil {
+		response.BadRequest(w, "Image size exceeds 5MB limit")
+		return
+	}
+	folder := r.FormValue("folder")
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		file, header, err = r.FormFile("file")
+		if err != nil {
+			response.BadRequest(w, "Image file is required")
+			return
+		}
+	}
+	defer file.Close()
+
+	claims, _ := GetAdminClaims(r)
+	imageURL, err := h.service.UploadAdminImage(r.Context(), folder, header.Filename, file, claims, r.RemoteAddr)
+	if err != nil {
+		switch {
+		case errors.Is(err, storage.ErrImageTooLarge),
+			errors.Is(err, storage.ErrInvalidImageType),
+			errors.Is(err, storage.ErrEmptyImage):
+			response.BadRequest(w, err.Error())
+		case errors.Is(err, storage.ErrStorageNotConfigured):
+			response.InternalServerError(w, "Image storage service is not configured")
+		default:
+			response.InternalServerError(w, err.Error())
+		}
+		return
+	}
+	response.OK(w, map[string]string{"image_url": imageURL})
+}
+
 func (h *Handler) HandleDeleteServiceComponent(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
@@ -1067,6 +1205,10 @@ func (h *Handler) HandleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, _ := GetAdminClaims(r)
 	if err := h.service.UpdateSetting(r.Context(), req.Key, req.Value, claims, r.RemoteAddr); err != nil {
+		if errors.Is(err, ErrBannerValidation) {
+			response.BadRequest(w, err.Error())
+			return
+		}
 		response.InternalServerError(w, err.Error())
 		return
 	}
@@ -1968,6 +2110,268 @@ func (h *Handler) HandleGetDocumentSignedURL(w http.ResponseWriter, r *http.Requ
 	response.OK(w, map[string]interface{}{
 		"signed_url": signedURL,
 		"expires_in": 120,
+	})
+}
+
+// -----------------------------------------------------------------------------
+// Promotional Banners & Carousel Configuration Handlers
+// -----------------------------------------------------------------------------
+
+type promotionalBannerReq struct {
+	Name                  string     `json:"name"`
+	ImageURL              string     `json:"image_url"`
+	Title                 string     `json:"title"`
+	Subtitle              string     `json:"subtitle"`
+	ButtonText            string     `json:"button_text"`
+	DestinationType       string     `json:"destination_type"`
+	DestinationCategoryID *uuid.UUID `json:"destination_category_id"`
+	DisplayOrder          int        `json:"display_order"`
+	StartsAt              *time.Time `json:"starts_at"`
+	EndsAt                *time.Time `json:"ends_at"`
+	IsActive              *bool      `json:"is_active"`
+	IsPublished           *bool      `json:"is_published"`
+}
+
+type promotionalBannerStatusReq struct {
+	IsActive    *bool `json:"is_active"`
+	IsPublished *bool `json:"is_published"`
+}
+
+func writeBannerServiceError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, database.ErrNotFound):
+		response.NotFound(w, "Promotional banner not found")
+	case errors.Is(err, ErrBannerValidation):
+		response.BadRequest(w, err.Error())
+	default:
+		response.InternalServerError(w, err.Error())
+	}
+}
+
+func (h *Handler) HandleListPromotionalBanners(w http.ResponseWriter, r *http.Request) {
+	banners, err := h.service.ListPromotionalBanners(r.Context())
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"items": banners})
+}
+
+func (h *Handler) HandleGetPromotionalBanner(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid banner UUID")
+		return
+	}
+	banner, err := h.service.GetPromotionalBanner(r.Context(), id)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, banner)
+}
+
+func (h *Handler) HandleCreatePromotionalBanner(w http.ResponseWriter, r *http.Request) {
+	var req promotionalBannerReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+	isPublished := false
+	if req.IsPublished != nil {
+		isPublished = *req.IsPublished
+	}
+	banner := &models.PromotionalBanner{
+		Name:                  req.Name,
+		ImageURL:              req.ImageURL,
+		Title:                 req.Title,
+		Subtitle:              req.Subtitle,
+		ButtonText:            req.ButtonText,
+		DestinationType:       req.DestinationType,
+		DestinationCategoryID: req.DestinationCategoryID,
+		DisplayOrder:          req.DisplayOrder,
+		StartsAt:              req.StartsAt,
+		EndsAt:                req.EndsAt,
+		IsActive:              isActive,
+		IsPublished:           isPublished,
+	}
+	claims, _ := GetAdminClaims(r)
+	created, err := h.service.CreatePromotionalBanner(r.Context(), banner, claims, r.RemoteAddr)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.Created(w, created)
+}
+
+func (h *Handler) HandleUpdatePromotionalBanner(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid banner UUID")
+		return
+	}
+	var req promotionalBannerReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	existing, getErr := h.service.GetPromotionalBanner(r.Context(), id)
+	if getErr != nil {
+		writeBannerServiceError(w, getErr)
+		return
+	}
+	isActive := existing.IsActive
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+	isPublished := existing.IsPublished
+	if req.IsPublished != nil {
+		isPublished = *req.IsPublished
+	}
+	banner := &models.PromotionalBanner{
+		Name:                  req.Name,
+		ImageURL:              req.ImageURL,
+		Title:                 req.Title,
+		Subtitle:              req.Subtitle,
+		ButtonText:            req.ButtonText,
+		DestinationType:       req.DestinationType,
+		DestinationCategoryID: req.DestinationCategoryID,
+		DisplayOrder:          req.DisplayOrder,
+		StartsAt:              req.StartsAt,
+		EndsAt:                req.EndsAt,
+		IsActive:              isActive,
+		IsPublished:           isPublished,
+	}
+	claims, _ := GetAdminClaims(r)
+	updated, err := h.service.UpdatePromotionalBanner(r.Context(), id, banner, claims, r.RemoteAddr)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, updated)
+}
+
+func (h *Handler) HandleUpdatePromotionalBannerStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid banner UUID")
+		return
+	}
+	var req promotionalBannerStatusReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	updated, err := h.service.UpdatePromotionalBannerStatus(r.Context(), id, req.IsActive, req.IsPublished, claims, r.RemoteAddr)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, updated)
+}
+
+func (h *Handler) HandleDeletePromotionalBanner(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid banner UUID")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.DeletePromotionalBanner(r.Context(), id, claims, r.RemoteAddr); err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, map[string]string{"message": "Promotional banner deleted"})
+}
+
+func (h *Handler) HandleGetBannerCarouselConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := h.service.GetBannerCarouselConfig(r.Context())
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, cfg)
+}
+
+func (h *Handler) HandleUpdateBannerCarouselConfig(w http.ResponseWriter, r *http.Request) {
+	var raw map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	cfg, err := h.service.UpdateBannerCarouselConfig(r.Context(), raw, claims, r.RemoteAddr)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, cfg)
+}
+
+type homeSectionItemReq struct {
+	ID           string `json:"id"`
+	CategoryID   string `json:"category_id"`
+	DisplayOrder int    `json:"display_order"`
+	IsActive     bool   `json:"is_active"`
+}
+
+type updateHomeSectionReq struct {
+	Items []homeSectionItemReq `json:"items"`
+}
+
+func (h *Handler) HandleListHomeServiceSections(w http.ResponseWriter, r *http.Request) {
+	res, err := h.service.ListHomeServiceSections(r.Context())
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, res)
+}
+
+func (h *Handler) HandleUpdateHomeServiceSection(w http.ResponseWriter, r *http.Request) {
+	sectionType := r.PathValue("sectionType")
+	var req updateHomeSectionReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+
+	items := make([]*models.HomeServiceSectionItem, 0, len(req.Items))
+	for i, rawItem := range req.Items {
+		catID, err := uuid.Parse(strings.TrimSpace(rawItem.CategoryID))
+		if err != nil {
+			response.BadRequest(w, fmt.Sprintf("Invalid category_id on item %d", i))
+			return
+		}
+		var itemID uuid.UUID
+		if strings.TrimSpace(rawItem.ID) != "" {
+			if parsed, err := uuid.Parse(strings.TrimSpace(rawItem.ID)); err == nil {
+				itemID = parsed
+			}
+		}
+		items = append(items, &models.HomeServiceSectionItem{
+			ID:           itemID,
+			SectionType:  sectionType,
+			CategoryID:   catID,
+			DisplayOrder: i,
+			IsActive:     rawItem.IsActive,
+		})
+	}
+
+	claims, _ := GetAdminClaims(r)
+	saved, err := h.service.UpdateHomeServiceSection(r.Context(), sectionType, items, claims, r.RemoteAddr)
+	if err != nil {
+		writeBannerServiceError(w, err)
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"section_type": sectionType,
+		"items":        saved,
 	})
 }
 

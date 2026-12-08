@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,12 +15,13 @@ import (
 )
 
 type memoryVendorRepo struct {
-	mu            sync.RWMutex
-	globalRegs    map[uuid.UUID]*models.GlobalVendorRegistration
-	serviceApps   map[string]*models.VendorApplication
-	suggestions   map[uuid.UUID]*models.VendorCategorySuggestion
-	listings      map[uuid.UUID]*models.ProductListing
-	notifications []*models.VendorNotification
+	mu               sync.RWMutex
+	globalRegs       map[uuid.UUID]*models.GlobalVendorRegistration
+	serviceApps      map[string]*models.VendorApplication
+	suggestions      map[uuid.UUID]*models.VendorCategorySuggestion
+	vendorCategories map[uuid.UUID]*models.VendorCategory
+	listings         map[uuid.UUID]*models.ProductListing
+	notifications    []*models.VendorNotification
 }
 
 type memoryOrderRepo struct {
@@ -38,10 +41,11 @@ var (
 func (m *MemoryStore) Vendor() VendorRepository {
 	memVendorOnce.Do(func() {
 		memVendor = &memoryVendorRepo{
-			globalRegs:  make(map[uuid.UUID]*models.GlobalVendorRegistration),
-			serviceApps: make(map[string]*models.VendorApplication),
-			suggestions: make(map[uuid.UUID]*models.VendorCategorySuggestion),
-			listings:    make(map[uuid.UUID]*models.ProductListing),
+			globalRegs:       make(map[uuid.UUID]*models.GlobalVendorRegistration),
+			serviceApps:      make(map[string]*models.VendorApplication),
+			suggestions:      make(map[uuid.UUID]*models.VendorCategorySuggestion),
+			vendorCategories: make(map[uuid.UUID]*models.VendorCategory),
+			listings:         make(map[uuid.UUID]*models.ProductListing),
 		}
 	})
 	return memVendor
@@ -152,6 +156,21 @@ func (r *memoryVendorRepo) GetServiceForm(ctx context.Context, serviceID uuid.UU
 }
 
 func (r *memoryVendorRepo) GetGlobalVendorForm(ctx context.Context) (*models.FormDefinition, error) {
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.RLock()
+		var best *models.FormDefinition
+		for _, f := range globalMemAdmin.forms {
+			if f.CategoryID == nil && f.FormType == "global_vendor_registration" && f.Status == "published" {
+				if best == nil || f.Version > best.Version {
+					best = f
+				}
+			}
+		}
+		globalMemAdmin.mu.RUnlock()
+		if best != nil {
+			return best, nil
+		}
+	}
 	return &models.FormDefinition{
 		ID:       uuid.New(),
 		FormType: "global_vendor_registration",
@@ -241,6 +260,28 @@ func (r *memoryVendorRepo) GetRootServiceAncestor(ctx context.Context, categoryI
 	return categoryID, nil
 }
 
+func (r *memoryVendorRepo) IsCategoryChainActive(ctx context.Context, categoryID uuid.UUID) (bool, error) {
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.RLock()
+		defer globalMemAdmin.mu.RUnlock()
+		currID := categoryID
+		for i := 0; i < 20; i++ {
+			cat, ok := globalMemAdmin.categories[currID]
+			if !ok {
+				return i == 0, nil
+			}
+			if !cat.IsActive || cat.ArchivedAt != nil || cat.DeletedAt != nil {
+				return false, nil
+			}
+			if cat.ParentID == nil {
+				return true, nil
+			}
+			currID = *cat.ParentID
+		}
+	}
+	return true, nil
+}
+
 func (r *memoryVendorRepo) CreateListing(ctx context.Context, listing *models.ProductListing) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -265,7 +306,13 @@ func (r *memoryVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid
 	var res []*models.ProductListing
 	for _, l := range r.listings {
 		if l.VendorID == vendorID {
-			res = append(res, l)
+			cp := *l
+			if cp.VendorCategoryID != nil && r.vendorCategories != nil {
+				if vc, ok := r.vendorCategories[*cp.VendorCategoryID]; ok {
+					cp.VendorCategoryName = vc.Name
+				}
+			}
+			res = append(res, &cp)
 		}
 	}
 	return res, nil
@@ -275,9 +322,199 @@ func (r *memoryVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if l, ok := r.listings[listingID]; ok {
-		return l, nil
+		cp := *l
+		if cp.VendorCategoryID != nil && r.vendorCategories != nil {
+			if vc, ok := r.vendorCategories[*cp.VendorCategoryID]; ok {
+				cp.VendorCategoryName = vc.Name
+			}
+		}
+		return &cp, nil
 	}
 	return nil, ErrNotFound
+}
+
+func (r *memoryVendorRepo) ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*models.VendorCategory, 0)
+	for _, vc := range r.vendorCategories {
+		if vc.VendorID != vendorID {
+			continue
+		}
+		if mainServiceID != nil && vc.MainServiceID != *mainServiceID {
+			continue
+		}
+		cp := *vc
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortOrder != out[j].SortOrder {
+			return out[i].SortOrder < out[j].SortOrder
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func (r *memoryVendorRepo) ListPublicVendorCategories(ctx context.Context, vendorID uuid.UUID) ([]*models.VendorCategory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*models.VendorCategory, 0)
+	for _, vc := range r.vendorCategories {
+		if vc.VendorID != vendorID || !vc.IsActive {
+			continue
+		}
+		cp := *vc
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortOrder != out[j].SortOrder {
+			return out[i].SortOrder < out[j].SortOrder
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func (r *memoryVendorRepo) GetVendorCategoryByID(ctx context.Context, id uuid.UUID) (*models.VendorCategory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.vendorCategories != nil {
+		if vc, ok := r.vendorCategories[id]; ok {
+			cp := *vc
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (r *memoryVendorRepo) CreateVendorCategory(ctx context.Context, cat *models.VendorCategory) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vendorCategories == nil {
+		r.vendorCategories = make(map[uuid.UUID]*models.VendorCategory)
+	}
+	now := time.Now().UTC()
+	if cat.ID == uuid.Nil {
+		cat.ID = uuid.New()
+	}
+	cat.CreatedAt = now
+	cat.UpdatedAt = now
+	cp := *cat
+	r.vendorCategories[cp.ID] = &cp
+	return nil
+}
+
+func (r *memoryVendorRepo) UpdateVendorCategory(ctx context.Context, cat *models.VendorCategory) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vendorCategories == nil {
+		return ErrNotFound
+	}
+	existing, ok := r.vendorCategories[cat.ID]
+	if !ok || existing.VendorID != cat.VendorID {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	cat.UpdatedAt = now
+	cp := *cat
+	cp.CreatedAt = existing.CreatedAt
+	r.vendorCategories[cat.ID] = &cp
+	return nil
+}
+
+func (r *memoryVendorRepo) ReorderVendorCategories(ctx context.Context, vendorID uuid.UUID, items []VendorCategoryReorderItem) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vendorCategories == nil {
+		return nil
+	}
+	now := time.Now().UTC()
+	for _, it := range items {
+		if vc, ok := r.vendorCategories[it.ID]; ok && vc.VendorID == vendorID {
+			vc.SortOrder = it.SortOrder
+			vc.UpdatedAt = now
+		}
+	}
+	return nil
+}
+
+func (r *memoryVendorRepo) CountVendorCategoryChildren(ctx context.Context, categoryID uuid.UUID) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	count := 0
+	for _, vc := range r.vendorCategories {
+		if vc.ParentID != nil && *vc.ParentID == categoryID {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (r *memoryVendorRepo) DeleteVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.vendorCategories == nil {
+		return ErrNotFound
+	}
+	vc, ok := r.vendorCategories[categoryID]
+	if !ok || vc.VendorID != vendorID {
+		return ErrNotFound
+	}
+	for _, c := range r.vendorCategories {
+		if c.ParentID != nil && *c.ParentID == categoryID {
+			return fmt.Errorf("cannot delete category with nested child categories")
+		}
+	}
+	now := time.Now().UTC()
+	for _, l := range r.listings {
+		if l.VendorID == vendorID && l.VendorCategoryID != nil && *l.VendorCategoryID == categoryID {
+			l.VendorCategoryID = nil
+			l.VendorCategoryName = ""
+			l.UpdatedAt = now
+		}
+	}
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.Lock()
+		for _, l := range globalMemAdmin.listings {
+			if l.VendorID == vendorID && l.VendorCategoryID != nil && *l.VendorCategoryID == categoryID {
+				l.VendorCategoryID = nil
+				l.VendorCategoryName = ""
+				l.UpdatedAt = now
+			}
+		}
+		globalMemAdmin.mu.Unlock()
+	}
+	delete(r.vendorCategories, categoryID)
+	return nil
+}
+
+func (r *memoryVendorRepo) AssignListingVendorCategory(ctx context.Context, vendorID, listingID uuid.UUID, vendorCategoryID *uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l, ok := r.listings[listingID]
+	if !ok || l.VendorID != vendorID {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	l.VendorCategoryID = vendorCategoryID
+	l.VendorCategoryName = ""
+	if vendorCategoryID != nil && r.vendorCategories != nil {
+		if vc, vcOK := r.vendorCategories[*vendorCategoryID]; vcOK {
+			l.VendorCategoryName = vc.Name
+		}
+	}
+	l.UpdatedAt = now
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.Lock()
+		if al, aok := globalMemAdmin.listings[listingID]; aok {
+			al.VendorCategoryID = l.VendorCategoryID
+			al.VendorCategoryName = l.VendorCategoryName
+			al.UpdatedAt = now
+		}
+		globalMemAdmin.mu.Unlock()
+	}
+	return nil
 }
 
 func (r *memoryVendorRepo) CreateListingUpdateRequest(ctx context.Context, req *models.ListingUpdateRequest) error {
@@ -348,6 +585,11 @@ func (r *memoryOrderRepo) CreateProductOrder(ctx context.Context, order *models.
 	order.UpdatedAt = now
 	order.Status = "pending"
 	r.orders[order.ID] = order
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.Lock()
+		globalMemAdmin.orders[order.ID] = order
+		globalMemAdmin.mu.Unlock()
+	}
 
 	hist := &models.OrderStatusHistory{
 		ID:              uuid.New(),
@@ -396,6 +638,11 @@ func (r *memoryOrderRepo) CreateServiceBooking(ctx context.Context, order *model
 
 	r.orders[order.ID] = order
 	r.bookings[booking.ID] = booking
+	if globalMemAdmin != nil {
+		globalMemAdmin.mu.Lock()
+		globalMemAdmin.orders[order.ID] = order
+		globalMemAdmin.mu.Unlock()
+	}
 
 	hist := &models.OrderStatusHistory{
 		ID:              uuid.New(),
@@ -413,6 +660,57 @@ func (r *memoryOrderRepo) CreateServiceBooking(ctx context.Context, order *model
 	return nil
 }
 
+func (r *memoryOrderRepo) enrichMemOrder(o *models.AdminOrder) *models.AdminOrder {
+	if o == nil {
+		return nil
+	}
+	cp := *o
+	// Resolve registered business name when present in memoryVendorRepo.
+	if memVendor != nil {
+		memVendor.mu.RLock()
+		if gvr, ok := memVendor.globalRegs[cp.VendorID]; ok && gvr != nil && gvr.BusinessName != "" {
+			cp.VendorName = gvr.BusinessName
+			cp.VendorBusinessName = gvr.BusinessName
+		}
+		if cp.ListingID != nil {
+			if l, ok := memVendor.listings[*cp.ListingID]; ok && l != nil && len(l.Images) > 0 {
+				cp.ListingImages = append([]string{}, l.Images...)
+				cp.ListingImage = l.Images[0]
+			}
+		}
+		memVendor.mu.RUnlock()
+	}
+
+	// Extract selected payment_method (never invent one).
+	for _, raw := range [][]byte{cp.ConfigurationSnapshot, cp.OrderDetails} {
+		if len(raw) == 0 {
+			continue
+		}
+		var m map[string]interface{}
+		if json.Unmarshal(raw, &m) == nil {
+			if pm, ok := m["payment_method"].(string); ok && pm != "" {
+				cp.PaymentMethod = pm
+				break
+			}
+		}
+	}
+	if cp.PaymentStatus == "" {
+		cp.PaymentStatus = "not_recorded"
+		cp.PaymentVerified = false
+		cp.PaidAmount = 0
+	}
+
+	for _, b := range r.bookings {
+		if b.OrderID == cp.ID {
+			bCp := *b
+			bCp.VendorName = cp.VendorName
+			cp.Booking = &bCp
+			break
+		}
+	}
+	return &cp
+}
+
 func (r *memoryOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.AdminOrder, *models.ServiceBooking, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -420,14 +718,8 @@ func (r *memoryOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*mod
 	if !ok {
 		return nil, nil, ErrNotFound
 	}
-	var booking *models.ServiceBooking
-	for _, b := range r.bookings {
-		if b.OrderID == orderID {
-			booking = b
-			break
-		}
-	}
-	return order, booking, nil
+	enriched := r.enrichMemOrder(order)
+	return enriched, enriched.Booking, nil
 }
 
 func (r *memoryOrderRepo) ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error) {
@@ -436,7 +728,7 @@ func (r *memoryOrderRepo) ListCustomerOrders(ctx context.Context, customerID uui
 	var res []*models.AdminOrder
 	for _, o := range r.orders {
 		if o.CustomerID == customerID {
-			res = append(res, o)
+			res = append(res, r.enrichMemOrder(o))
 		}
 	}
 	return res, nil
@@ -448,7 +740,7 @@ func (r *memoryOrderRepo) ListVendorIncomingOrders(ctx context.Context, vendorID
 	var res []*models.AdminOrder
 	for _, o := range r.orders {
 		if o.VendorID == vendorID {
-			res = append(res, o)
+			res = append(res, r.enrichMemOrder(o))
 		}
 	}
 	return res, nil
@@ -494,8 +786,19 @@ func (r *memoryOrderRepo) TransitionBookingStatus(ctx context.Context, bookingID
 		return ErrInvalidTransition
 	}
 	old := booking.BookingStatus
-	booking.BookingStatus = toStatus
+	bookingTarget := toStatus
+	if toStatus == "rejected" {
+		bookingTarget = "cancelled"
+	}
+	booking.BookingStatus = bookingTarget
 	booking.UpdatedAt = time.Now().UTC()
+
+	if ord, ok := r.orders[booking.OrderID]; ok && ord != nil {
+		if toStatus == "confirmed" || toStatus == "in_service" || toStatus == "completed" || toStatus == "cancelled" || toStatus == "rejected" {
+			ord.Status = toStatus
+			ord.UpdatedAt = time.Now().UTC()
+		}
+	}
 
 	hist := &models.OrderStatusHistory{
 		ID:              uuid.New(),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'core/auth_state.dart';
+import 'core/sync/admin_auto_refresh_mixin.dart';
 import 'core/theme.dart';
 import 'screens/admin_shell_screen.dart';
 import 'screens/login_screen.dart';
@@ -47,6 +48,7 @@ class _DodoUniverseAdminAppState extends State<DodoUniverseAdminApp> {
           title: 'DODO Universe – Admin Panel',
           debugShowCheckedModeBanner: false,
           theme: AdminTheme.lightTheme,
+          navigatorObservers: [adminRouteObserver],
           home: content,
         );
       },

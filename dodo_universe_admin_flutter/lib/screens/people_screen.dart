@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -12,12 +14,20 @@ class PeopleScreen extends StatefulWidget {
   State<PeopleScreen> createState() => _PeopleScreenState();
 }
 
-class _PeopleScreenState extends State<PeopleScreen> {
+class _PeopleScreenState extends State<PeopleScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   final _searchController = TextEditingController();
   List<Person> _people = [];
   bool _isLoading = true;
   String? _error;
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.people};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadPeople(silent: silent);
 
   @override
   void initState() {
@@ -31,24 +41,29 @@ class _PeopleScreenState extends State<PeopleScreen> {
     super.dispose();
   }
 
-  Future<void> _loadPeople() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadPeople({bool silent = false}) async {
+    if (!silent && _people.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getPeople(search: _searchController.text.trim());
       if (mounted) {
         setState(() {
           _people = list;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_people.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
@@ -174,7 +189,10 @@ class _PeopleScreenState extends State<PeopleScreen> {
             SnackBar(content: Text('User account ${person.id} successfully updated.')),
           );
         }
-        _loadPeople();
+        AdminSyncService.instance.invalidate(const [
+          AdminSyncTopic.people,
+          AdminSyncTopic.dashboardMetrics,
+        ]);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

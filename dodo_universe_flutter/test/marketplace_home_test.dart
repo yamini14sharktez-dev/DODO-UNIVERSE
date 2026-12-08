@@ -1,0 +1,693 @@
+import 'dart:convert';
+import 'package:dodo_universe/core/api/api_client.dart';
+import 'package:dodo_universe/core/auth/go_auth_service.dart';
+import 'package:dodo_universe/core/theme/app_theme.dart';
+import 'package:dodo_universe/core/widgets/header_location_and_search.dart';
+import 'package:dodo_universe/core/widgets/marketplace_footer.dart';
+import 'package:dodo_universe/screens/catalog/catalog_browse_screen.dart';
+import 'package:dodo_universe/screens/home/marketplace_home_screen.dart';
+import 'package:dodo_universe/widgets/promotional_banner_carousel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  ApiClient buildMockCatalogClient({
+    List<Map<String, dynamic>> banners = const [],
+    Map<String, dynamic> carouselConfig = const {
+      'auto_rotate_enabled': true,
+      'rotation_interval_seconds': 5,
+      'manual_navigation_enabled': true,
+    },
+    List<Map<String, dynamic>>? ourServices,
+    List<Map<String, dynamic>>? popularServices,
+    bool locationVerified = true,
+    String locationNotice = '',
+  }) {
+    final defaultOurServices = ourServices ??
+        const [
+          {
+            'id': 'sec-our-1',
+            'section_type': 'our_services',
+            'category_id': 'cat-elec',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Electrician Services',
+            'slug': 'electrician-services',
+            'option_count': 2,
+            'vendor_count': 3,
+          },
+          {
+            'id': 'sec-our-2',
+            'section_type': 'our_services',
+            'category_id': 'cat-clean',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Cleaning Services',
+            'slug': 'cleaning-services',
+            'option_count': 1,
+            'vendor_count': 2,
+          },
+          {
+            'id': 'sec-our-3',
+            'section_type': 'our_services',
+            'category_id': 'cat-paint',
+            'display_order': 2,
+            'is_active': true,
+            'name': 'Painting Services',
+            'slug': 'painting-services',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+          {
+            'id': 'sec-our-4',
+            'section_type': 'our_services',
+            'category_id': 'cat-plumb',
+            'display_order': 3,
+            'is_active': true,
+            'name': 'Plumbing Services',
+            'slug': 'plumbing-services',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+        ];
+    final defaultPopularServices = popularServices ?? const <Map<String, dynamic>>[];
+
+    final mockHttp = MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/api/v1/catalog/home-sections') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'our_services': defaultOurServices,
+              'popular_services': defaultPopularServices,
+              'location_verified': locationVerified,
+              'location_notice': locationNotice,
+            },
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/catalog/banners') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'banners': banners,
+              'carousel_config': carouselConfig,
+            },
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/admin/categories') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': [
+              {
+                'id': 'cat-elec',
+                'name': 'Electrician Services',
+                'is_active': true,
+              },
+              {
+                'id': 'cat-elec-wire',
+                'parent_id': 'cat-elec',
+                'name': 'Wiring',
+                'is_active': true,
+              },
+              {
+                'id': 'cat-clean',
+                'name': 'Cleaning Services',
+                'is_active': true,
+              },
+              {
+                'id': 'cat-paint',
+                'name': 'Painting Services',
+                'is_active': true,
+              },
+              {
+                'id': 'cat-plumb',
+                'name': 'Plumbing Services',
+                'is_active': true,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/admin/listings') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'items': [
+                {
+                  'id': 'l-1',
+                  'category_id': 'cat-elec',
+                  'title': 'MCB Check',
+                  'unit_price': 399,
+                  'is_active': true,
+                  'approval_status': 'approved',
+                },
+                {
+                  'id': 'l-2',
+                  'category_id': 'cat-elec-wire',
+                  'title': 'Switchboard Wiring',
+                  'unit_price': 699,
+                  'is_active': true,
+                  'approval_status': 'approved',
+                },
+                {
+                  'id': 'l-3',
+                  'category_id': 'cat-clean',
+                  'title': 'Deep Home Cleaning',
+                  'unit_price': 1499,
+                  'is_active': true,
+                  'approval_status': 'approved',
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/catalog/vendors') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'vendors': [],
+              'total': 3,
+              'category_vendor_counts': {
+                'cat-elec': 3,
+                'cat-clean': 2,
+              },
+            },
+          }),
+          200,
+        );
+      }
+      if (path == '/api/v1/catalog/search') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'query': request.url.queryParameters['q'] ?? '',
+              'categories': [
+                {
+                  'id': 'cat-elec',
+                  'name': 'Electrician Services',
+                  'is_active': true,
+                },
+              ],
+              'listings': [
+                {
+                  'id': 'l-1',
+                  'category_id': 'cat-elec',
+                  'title': 'MCB Check',
+                  'unit_price': 399,
+                  'pricing_unit': 'visit',
+                  'is_active': true,
+                },
+              ],
+              'vendors': [
+                {
+                  'vendor_id': 'v-1',
+                  'business_name': 'Mandula Electricals',
+                  'city': 'Hyderabad',
+                  'listing_count': 2,
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+    });
+    return ApiClient(
+      baseUrl: 'http://localhost:8080',
+      tokenStorage: InMemoryTokenStorage(),
+      httpClient: mockHttp,
+    );
+  }
+
+  void setSize(WidgetTester tester, Size size) {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+  }
+
+  void resetSize(WidgetTester tester) {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  }
+
+  testWidgets(
+      'MarketplaceHomeScreen omits Vendor Services, hides empty carousel, and renders Our Services across 1440x900, 768x1024, and 375x812',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(apiClient: buildMockCatalogClient());
+    Map<String, dynamic>? tappedServiceCat;
+
+    for (final size in const [
+      Size(1440, 900),
+      Size(768, 1024),
+      Size(375, 812),
+    ]) {
+      setSize(tester, size);
+      addTearDown(() => resetSize(tester));
+
+      final isDesktop = size.width >= 1024;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: MarketplaceHomeScreen(
+              onSelectCategory: (cat) => tappedServiceCat = cat,
+              onNavigateToExplore: () {},
+              onOrderPlaced: () {},
+              footer: isDesktop
+                  ? MarketplaceFooter(
+                      onExploreCategories: () {},
+                      onExploreMaterials: () {},
+                      onExploreServices: () {},
+                      onMyOrders: () {},
+                      onMyAccount: () {},
+                      onBecomeProvider: () {},
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vendor Services'), findsNothing);
+      expect(find.byType(PromotionalBannerCarousel), findsNothing);
+      expect(find.text('Our Services'), findsOneWidget);
+      expect(find.text('2 options'), findsOneWidget);
+      expect(find.text('1 option'), findsOneWidget);
+
+      if (isDesktop) {
+        expect(find.byKey(const Key('our_services_scroll_right')),
+            findsOneWidget);
+        expect(find.byType(MarketplaceFooter), findsOneWidget);
+      } else {
+        expect(find.byKey(const Key('our_services_scroll_right')),
+            findsNothing);
+        expect(find.byType(MarketplaceFooter), findsNothing);
+      }
+    }
+
+    // Tap Electrician Services under Our Services
+    await tester.tap(find.text('2 options'));
+    await tester.pumpAndSettle();
+    expect(tappedServiceCat?['id'], 'cat-elec');
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen renders Admin banners carousel, navigates manually, auto-rotates, and routes taps',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        banners: [
+          {
+            'id': 'ban-1',
+            'name': 'Monsoon Electrical Check',
+            'image_url': 'mock://banner-1',
+            'title': 'Electrical Safety Week',
+            'subtitle': 'Book verified professionals',
+            'button_text': 'Explore',
+            'destination_type': 'category',
+            'destination_category_id': 'cat-elec-wire',
+            'destination_category_name': 'Wiring',
+            'display_order': 1,
+          },
+          {
+            'id': 'ban-2',
+            'name': 'Clean Home',
+            'image_url': 'mock://banner-2',
+            'title': 'Deep Home Cleaning',
+            'destination_type': 'main_service',
+            'destination_category_id': 'cat-clean',
+            'destination_category_name': 'Cleaning Services',
+            'display_order': 2,
+          },
+        ],
+        carouselConfig: const {
+          'auto_rotate_enabled': true,
+          'rotation_interval_seconds': 3,
+          'manual_navigation_enabled': true,
+        },
+      ),
+    );
+
+    Map<String, dynamic>? navigatedCategory;
+    setSize(tester, const Size(1440, 900));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MarketplaceHomeScreen(
+            onSelectCategory: (cat) => navigatedCategory = cat,
+            onNavigateToExplore: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PromotionalBannerCarousel), findsOneWidget);
+    expect(find.text('Vendor Services'), findsNothing);
+    expect(find.text('Electrical Safety Week'), findsOneWidget);
+    expect(find.byKey(const Key('banner_carousel_next')), findsOneWidget);
+    expect(find.byKey(const Key('banner_indicator_0')), findsOneWidget);
+    expect(find.byKey(const Key('banner_indicator_1')), findsOneWidget);
+
+    // Advance manually to second slide using arrow
+    await tester.tap(find.byKey(const Key('banner_carousel_next')));
+    await tester.pumpAndSettle();
+    expect(find.text('Deep Home Cleaning'), findsOneWidget);
+
+    // Tap second slide -> navigates to cat-clean Main Service
+    await tester.tap(find.text('Deep Home Cleaning'));
+    await tester.pumpAndSettle();
+    expect(navigatedCategory?['id'], 'cat-clean');
+
+    // Auto-rotation advances back to slide 0 after 3 seconds
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Electrical Safety Week'), findsOneWidget);
+
+    // Tap slide 0 -> navigates to nested subcategory cat-elec-wire
+    await tester.tap(find.text('Electrical Safety Week'));
+    await tester.pumpAndSettle();
+    expect(navigatedCategory?['id'], 'cat-elec-wire');
+
+    // Verify tablet (768x1024) and mobile (375x812) layouts render without overflow
+    for (final vp in const [Size(768, 1024), Size(375, 812)]) {
+      setSize(tester, vp);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: MarketplaceHomeScreen(
+              key: ValueKey(vp),
+              onSelectCategory: (cat) => navigatedCategory = cat,
+              onNavigateToExplore: () {},
+              onOrderPlaced: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PromotionalBannerCarousel), findsOneWidget);
+      expect(find.text('Electrical Safety Week'), findsOneWidget);
+      if (vp.width < 600) {
+        expect(find.byKey(const Key('banner_carousel_next')), findsNothing);
+      } else {
+        expect(find.byKey(const Key('banner_carousel_next')), findsOneWidget);
+      }
+    }
+  });
+
+  testWidgets(
+      'CatalogBrowseScreen resolves ancestor breadcrumbs for nested category banner destinations',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(apiClient: buildMockCatalogClient());
+    setSize(tester, const Size(1440, 900));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: CatalogBrowseScreen(
+          initialCategory: const {'id': 'cat-elec-wire', 'name': 'Wiring'},
+          onOrderPlaced: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Wiring (1 result)'), findsOneWidget);
+    expect(find.text('Switchboard Wiring'), findsOneWidget);
+
+    // Tapping Back traverses up to ancestor Main Service (Electrician Services)
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Electrician Services (2 results)'), findsOneWidget);
+  });
+
+  testWidgets(
+      'CatalogSearchResultsSheet displays grouped Categories, Services & Products, and Approved Vendors',
+      (tester) async {
+    final client = buildMockCatalogClient();
+    Map<String, dynamic>? selectedCat;
+    Map<String, dynamic>? selectedListing;
+    Map<String, dynamic>? selectedVendor;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: CatalogSearchResultsSheet(
+            apiClient: client,
+            initialQuery: 'Elec',
+            onSelectCategory: (c) => selectedCat = c,
+            onSelectListing: (l) => selectedListing = l,
+            onSelectVendor: (v) => selectedVendor = v,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Categories'), findsOneWidget);
+    expect(find.text('Services & Products'), findsOneWidget);
+    expect(find.text('Approved Vendors'), findsOneWidget);
+    expect(find.text('Electrician Services'), findsOneWidget);
+    expect(find.text('MCB Check'), findsOneWidget);
+    expect(find.text('Mandula Electricals'), findsOneWidget);
+
+    await tester.tap(find.text('Mandula Electricals'));
+    await tester.pumpAndSettle();
+    expect(selectedVendor?['business_name'], 'Mandula Electricals');
+    expect(selectedCat, isNull);
+    expect(selectedListing, isNull);
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen renders Our Services and Popular Services in exact order, hides subcategories, and routes Popular Services',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        banners: [
+          {
+            'id': 'ban-1',
+            'name': 'Festive Promo',
+            'image_url': 'mock://banner-1',
+            'title': 'Monsoon Offer',
+            'destination_type': 'main_service',
+            'destination_category_id': 'cat-elec',
+            'destination_category_name': 'Electrician Services',
+            'display_order': 1,
+          },
+        ],
+        ourServices: [
+          {
+            'id': 'our-1',
+            'section_type': 'our_services',
+            'category_id': 'cat-labour',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Labour',
+            'slug': 'labour',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+          {
+            'id': 'our-2',
+            'section_type': 'our_services',
+            'category_id': 'cat-bricks',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Bricks',
+            'slug': 'bricks',
+            'option_count': 3,
+            'vendor_count': 1,
+          },
+        ],
+        popularServices: [
+          {
+            'id': 'pop-1',
+            'section_type': 'popular_services',
+            'category_id': 'cat-bricks',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Bricks',
+            'slug': 'bricks',
+            'option_count': 3,
+            'vendor_count': 1,
+          },
+          {
+            'id': 'pop-2',
+            'section_type': 'popular_services',
+            'category_id': 'cat-auto',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Auto Mobile',
+            'slug': 'auto-mobile',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+        ],
+      ),
+    );
+
+    Map<String, dynamic>? tappedPopular;
+    for (final size in const [
+      Size(1440, 900),
+      Size(768, 1024),
+      Size(375, 812),
+    ]) {
+      setSize(tester, size);
+      addTearDown(() => resetSize(tester));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: MarketplaceHomeScreen(
+              key: ValueKey('home-${size.width}'),
+              selectedAddress: const {
+                'id': 'addr-1',
+                'label': 'Site A',
+                'lat': 17.44,
+                'lng': 78.38,
+              },
+              onSelectPopularService: (cat) => tappedPopular = cat,
+              onNavigateToExplore: () {},
+              onOrderPlaced: () {},
+              footer: MarketplaceFooter(
+                onExploreCategories: () {},
+                onExploreMaterials: () {},
+                onExploreServices: () {},
+                onMyOrders: () {},
+                onMyAccount: () {},
+                onBecomeProvider: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Exact section vertical ordering: Banners -> Our Services -> Popular Services -> Footer.
+      final bannerDy =
+          tester.getTopLeft(find.byType(PromotionalBannerCarousel)).dy;
+      final ourDy = tester.getTopLeft(find.text('Our Services')).dy;
+      final popDy = tester.getTopLeft(find.text('Popular Services')).dy;
+      final footerDy = tester.getTopLeft(find.byType(MarketplaceFooter)).dy;
+      expect(bannerDy < ourDy, isTrue);
+      expect(ourDy < popDy, isTrue);
+      expect(popDy < footerDy, isTrue);
+
+      expect(find.text('Labour'), findsOneWidget);
+      expect(find.text('Auto Mobile'), findsOneWidget);
+      // Same Main Service (Bricks) appears in both Our Services and Popular Services.
+      expect(find.text('Bricks'), findsNWidgets(2));
+      // Subcategories and Predefined Services never appear on Customer Home.
+      expect(find.text('Wiring'), findsNothing);
+      expect(find.text('Red Bricks'), findsNothing);
+    }
+
+    // Tapping Popular Services card invokes onSelectPopularService.
+    await tester.tap(find.text('Bricks').last);
+    await tester.pumpAndSettle();
+    expect(tappedPopular?['id'], 'cat-bricks');
+    expect(tappedPopular?['name'], 'Bricks');
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen renders Popular Services regardless of unverified or null location',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        locationVerified: false,
+        locationNotice: 'address_required',
+        ourServices: [
+          {
+            'id': 'our-1',
+            'section_type': 'our_services',
+            'category_id': 'cat-bricks',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Bricks',
+            'slug': 'bricks',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+        ],
+        popularServices: [
+          {
+            'id': 'pop-1',
+            'section_type': 'popular_services',
+            'category_id': 'cat-bricks',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Bricks',
+            'slug': 'bricks',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+          {
+            'id': 'pop-2',
+            'section_type': 'popular_services',
+            'category_id': 'cat-transport',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Transportation',
+            'slug': 'transportation',
+            'option_count': 0,
+            'vendor_count': 0,
+          },
+        ],
+      ),
+    );
+
+    Map<String, dynamic>? tappedPopular;
+    setSize(tester, const Size(1280, 800));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MarketplaceHomeScreen(
+            selectedAddress: null,
+            onSelectPopularService: (cat) => tappedPopular = cat,
+            onNavigateToExplore: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Popular Services'), findsOneWidget);
+    expect(find.text('Transportation'), findsOneWidget);
+    expect(find.text('Bricks'), findsNWidgets(2));
+    expect(find.text('Verify Address'), findsNothing);
+
+    await tester.tap(find.text('Transportation'));
+    await tester.pumpAndSettle();
+    expect(tappedPopular?['id'], 'cat-transport');
+  });
+}

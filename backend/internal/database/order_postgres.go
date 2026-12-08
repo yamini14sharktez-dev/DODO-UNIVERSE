@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"dodo-universe-backend/internal/models"
@@ -88,10 +89,15 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 
 		// Insert incoming order notification for the assigned vendor
 		if order.VendorID != uuid.Nil {
-			nMeta, _ := json.Marshal(map[string]interface{}{
-				"order_id": order.ID.String(),
-				"status":   "pending",
-			})
+			metaMap := map[string]interface{}{
+				"order_id":       order.ID.String(),
+				"status":         "pending",
+				"recipient_role": "vendor",
+			}
+			if order.MasterOrderID != nil && *order.MasterOrderID != uuid.Nil {
+				metaMap["master_order_id"] = order.MasterOrderID.String()
+			}
+			nMeta, _ := json.Marshal(metaMap)
 			msg := fmt.Sprintf("New incoming order received for %s", order.ListingTitle)
 			_, _ = tx.ExecContext(ctx, `
 				INSERT INTO public.vendor_notifications (
@@ -188,11 +194,254 @@ func (r *pgOrderRepo) CreateServiceBooking(ctx context.Context, order *models.Ad
 	})
 }
 
+func extractOrderPaymentMethod(orderDetails, configSnapshot []byte) string {
+	for _, raw := range [][]byte{configSnapshot, orderDetails} {
+		if len(raw) == 0 {
+			continue
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			continue
+		}
+		if pm, ok := m["payment_method"].(string); ok {
+			trimmed := strings.TrimSpace(pm)
+			if trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func (r *pgOrderRepo) hydrateOrderDerivedFields(ctx context.Context, orders []*models.AdminOrder) {
+	if len(orders) == 0 {
+		return
+	}
+
+	// Collect listing IDs from snapshot items that are missing image or pricing_unit metadata.
+	neededListingIDs := make([]uuid.UUID, 0)
+	seenListings := make(map[uuid.UUID]bool)
+	for _, o := range orders {
+		if o == nil {
+			continue
+		}
+		o.PaymentMethod = extractOrderPaymentMethod(o.OrderDetails, o.ConfigurationSnapshot)
+		r.resolvePaymentForOrder(ctx, o)
+
+		if len(o.ConfigurationSnapshot) > 0 {
+			var snap map[string]interface{}
+			if err := json.Unmarshal(o.ConfigurationSnapshot, &snap); err == nil {
+				if rawItems, ok := snap["items"].([]interface{}); ok {
+					for _, rawIt := range rawItems {
+						itMap, ok := rawIt.(map[string]interface{})
+						if !ok {
+							continue
+						}
+						lidStr, _ := itMap["listing_id"].(string)
+						if lid, err := uuid.Parse(strings.TrimSpace(lidStr)); err == nil && !seenListings[lid] {
+							seenListings[lid] = true
+							neededListingIDs = append(neededListingIDs, lid)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if len(neededListingIDs) == 0 {
+		return
+	}
+
+	type listingMeta struct {
+		images      []string
+		pricingUnit string
+	}
+	metaByID := make(map[uuid.UUID]listingMeta, len(neededListingIDs))
+	lRows, err := r.q().QueryContext(ctx, `
+		SELECT id, COALESCE(images, '{}'::text[]), COALESCE(pricing_unit, '')
+		FROM public.product_listings
+		WHERE id = ANY($1)
+	`, pq.Array(neededListingIDs))
+	if err == nil {
+		for lRows.Next() {
+			var lid uuid.UUID
+			var imgs []string
+			var pUnit string
+			if scanErr := lRows.Scan(&lid, pq.Array(&imgs), &pUnit); scanErr == nil {
+				metaByID[lid] = listingMeta{images: imgs, pricingUnit: pUnit}
+			}
+		}
+		lRows.Close()
+	}
+
+	if len(metaByID) == 0 {
+		return
+	}
+
+	for _, o := range orders {
+		if o == nil || len(o.ConfigurationSnapshot) == 0 {
+			continue
+		}
+		var snap map[string]interface{}
+		if err := json.Unmarshal(o.ConfigurationSnapshot, &snap); err != nil {
+			continue
+		}
+		rawItems, ok := snap["items"].([]interface{})
+		if !ok || len(rawItems) == 0 {
+			continue
+		}
+		changed := false
+		for _, rawIt := range rawItems {
+			itMap, ok := rawIt.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			lidStr, _ := itMap["listing_id"].(string)
+			lid, err := uuid.Parse(strings.TrimSpace(lidStr))
+			if err != nil {
+				continue
+			}
+			m, found := metaByID[lid]
+			if !found {
+				continue
+			}
+			if _, hasImg := itMap["listing_image"]; !hasImg && len(m.images) > 0 {
+				itMap["listing_image"] = m.images[0]
+				itMap["listing_images"] = m.images
+				changed = true
+			}
+			if pu, _ := itMap["pricing_unit"].(string); strings.TrimSpace(pu) == "" && m.pricingUnit != "" {
+				itMap["pricing_unit"] = m.pricingUnit
+				changed = true
+			}
+			if up, ok := itMap["unit_price"].(float64); !ok || up == 0 {
+				if base, bOK := itMap["base_material_price"].(float64); bOK {
+					if qty, qOK := itMap["quantity"].(float64); qOK && qty > 0 {
+						itMap["unit_price"] = base / qty
+						changed = true
+					}
+				}
+			}
+		}
+		if changed {
+			if updated, mErr := json.Marshal(snap); mErr == nil {
+				o.ConfigurationSnapshot = updated
+			}
+		}
+	}
+}
+
+func (r *pgOrderRepo) resolvePaymentForOrder(ctx context.Context, o *models.AdminOrder) {
+	o.PaymentStatus = "not_recorded"
+	o.PaymentVerified = false
+	o.PaidAmount = 0
+
+	var rows *sql.Rows
+	var err error
+	if o.MasterOrderID != nil && *o.MasterOrderID != uuid.Nil {
+		rows, err = r.q().QueryContext(ctx, `
+			SELECT order_id, master_order_id, amount, payment_type, status
+			FROM public.payment_records
+			WHERE order_id = $1 OR master_order_id = $2
+			ORDER BY CASE WHEN order_id = $1 THEN 0 ELSE 1 END, created_at DESC
+		`, o.ID, *o.MasterOrderID)
+	} else {
+		rows, err = r.q().QueryContext(ctx, `
+			SELECT order_id, master_order_id, amount, payment_type, status
+			FROM public.payment_records
+			WHERE order_id = $1
+			ORDER BY created_at DESC
+		`, o.ID)
+	}
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	type payRow struct {
+		orderID       *uuid.UUID
+		masterOrderID *uuid.UUID
+		amount        float64
+		payType       string
+		status        string
+	}
+	var recs []payRow
+	for rows.Next() {
+		var p payRow
+		if scanErr := rows.Scan(&p.orderID, &p.masterOrderID, &p.amount, &p.payType, &p.status); scanErr == nil {
+			recs = append(recs, p)
+		}
+	}
+	rows.Close()
+
+	if len(recs) == 0 {
+		return
+	}
+
+	// Priority 1: Direct successful refund for this individual order.
+	for _, p := range recs {
+		if p.orderID != nil && *p.orderID == o.ID && p.payType == "refund" && p.status == "successful" {
+			o.PaymentStatus = "refunded"
+			o.PaymentVerified = true
+			o.PaidAmount = 0
+			return
+		}
+	}
+
+	// Priority 2: Direct successful payment for this individual order.
+	for _, p := range recs {
+		if p.orderID != nil && *p.orderID == o.ID && p.payType == "order_payment" && p.status == "successful" {
+			o.PaymentStatus = "paid"
+			o.PaymentVerified = true
+			if p.amount < o.TotalAmount {
+				o.PaidAmount = p.amount
+			} else {
+				o.PaidAmount = o.TotalAmount
+			}
+			return
+		}
+	}
+
+	// Priority 3: Master-order payment verification without duplicating full master amount across vendor sub-orders.
+	if o.MasterOrderID != nil && *o.MasterOrderID != uuid.Nil {
+		var masterGrandTotal float64
+		_ = r.q().QueryRowContext(ctx, `SELECT COALESCE(grand_total, 0) FROM public.master_orders WHERE id = $1`, *o.MasterOrderID).Scan(&masterGrandTotal)
+		for _, p := range recs {
+			if p.masterOrderID != nil && *p.masterOrderID == *o.MasterOrderID && p.payType == "order_payment" && p.status == "successful" {
+				if masterGrandTotal > 0 && p.amount+0.01 >= masterGrandTotal {
+					o.PaymentStatus = "paid"
+					o.PaymentVerified = true
+					o.PaidAmount = o.TotalAmount
+					return
+				}
+				o.PaymentStatus = "pending"
+				o.PaymentVerified = false
+				o.PaidAmount = 0
+				return
+			}
+		}
+	}
+
+	// Priority 4: Latest pending / failed gateway attempt.
+	for _, p := range recs {
+		if p.payType == "order_payment" {
+			switch p.status {
+			case "pending":
+				o.PaymentStatus = "pending"
+				return
+			case "failed":
+				o.PaymentStatus = "failed"
+				return
+			}
+		}
+	}
+}
+
 func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.AdminOrder, *models.ServiceBooking, error) {
 	query := `
 		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, COALESCE(cu.phone, ''),
-		       o.vendor_id, vu.full_name, COALESCE(vu.phone, ''),
-		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
+		       o.vendor_id, COALESCE(NULLIF(gvr.business_name, ''), vu.full_name), COALESCE(vu.phone, ''),
+		       o.listing_id, COALESCE(pl.title, ''), COALESCE(pl.images, '{}'::text[]), o.status, o.total_amount,
 		       o.commission_amount, o.order_details, COALESCE(o.dispute_reason, ''),
 		       COALESCE(o.dispute_resolution, ''), o.resolved_by, o.resolved_at,
 		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
@@ -200,6 +449,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
 		JOIN public.app_users vu ON o.vendor_id = vu.id
+		LEFT JOIN public.global_vendor_registrations gvr ON o.vendor_id = gvr.user_id
 		LEFT JOIN public.product_listings pl ON o.listing_id = pl.id
 		WHERE o.id = $1
 	`
@@ -211,7 +461,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 	err := r.q().QueryRowContext(ctx, query, orderID).Scan(
 		&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
 		&order.VendorID, &order.VendorName, &order.VendorPhone,
-		&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
+		&lID, &order.ListingTitle, pq.Array(&order.ListingImages), &order.Status, &order.TotalAmount,
 		&order.CommissionAmount, &oDetails, &order.DisputeReason,
 		&order.DisputeResolution, &resBy, &order.ResolvedAt,
 		&mID, &cfgSnap, &fType,
@@ -223,12 +473,18 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		}
 		return nil, nil, fmt.Errorf("failed to get order: %w", err)
 	}
+	order.VendorBusinessName = order.VendorName
+	if len(order.ListingImages) > 0 {
+		order.ListingImage = order.ListingImages[0]
+	}
 	order.ListingID = lID
 	order.ResolvedBy = resBy
 	order.OrderDetails = oDetails
 	order.MasterOrderID = mID
 	order.ConfigurationSnapshot = cfgSnap
 	order.FulfillmentType = fType
+
+	r.hydrateOrderDerivedFields(ctx, []*models.AdminOrder{order})
 
 	// Fetch attached booking if exists
 	bQuery := `
@@ -263,98 +519,103 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 	return order, booking, nil
 }
 
-func (r *pgOrderRepo) ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error) {
-	query := `
+func (r *pgOrderRepo) queryOrdersByColumn(ctx context.Context, whereCol string, filterID uuid.UUID) ([]*models.AdminOrder, error) {
+	query := fmt.Sprintf(`
 		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, COALESCE(cu.phone, ''),
-		       o.vendor_id, vu.full_name, COALESCE(vu.phone, ''),
-		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
+		       o.vendor_id, COALESCE(NULLIF(gvr.business_name, ''), vu.full_name), COALESCE(vu.phone, ''),
+		       o.listing_id, COALESCE(pl.title, ''), COALESCE(pl.images, '{}'::text[]), o.status, o.total_amount,
 		       o.commission_amount, o.order_details,
 		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
-		       o.created_at, o.updated_at
+		       o.created_at, o.updated_at,
+		       sb.id, sb.service_date, sb.timezone, sb.start_at, sb.end_at, sb.duration_minutes,
+		       sb.service_address, sb.booking_status, sb.reschedule_count, COALESCE(sb.special_instructions, ''),
+		       sb.created_at, sb.updated_at
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
 		JOIN public.app_users vu ON o.vendor_id = vu.id
+		LEFT JOIN public.global_vendor_registrations gvr ON o.vendor_id = gvr.user_id
 		LEFT JOIN public.product_listings pl ON o.listing_id = pl.id
-		WHERE o.customer_id = $1
+		LEFT JOIN public.service_bookings sb ON sb.order_id = o.id
+		WHERE %s = $1
 		ORDER BY o.created_at DESC
-	`
-	rows, err := r.q().QueryContext(ctx, query, customerID)
+	`, whereCol)
+	rows, err := r.q().QueryContext(ctx, query, filterID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list customer orders: %w", err)
+		return nil, fmt.Errorf("failed to list orders: %w", err)
 	}
 	defer rows.Close()
 
 	var list []*models.AdminOrder
 	for rows.Next() {
 		order := &models.AdminOrder{}
-		var lID, mID *uuid.UUID
-		var oDetails, cfgSnap []byte
+		var lID, mID, bID *uuid.UUID
+		var oDetails, cfgSnap, bAddr []byte
 		var fType string
+		var bDate, bTz, bStatus, bNotes sql.NullString
+		var bStart, bEnd, bCreated, bUpdated sql.NullTime
+		var bDur, bResched sql.NullInt64
+
 		if err := rows.Scan(
 			&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
 			&order.VendorID, &order.VendorName, &order.VendorPhone,
-			&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
+			&lID, &order.ListingTitle, pq.Array(&order.ListingImages), &order.Status, &order.TotalAmount,
 			&order.CommissionAmount, &oDetails,
 			&mID, &cfgSnap, &fType,
 			&order.CreatedAt, &order.UpdatedAt,
+			&bID, &bDate, &bTz, &bStart, &bEnd, &bDur,
+			&bAddr, &bStatus, &bResched, &bNotes,
+			&bCreated, &bUpdated,
 		); err != nil {
 			return nil, err
+		}
+		order.VendorBusinessName = order.VendorName
+		if len(order.ListingImages) > 0 {
+			order.ListingImage = order.ListingImages[0]
 		}
 		order.ListingID = lID
 		order.OrderDetails = oDetails
 		order.MasterOrderID = mID
 		order.ConfigurationSnapshot = cfgSnap
 		order.FulfillmentType = fType
+
+		if bID != nil && *bID != uuid.Nil {
+			order.Booking = &models.ServiceBooking{
+				ID:                  *bID,
+				OrderID:             order.ID,
+				CustomerID:          order.CustomerID,
+				CustomerName:        order.CustomerName,
+				CustomerPhone:       order.CustomerPhone,
+				VendorID:            order.VendorID,
+				VendorName:          order.VendorName,
+				VendorPhone:         order.VendorPhone,
+				ServiceDate:         bDate.String,
+				Timezone:            bTz.String,
+				StartAt:             bStart.Time,
+				EndAt:               bEnd.Time,
+				DurationMinutes:     int(bDur.Int64),
+				ServiceAddress:      bAddr,
+				BookingStatus:       bStatus.String,
+				RescheduleCount:     int(bResched.Int64),
+				SpecialInstructions: bNotes.String,
+				CreatedAt:           bCreated.Time,
+				UpdatedAt:           bUpdated.Time,
+			}
+		}
+
 		list = append(list, order)
 	}
+	rows.Close()
+
+	r.hydrateOrderDerivedFields(ctx, list)
 	return list, nil
 }
 
-func (r *pgOrderRepo) ListVendorIncomingOrders(ctx context.Context, vendorID uuid.UUID) ([]*models.AdminOrder, error) {
-	query := `
-		SELECT o.id, COALESCE(o.order_type, 'product_order'), o.customer_id, cu.full_name, COALESCE(cu.phone, ''),
-		       o.vendor_id, vu.full_name, COALESCE(vu.phone, ''),
-		       o.listing_id, COALESCE(pl.title, ''), o.status, o.total_amount,
-		       o.commission_amount, o.order_details,
-		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
-		       o.created_at, o.updated_at
-		FROM public.orders o
-		JOIN public.app_users cu ON o.customer_id = cu.id
-		JOIN public.app_users vu ON o.vendor_id = vu.id
-		LEFT JOIN public.product_listings pl ON o.listing_id = pl.id
-		WHERE o.vendor_id = $1
-		ORDER BY o.created_at DESC
-	`
-	rows, err := r.q().QueryContext(ctx, query, vendorID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list vendor incoming orders: %w", err)
-	}
-	defer rows.Close()
+func (r *pgOrderRepo) ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error) {
+	return r.queryOrdersByColumn(ctx, "o.customer_id", customerID)
+}
 
-	var list []*models.AdminOrder
-	for rows.Next() {
-		order := &models.AdminOrder{}
-		var lID, mID *uuid.UUID
-		var oDetails, cfgSnap []byte
-		var fType string
-		if err := rows.Scan(
-			&order.ID, &order.OrderType, &order.CustomerID, &order.CustomerName, &order.CustomerPhone,
-			&order.VendorID, &order.VendorName, &order.VendorPhone,
-			&lID, &order.ListingTitle, &order.Status, &order.TotalAmount,
-			&order.CommissionAmount, &oDetails,
-			&mID, &cfgSnap, &fType,
-			&order.CreatedAt, &order.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		order.ListingID = lID
-		order.OrderDetails = oDetails
-		order.MasterOrderID = mID
-		order.ConfigurationSnapshot = cfgSnap
-		order.FulfillmentType = fType
-		list = append(list, order)
-	}
-	return list, nil
+func (r *pgOrderRepo) ListVendorIncomingOrders(ctx context.Context, vendorID uuid.UUID) ([]*models.AdminOrder, error) {
+	return r.queryOrdersByColumn(ctx, "o.vendor_id", vendorID)
 }
 
 func (r *pgOrderRepo) UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error {
@@ -455,11 +716,19 @@ func (r *pgOrderRepo) TransitionBookingStatus(ctx context.Context, bookingID uui
 			return fmt.Errorf("booking not found: %w", err)
 		}
 
+		bookingTarget := toStatus
+		if toStatus == "rejected" {
+			// service_bookings_booking_status_check permits:
+			// ('requested', 'confirmed', 'rescheduled', 'in_service', 'completed', 'cancelled', 'no_show').
+			// Declining a booking marks orders.status='rejected' and service_bookings.booking_status='cancelled'.
+			bookingTarget = "cancelled"
+		}
+
 		res, err := tx.ExecContext(ctx, `
 			UPDATE public.service_bookings
 			SET booking_status = $2, updated_at = $3
 			WHERE id = $1 AND booking_status = $4
-		`, bookingID, toStatus, now, fromStatus)
+		`, bookingID, bookingTarget, now, fromStatus)
 		if err != nil {
 			var pqErr *pq.Error
 			if errors.As(err, &pqErr) && pqErr.Code == "23P01" {
@@ -472,11 +741,9 @@ func (r *pgOrderRepo) TransitionBookingStatus(ctx context.Context, bookingID uui
 			return ErrInvalidTransition
 		}
 
-		// Also synchronize master order status if booking completes or cancels
-		if toStatus == "completed" {
-			_, _ = tx.ExecContext(ctx, `UPDATE public.orders SET status = 'completed', updated_at = $2 WHERE id = $1`, orderID, now)
-		} else if toStatus == "cancelled" {
-			_, _ = tx.ExecContext(ctx, `UPDATE public.orders SET status = 'cancelled', updated_at = $2 WHERE id = $1`, orderID, now)
+		// Synchronize parent order status strictly using supported orders_status_check values.
+		if toStatus == "confirmed" || toStatus == "in_service" || toStatus == "completed" || toStatus == "cancelled" || toStatus == "rejected" {
+			_, _ = tx.ExecContext(ctx, `UPDATE public.orders SET status = $2, updated_at = $3 WHERE id = $1`, orderID, toStatus, now)
 		}
 
 		histQuery := `

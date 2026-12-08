@@ -128,6 +128,10 @@ type AdminRepository interface {
 	CreateCategory(ctx context.Context, cat *models.ServiceCategory) error
 	UpdateCategory(ctx context.Context, cat *models.ServiceCategory) error
 	DeleteCategory(ctx context.Context, id uuid.UUID) error
+	ArchiveMainService(ctx context.Context, id uuid.UUID) error
+	RestoreMainService(ctx context.Context, id uuid.UUID) error
+	GetCategoryDeleteImpact(ctx context.Context, id uuid.UUID) (*models.CategoryDeleteImpact, error)
+	PermanentDeleteMainService(ctx context.Context, id uuid.UUID, adminID *uuid.UUID, reason string) (*models.PermanentDeleteResult, error)
 
 	// 6. Dynamic Form Definitions
 	ListFormDefinitions(ctx context.Context) ([]*models.FormDefinition, error)
@@ -147,6 +151,7 @@ type AdminRepository interface {
 	UpdateListingActiveStatus(ctx context.Context, id uuid.UUID, isActive bool) error
 	AddListingImage(ctx context.Context, id uuid.UUID, imageURL string) error
 	RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string) error
+	ReorderListingImages(ctx context.Context, id uuid.UUID, images []string) error
 
 	// 8. Bookings & Orders
 	ListOrders(ctx context.Context, status string, search string, limit, offset int) ([]*models.AdminOrder, int64, error)
@@ -179,6 +184,24 @@ type AdminRepository interface {
 	ListListingUpdateRequests(ctx context.Context, status string, limit, offset int) ([]*models.ListingUpdateRequest, int64, error)
 	GetListingUpdateRequest(ctx context.Context, id uuid.UUID) (*models.ListingUpdateRequest, error)
 	ReviewListingUpdateRequest(ctx context.Context, id uuid.UUID, status, adminNotes string, adminID uuid.UUID) error
+
+	// 15. Promotional Banners
+	ListPromotionalBanners(ctx context.Context, includeInactive bool) ([]*models.PromotionalBanner, error)
+	GetPromotionalBanner(ctx context.Context, id uuid.UUID) (*models.PromotionalBanner, error)
+	CreatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error
+	UpdatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error
+	SoftDeletePromotionalBanner(ctx context.Context, id uuid.UUID, adminID *uuid.UUID) error
+	CountActiveImageURLReferences(ctx context.Context, imageURL string, excludeBannerID *uuid.UUID) (int64, error)
+
+	// 16. Home Service Sections (Our Services & Popular Services)
+	ListHomeServiceSections(ctx context.Context, sectionType string) ([]*models.HomeServiceSectionItem, error)
+	ReplaceHomeServiceSection(ctx context.Context, sectionType string, items []*models.HomeServiceSectionItem) error
+}
+
+// VendorCategoryReorderItem defines sort_order update for one vendor-owned group.
+type VendorCategoryReorderItem struct {
+	ID        uuid.UUID
+	SortOrder int
 }
 
 // VendorRepository provides vendor-facing data access for onboarding and service applications.
@@ -196,9 +219,19 @@ type VendorRepository interface {
 	CreateCategorySuggestion(ctx context.Context, sugg *models.VendorCategorySuggestion) error
 	ListVendorCategorySuggestions(ctx context.Context, applicationID uuid.UUID) ([]*models.VendorCategorySuggestion, error)
 	GetRootServiceAncestor(ctx context.Context, categoryID uuid.UUID) (uuid.UUID, error)
+	IsCategoryChainActive(ctx context.Context, categoryID uuid.UUID) (bool, error)
 	CreateListing(ctx context.Context, listing *models.ProductListing) error
 	ListVendorListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error)
 	GetListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error)
+	ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error)
+	ListPublicVendorCategories(ctx context.Context, vendorID uuid.UUID) ([]*models.VendorCategory, error)
+	GetVendorCategoryByID(ctx context.Context, id uuid.UUID) (*models.VendorCategory, error)
+	CreateVendorCategory(ctx context.Context, cat *models.VendorCategory) error
+	UpdateVendorCategory(ctx context.Context, cat *models.VendorCategory) error
+	ReorderVendorCategories(ctx context.Context, vendorID uuid.UUID, items []VendorCategoryReorderItem) error
+	CountVendorCategoryChildren(ctx context.Context, categoryID uuid.UUID) (int, error)
+	DeleteVendorCategory(ctx context.Context, vendorID, categoryID uuid.UUID) error
+	AssignListingVendorCategory(ctx context.Context, vendorID, listingID uuid.UUID, vendorCategoryID *uuid.UUID) error
 	CreateListingUpdateRequest(ctx context.Context, req *models.ListingUpdateRequest) error
 	ListVendorListingUpdateRequests(ctx context.Context, vendorID uuid.UUID) ([]*models.ListingUpdateRequest, error)
 	ListVendorNotifications(ctx context.Context, userID uuid.UUID) ([]*models.VendorNotification, error)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +17,18 @@ import (
 
 	"github.com/google/uuid"
 )
+
+func OrderNotificationMetadata(orderID uuid.UUID, masterOrderID *uuid.UUID, recipientRole string) json.RawMessage {
+	meta := map[string]interface{}{
+		"order_id":       orderID.String(),
+		"recipient_role": recipientRole,
+	}
+	if masterOrderID != nil && *masterOrderID != uuid.Nil {
+		meta["master_order_id"] = masterOrderID.String()
+	}
+	b, _ := json.Marshal(meta)
+	return b
+}
 
 type Service interface {
 	PlaceProductOrder(ctx context.Context, customerID uuid.UUID, req *ProductOrderRequest) (*models.AdminOrder, error)
@@ -68,13 +81,16 @@ type ProductOrderRequest struct {
 }
 
 type BookingRequest struct {
-	ListingID           uuid.UUID       `json:"listing_id"`
-	ServiceDate         string          `json:"service_date"` // YYYY-MM-DD
-	Timezone            string          `json:"timezone"`     // e.g. "Asia/Kolkata"
-	StartAt             time.Time       `json:"start_at"`
-	EndAt               time.Time       `json:"end_at"`
-	ServiceAddress      json.RawMessage `json:"service_address"`
-	SpecialInstructions string          `json:"special_instructions"`
+	ListingID            uuid.UUID              `json:"listing_id"`
+	ServiceDate          string                 `json:"service_date"` // YYYY-MM-DD
+	Timezone             string                 `json:"timezone"`     // e.g. "Asia/Kolkata"
+	StartAt              time.Time              `json:"start_at"`
+	EndAt                time.Time              `json:"end_at"`
+	ServiceAddress       json.RawMessage        `json:"service_address"`
+	SpecialInstructions  string                 `json:"special_instructions"`
+	SelectedComponentIDs []uuid.UUID            `json:"selected_component_ids,omitempty"`
+	CustomerInputs       map[string]interface{} `json:"customer_inputs,omitempty"`
+	DeliveryDistanceKM   float64                `json:"delivery_distance_km,omitempty"`
 }
 
 type RescheduleRequest struct {
@@ -114,6 +130,13 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 		return nil, errors.New("vendor is currently inactive or suspended and cannot accept new orders")
 	}
 
+	// 1c. Verify the listing's Admin service & parent Main Service chain are active
+	if listing.CategoryID != uuid.Nil {
+		if active, err := s.store.Vendor().IsCategoryChainActive(ctx, listing.CategoryID); err == nil && !active {
+			return nil, errors.New("this service or its parent Main Service is currently inactive and cannot accept new orders")
+		}
+	}
+
 	if req.Quantity < listing.MinOrderQuantity {
 		return nil, fmt.Errorf("ordered quantity (%.2f) is below the minimum order quantity (%.2f)", req.Quantity, listing.MinOrderQuantity)
 	}
@@ -132,8 +155,19 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 	commissionRate := 0.10 // 10% default platform commission
 	commissionAmount := totalAmount * commissionRate
 
+	categoryName := ""
+	if listing.CategoryID != uuid.Nil {
+		if cat, catErr := s.store.Vendor().GetServiceCategoryByID(ctx, listing.CategoryID); catErr == nil && cat != nil {
+			categoryName = cat.Name
+		}
+	}
+
+	vcID, vcName, vcPath := s.resolveVendorCategorySnapshot(ctx, listing)
+
 	orderID := uuid.New()
-	detailsPayload, _ := json.Marshal(map[string]interface{}{
+	detailsMap := map[string]interface{}{
+		"category_id":        listing.CategoryID.String(),
+		"category_name":      categoryName,
 		"regular_price":      listing.RegularPrice,
 		"discount_type":      listing.DiscountType,
 		"discount_value":     listing.DiscountValue,
@@ -146,7 +180,17 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 		"transportation_fee": transportFee,
 		"delivery_address":   req.DeliveryAddress,
 		"customer_notes":     req.CustomerNotes,
-	})
+	}
+	if vcID != nil {
+		detailsMap["vendor_category_id"] = vcID.String()
+		if vcName != "" {
+			detailsMap["vendor_category_name"] = vcName
+		}
+		if vcPath != "" {
+			detailsMap["vendor_category_path"] = vcPath
+		}
+	}
+	detailsPayload, _ := json.Marshal(detailsMap)
 
 	order := &models.AdminOrder{
 		ID:               orderID,
@@ -185,6 +229,13 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 	gvr, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, listing.VendorID)
 	if err != nil || gvr == nil || gvr.Status != "approved" {
 		return nil, nil, errors.New("vendor is currently inactive or suspended and cannot accept new bookings")
+	}
+
+	// 1c. Verify the listing's Admin service & parent Main Service chain are active
+	if listing.CategoryID != uuid.Nil {
+		if active, err := s.store.Vendor().IsCategoryChainActive(ctx, listing.CategoryID); err == nil && !active {
+			return nil, nil, errors.New("this service or its parent Main Service is currently inactive and cannot accept new bookings")
+		}
 	}
 
 	// 2. Validate Timezone
@@ -227,14 +278,214 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 		req.ServiceDate = expectedDate
 	}
 
-	// Amount calculation: Base unit price (or hourly if hourly pricing)
-	totalAmount := listing.UnitPrice
-	commissionAmount := totalAmount * 0.10 // 10% platform fee
-
 	orderID := uuid.New()
 	bookingID := uuid.New()
 
-	detailsPayload, _ := json.Marshal(map[string]interface{}{
+	// 6. Validate and price optional/included/customer-arranged Admin service components
+	effectiveInputs := make(map[string]interface{}, len(req.CustomerInputs)+2)
+	for k, v := range req.CustomerInputs {
+		effectiveInputs[k] = v
+	}
+	if addrText := extractDeliveryAddressText(req.ServiceAddress); addrText != "" {
+		if _, exists := effectiveInputs["delivery_address"]; !exists {
+			effectiveInputs["delivery_address"] = addrText
+		}
+		if _, exists := effectiveInputs["service_address"]; !exists {
+			effectiveInputs["service_address"] = addrText
+		}
+	}
+
+	compDetails, compErr := s.GetListingComponentsWithRequirements(ctx, listing.ID)
+	compByID := make(map[uuid.UUID]*ListingComponentDetail, len(compDetails))
+	if compErr == nil {
+		for _, cd := range compDetails {
+			if cd != nil && cd.VendorListingComponent != nil {
+				compByID[cd.ComponentID] = cd
+			}
+		}
+	}
+
+	selectedSet := make(map[uuid.UUID]bool, len(req.SelectedComponentIDs))
+	for _, selID := range req.SelectedComponentIDs {
+		if selID == uuid.Nil {
+			continue
+		}
+		cd, exists := compByID[selID]
+		if !exists || !cd.IsEnabled || cd.OfferingMode == models.OfferingModeNotOffered {
+			return nil, nil, errors.New("selected service component is unavailable or not offered by the vendor")
+		}
+		if cd.ProvisionMode != models.ProvisionModeCustomerArranged &&
+			cd.ServiceRadiusKM != nil && *cd.ServiceRadiusKM > 0 &&
+			req.DeliveryDistanceKM > *cd.ServiceRadiusKM {
+			return nil, nil, fmt.Errorf("service distance (%.1f km) exceeds vendor component radius (%.1f km)", req.DeliveryDistanceKM, *cd.ServiceRadiusKM)
+		}
+		selectedSet[selID] = true
+	}
+
+	var componentsTotal float64
+	var persistedComponents []*models.OrderSelectedComponent
+	var componentSnapshots []map[string]interface{}
+	inputsJSON, _ := json.Marshal(effectiveInputs)
+
+	if compErr == nil && len(compDetails) > 0 {
+		for _, cd := range compDetails {
+			if cd == nil || cd.VendorListingComponent == nil {
+				continue
+			}
+			vlc := cd.VendorListingComponent
+			if !vlc.IsEnabled ||
+				vlc.OfferingMode == models.OfferingModeNotOffered ||
+				vlc.ProvisionMode == models.ProvisionModeNotApplicable {
+				continue
+			}
+
+			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged ||
+				vlc.ProvisionMode == models.ProvisionModeCustomerArranged
+			isIncluded := vlc.OfferingMode == models.OfferingModeIncludedInBase
+			isSelected := selectedSet[vlc.ComponentID]
+
+			// Optional add-ons are never compulsory: skip if not selected by customer.
+			if !isCustomerArranged && !isIncluded && !isSelected {
+				continue
+			}
+
+			compKey := "component"
+			displayName := "Service Component"
+			pricingType := models.PricingTypeUnitMultiplier
+			if vlc.Component != nil {
+				if vlc.Component.ComponentKey != "" {
+					compKey = vlc.Component.ComponentKey
+				}
+				if vlc.Component.DisplayName != "" {
+					displayName = vlc.Component.DisplayName
+				}
+				if vlc.Component.PricingType != "" {
+					pricingType = vlc.Component.PricingType
+				}
+			} else if comp, err := s.store.Packages().GetServiceComponent(ctx, vlc.ComponentID); err == nil && comp != nil {
+				if comp.ComponentKey != "" {
+					compKey = comp.ComponentKey
+				}
+				if comp.DisplayName != "" {
+					displayName = comp.DisplayName
+				}
+				if comp.PricingType != "" {
+					pricingType = comp.PricingType
+				}
+			}
+
+			// Validate required Admin requirement fields for this component
+			for _, f := range cd.RequirementFields {
+				if f == nil || !f.IsRequired {
+					continue
+				}
+				applies := false
+				if isCustomerArranged {
+					applies = f.AppliesTo == models.AppliesToWhenCustomerArranges || f.AppliesTo == models.AppliesToAlways
+				} else {
+					applies = f.AppliesTo == models.AppliesToWhenVendorProvides || f.AppliesTo == models.AppliesToAlways
+				}
+				if !applies {
+					continue
+				}
+				val1, ok1 := effectiveInputs[f.FieldKey]
+				val2, ok2 := effectiveInputs[fmt.Sprintf("%s_%s", vlc.ComponentID, f.FieldKey)]
+				var rawVal interface{}
+				hasKey := false
+				if ok2 {
+					rawVal = val2
+					hasKey = true
+				} else if ok1 {
+					rawVal = val1
+					hasKey = true
+				}
+				validVal := false
+				if hasKey && rawVal != nil {
+					if strings.EqualFold(f.FieldType, "boolean") {
+						if bVal, ok := rawVal.(bool); ok && bVal {
+							validVal = true
+						}
+					} else if strings.TrimSpace(fmt.Sprintf("%v", rawVal)) != "" {
+						validVal = true
+					}
+				}
+				if !validVal {
+					return nil, nil, fmt.Errorf("required field '%s' is missing for %s", f.FieldLabel, displayName)
+				}
+			}
+
+			// Server-side component charge (included & customer-arranged = ₹0)
+			var compCost float64
+			if !isIncluded && !isCustomerArranged {
+				var pConf struct {
+					BaseFee   float64 `json:"base_fee"`
+					UnitRate  float64 `json:"unit_rate"`
+					PerKmRate float64 `json:"per_km_rate"`
+				}
+				if len(vlc.PricingConfig) > 0 {
+					_ = json.Unmarshal(vlc.PricingConfig, &pConf)
+				}
+				compCost = pConf.BaseFee
+				switch pricingType {
+				case models.PricingTypeDistanceMatrix:
+					if req.DeliveryDistanceKM > 0 && pConf.PerKmRate > 0 {
+						compCost += req.DeliveryDistanceKM * pConf.PerKmRate
+					}
+				case models.PricingTypeTieredSlab, models.PricingTypeUnitMultiplier:
+					if pConf.UnitRate > 0 {
+						compCost += pConf.UnitRate
+					}
+				}
+				compCost = math.Round(compCost*100) / 100
+				componentsTotal += compCost
+			}
+
+			provMode := vlc.ProvisionMode
+			if provMode == "" {
+				if isCustomerArranged {
+					provMode = models.ProvisionModeCustomerArranged
+				} else {
+					provMode = models.ProvisionModeVendorProvided
+				}
+			}
+			persistedComponents = append(persistedComponents, &models.OrderSelectedComponent{
+				ID:             uuid.New(),
+				OrderID:        orderID,
+				ComponentID:    vlc.ComponentID,
+				ComponentKey:   compKey,
+				ProvisionMode:  provMode,
+				UnitPrice:      compCost,
+				TotalPrice:     compCost,
+				CustomerInputs: inputsJSON,
+			})
+			componentSnapshots = append(componentSnapshots, map[string]interface{}{
+				"component_id":   vlc.ComponentID.String(),
+				"component_key":  compKey,
+				"display_name":   displayName,
+				"offering_mode":  vlc.OfferingMode,
+				"provision_mode": provMode,
+				"price":          compCost,
+			})
+		}
+	}
+
+	// Amount calculation: Base unit price + applicable optional component charges
+	componentsTotal = math.Round(componentsTotal*100) / 100
+	totalAmount := math.Round((listing.UnitPrice+componentsTotal)*100) / 100
+	commissionAmount := math.Round(totalAmount*0.10*100) / 100 // 10% platform fee
+
+	categoryName := ""
+	if listing.CategoryID != uuid.Nil {
+		if cat, catErr := s.store.Vendor().GetServiceCategoryByID(ctx, listing.CategoryID); catErr == nil && cat != nil {
+			categoryName = cat.Name
+		}
+	}
+
+	vcID, vcName, vcPath := s.resolveVendorCategorySnapshot(ctx, listing)
+
+	detailsMap := map[string]interface{}{
+		"category_id":          listing.CategoryID.String(),
+		"category_name":        categoryName,
 		"unit_price":           listing.UnitPrice,
 		"pricing_unit":         listing.PricingUnit,
 		"duration_minutes":     durationMinutes,
@@ -243,7 +494,25 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 		"start_at":             startUTC.Format(time.RFC3339),
 		"end_at":               endUTC.Format(time.RFC3339),
 		"special_instructions": req.SpecialInstructions,
-	})
+	}
+	if len(componentSnapshots) > 0 {
+		detailsMap["base_amount"] = listing.UnitPrice
+		detailsMap["components_total"] = componentsTotal
+		detailsMap["selected_components"] = componentSnapshots
+		if len(req.CustomerInputs) > 0 {
+			detailsMap["customer_inputs"] = req.CustomerInputs
+		}
+	}
+	if vcID != nil {
+		detailsMap["vendor_category_id"] = vcID.String()
+		if vcName != "" {
+			detailsMap["vendor_category_name"] = vcName
+		}
+		if vcPath != "" {
+			detailsMap["vendor_category_path"] = vcPath
+		}
+	}
+	detailsPayload, _ := json.Marshal(detailsMap)
 
 	order := &models.AdminOrder{
 		ID:               orderID,
@@ -278,6 +547,10 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 			return nil, nil, errors.New("SLOT_UNAVAILABLE: this time slot has just been booked by another customer. Please select another slot")
 		}
 		return nil, nil, err
+	}
+
+	if len(persistedComponents) > 0 {
+		_ = s.store.Packages().SaveOrderSelectedComponents(ctx, orderID, persistedComponents)
 	}
 
 	return order, booking, nil
@@ -330,16 +603,30 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 	}
 
 	// Validate business status transition state machine
-	if err := validateTransition(effectiveActor, req.FromStatus, req.ToStatus); err != nil {
-		return err
+	if booking != nil {
+		if err := validateBookingAwareTransition(effectiveActor, req.FromStatus, req.ToStatus); err != nil {
+			return err
+		}
+	} else {
+		if err := validateTransition(effectiveActor, req.FromStatus, req.ToStatus); err != nil {
+			return err
+		}
 	}
 
 	if req.ToStatus == "rejected" && strings.TrimSpace(req.Reason) == "" {
 		return errors.New("rejection reason is required when rejecting an order")
 	}
 
-	if req.BookingID != nil && *req.BookingID != uuid.Nil && booking != nil {
-		err = s.store.Orders().TransitionBookingStatus(ctx, *req.BookingID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
+	if booking != nil {
+		bID := booking.ID
+		if req.BookingID != nil && *req.BookingID != uuid.Nil {
+			bID = *req.BookingID
+		}
+		fromBookingStatus := strings.ToLower(strings.TrimSpace(req.FromStatus))
+		if fromBookingStatus == "" || (fromBookingStatus == "pending" && booking.BookingStatus == "requested") {
+			fromBookingStatus = booking.BookingStatus
+		}
+		err = s.store.Orders().TransitionBookingStatus(ctx, bID, fromBookingStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
 	} else {
 		err = s.store.Orders().TransitionOrderStatus(ctx, orderID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
 	}
@@ -362,6 +649,7 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 					Message:          fmt.Sprintf("Your order #%s has been accepted by the vendor and is preparing for fulfillment.", shortID),
 					Category:         "customer",
 					ActionType:       "order_tracking",
+					Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
 					CreatedAt:        time.Now().UTC(),
 				})
 			}
@@ -385,6 +673,7 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 					Message:          fmt.Sprintf("Your order #%s was declined by the vendor: %s", shortID, reasonText),
 					Category:         "customer",
 					ActionType:       "order_details",
+					Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
 					CreatedAt:        time.Now().UTC(),
 				})
 			}
@@ -539,6 +828,21 @@ func validateTransition(actorType, from, to string) error {
 	default:
 		return fmt.Errorf("unknown actor type '%s'", actorType)
 	}
+}
+
+func validateBookingAwareTransition(actorType, from, to string) error {
+	from = strings.ToLower(strings.TrimSpace(from))
+	to = strings.ToLower(strings.TrimSpace(to))
+	if from == "requested" {
+		from = "pending"
+	}
+	if from == "rescheduled" && actorType == "customer" && to == "cancelled" {
+		return nil
+	}
+	if from == "rescheduled" && actorType == "vendor" && (to == "confirmed" || to == "in_service" || to == "completed" || to == "cancelled") {
+		return nil
+	}
+	return validateTransition(actorType, from, to)
 }
 
 func (s *orderService) RescheduleBooking(ctx context.Context, actorID uuid.UUID, actorType string, bookingID uuid.UUID, req *RescheduleRequest) error {
@@ -1060,4 +1364,52 @@ func (h *Handler) HandleGetListingComponentsWithRequirements(w http.ResponseWrit
 		"items":      comps,
 		"components": comps,
 	})
+}
+
+func (s *orderService) resolveVendorCategorySnapshot(ctx context.Context, listing *models.ProductListing) (*uuid.UUID, string, string) {
+	if listing == nil || listing.VendorCategoryID == nil || *listing.VendorCategoryID == uuid.Nil {
+		return nil, "", ""
+	}
+	vcID := *listing.VendorCategoryID
+	byID := make(map[uuid.UUID]*models.VendorCategory)
+	if cats, err := s.store.Vendor().ListVendorCategories(ctx, listing.VendorID, nil); err == nil {
+		for _, c := range cats {
+			if c != nil {
+				byID[c.ID] = c
+			}
+		}
+	}
+	if _, ok := byID[vcID]; !ok {
+		if single, err := s.store.Vendor().GetVendorCategoryByID(ctx, vcID); err == nil && single != nil {
+			byID[vcID] = single
+		}
+	}
+	leaf, ok := byID[vcID]
+	if !ok {
+		return &vcID, listing.VendorCategoryName, listing.VendorCategoryPath
+	}
+	var names []string
+	visited := make(map[uuid.UUID]bool)
+	curr := leaf
+	for curr != nil && !visited[curr.ID] {
+		visited[curr.ID] = true
+		if curr.Name != "" {
+			names = append(names, curr.Name)
+		}
+		if curr.ParentID == nil || *curr.ParentID == uuid.Nil {
+			break
+		}
+		parent := byID[*curr.ParentID]
+		if parent == nil {
+			if p, err := s.store.Vendor().GetVendorCategoryByID(ctx, *curr.ParentID); err == nil && p != nil {
+				parent = p
+				byID[p.ID] = p
+			}
+		}
+		curr = parent
+	}
+	for i, j := 0, len(names)-1; i < j; i, j = i+1, j-1 {
+		names[i], names[j] = names[j], names[i]
+	}
+	return &vcID, leaf.Name, strings.Join(names, " › ")
 }
