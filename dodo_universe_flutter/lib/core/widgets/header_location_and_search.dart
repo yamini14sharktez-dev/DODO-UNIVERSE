@@ -188,324 +188,327 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
         padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryGreenLight,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.location_on_rounded,
-                    color: AppTheme.primaryGreen, size: 20),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Select Delivery / Service Location',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
-          const Divider(height: 20, color: AppTheme.borderSubtle),
-          if (_error != null)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: AppTheme.errorRed, fontSize: 12),
-              ),
-            ),
-          Flexible(
-            child: SingleChildScrollView(
-              child: _showAddForm
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SharedLocationPicker(
-                          initialLat: _selectedLat,
-                          initialLng: _selectedLng,
-                          showRadiusControl: false,
-                          onLocationChanged: (loc) {
-                            setState(() {
-                              _selectedLat = loc.latitude;
-                              _selectedLng = loc.longitude;
-                              if (loc.addressLine1.isNotEmpty) {
-                                _line1Ctrl.text = loc.addressLine1;
-                              }
-                              if (loc.addressLine2.isNotEmpty) {
-                                _line2Ctrl.text = loc.addressLine2;
-                              }
-                              if (loc.city.isNotEmpty) {
-                                _cityCtrl.text = loc.city;
-                              }
-                              if (loc.state.isNotEmpty) {
-                                _stateCtrl.text = loc.state;
-                              }
-                              if (loc.postalCode.isNotEmpty) {
-                                _postalCtrl.text = loc.postalCode;
-                              }
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: _presetLabels.map((preset) {
-                            final selected =
-                                _labelCtrl.text.trim().toLowerCase() ==
-                                    preset.toLowerCase();
-                            return ChoiceChip(
-                              label: Text(preset),
-                              selected: selected,
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => setState(() {
-                                        _labelCtrl.text = preset;
-                                      }),
-                              selectedColor: AppTheme.primaryGreenLight,
-                              labelStyle: TextStyle(
-                                color: selected
-                                    ? AppTheme.primaryGreenDark
-                                    : AppTheme.textSecondary,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                fontSize: 12,
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: _labelCtrl,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Label (e.g. Home, Work, Other)',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _line1Ctrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Address Line 1 *',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _line2Ctrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Address Line 2 (Optional)',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _cityCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'City *',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextField(
-                                controller: _stateCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'State (Optional)',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _postalCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Postal Code *',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => setState(() => _showAddForm = false),
-                              child: const Text('Cancel'),
-                            ),
-                            const SizedBox(width: 8),
-                            ElevatedButton(
-                              onPressed: _busy ? null : _createAddress,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryGreen,
-                                foregroundColor: Colors.white,
-                              ),
-                              child: _busy
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Text('Save & Use Address'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_loadingList && _addresses.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 20),
-                            child: Center(
-                              child: SizedBox(
-                                width: 22,
-                                height: 22,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            ),
-                          )
-                        else if (_addresses.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(
-                              child: Text(
-                                'No saved addresses yet. Add one below.',
-                                style: TextStyle(
-                                  color: AppTheme.textSecondary,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          ..._addresses.map((addr) {
-                            final id = addr['id']?.toString() ?? '';
-                            final label =
-                                addr['label']?.toString().trim() ?? 'Address';
-                            final full =
-                                addr['full_address']?.toString().trim() ??
-                                    '${addr['address_line1'] ?? ''}, ${addr['city'] ?? ''}';
-                            final isSelected =
-                                id == _activeId || addr['is_default'] == true;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Material(
-                                color: isSelected
-                                    ? AppTheme.primaryGreenLight
-                                    : AppTheme.backgroundLight,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(
-                                    color: isSelected
-                                        ? AppTheme.primaryGreen
-                                        : AppTheme.borderSubtle,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  leading: Icon(
-                                    isSelected
-                                        ? Icons.radio_button_checked
-                                        : Icons.radio_button_off,
-                                    color: isSelected
-                                        ? AppTheme.primaryGreenDark
-                                        : AppTheme.textMuted,
-                                  ),
-                                  title: Text(
-                                    label,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                      color: AppTheme.textPrimary,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    full,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppTheme.textSecondary,
-                                    ),
-                                  ),
-                                  onTap: _busy || id.isEmpty
-                                      ? null
-                                      : () => _selectDefault(id),
-                                ),
-                              ),
-                            );
-                          }),
-                      ],
-                    ),
-            ),
-          ),
-          if (!_showAddForm) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () => setState(() {
-                          _showAddForm = true;
-                          _error = null;
-                        }),
-                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                label: const Text('Add New Address'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.primaryGreen,
-                  side: const BorderSide(color: AppTheme.primaryGreen),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryGreenLight,
                     borderRadius: BorderRadius.circular(10),
                   ),
+                  child: const Icon(Icons.location_on_rounded,
+                      color: AppTheme.primaryGreen, size: 20),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Select Delivery / Service Location',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const Divider(height: 20, color: AppTheme.borderSubtle),
+            if (_error != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _error!,
+                  style:
+                      const TextStyle(color: AppTheme.errorRed, fontSize: 12),
                 ),
               ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: _showAddForm
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SharedLocationPicker(
+                            initialLat: _selectedLat,
+                            initialLng: _selectedLng,
+                            showRadiusControl: false,
+                            onLocationChanged: (loc) {
+                              setState(() {
+                                _selectedLat = loc.latitude;
+                                _selectedLng = loc.longitude;
+                                if (loc.addressLine1.isNotEmpty) {
+                                  _line1Ctrl.text = loc.addressLine1;
+                                }
+                                if (loc.addressLine2.isNotEmpty) {
+                                  _line2Ctrl.text = loc.addressLine2;
+                                }
+                                if (loc.city.isNotEmpty) {
+                                  _cityCtrl.text = loc.city;
+                                }
+                                if (loc.state.isNotEmpty) {
+                                  _stateCtrl.text = loc.state;
+                                }
+                                if (loc.postalCode.isNotEmpty) {
+                                  _postalCtrl.text = loc.postalCode;
+                                }
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: _presetLabels.map((preset) {
+                              final selected =
+                                  _labelCtrl.text.trim().toLowerCase() ==
+                                      preset.toLowerCase();
+                              return ChoiceChip(
+                                label: Text(preset),
+                                selected: selected,
+                                onSelected: _busy
+                                    ? null
+                                    : (_) => setState(() {
+                                          _labelCtrl.text = preset;
+                                        }),
+                                selectedColor: AppTheme.primaryGreenLight,
+                                labelStyle: TextStyle(
+                                  color: selected
+                                      ? AppTheme.primaryGreenDark
+                                      : AppTheme.textSecondary,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: 12,
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _labelCtrl,
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Label (e.g. Home, Work, Other)',
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _line1Ctrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Address Line 1 *',
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _line2Ctrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Address Line 2 (Optional)',
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _cityCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'City *',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _stateCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'State (Optional)',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _postalCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Postal Code *',
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () =>
+                                        setState(() => _showAddForm = false),
+                                child: const Text('Cancel'),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                onPressed: _busy ? null : _createAddress,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.primaryGreen,
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: _busy
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text('Save & Use Address'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_loadingList && _addresses.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              ),
+                            )
+                          else if (_addresses.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: Center(
+                                child: Text(
+                                  'No saved addresses yet. Add one below.',
+                                  style: TextStyle(
+                                    color: AppTheme.textSecondary,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ..._addresses.map((addr) {
+                              final id = addr['id']?.toString() ?? '';
+                              final label =
+                                  addr['label']?.toString().trim() ?? 'Address';
+                              final full = addr['full_address']
+                                      ?.toString()
+                                      .trim() ??
+                                  '${addr['address_line1'] ?? ''}, ${addr['city'] ?? ''}';
+                              final isSelected =
+                                  id == _activeId || addr['is_default'] == true;
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Material(
+                                  color: isSelected
+                                      ? AppTheme.primaryGreenLight
+                                      : AppTheme.backgroundLight,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: isSelected
+                                          ? AppTheme.primaryGreen
+                                          : AppTheme.borderSubtle,
+                                    ),
+                                  ),
+                                  child: ListTile(
+                                    dense: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    leading: Icon(
+                                      isSelected
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_off,
+                                      color: isSelected
+                                          ? AppTheme.primaryGreenDark
+                                          : AppTheme.textMuted,
+                                    ),
+                                    title: Text(
+                                      label,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        color: AppTheme.textPrimary,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      full,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.textSecondary,
+                                      ),
+                                    ),
+                                    onTap: _busy || id.isEmpty
+                                        ? null
+                                        : () => _selectDefault(id),
+                                  ),
+                                ),
+                              );
+                            }),
+                        ],
+                      ),
+              ),
             ),
+            if (!_showAddForm) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            _showAddForm = true;
+                            _error = null;
+                          }),
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                  label: const Text('Add New Address'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.primaryGreen,
+                    side: const BorderSide(color: AppTheme.primaryGreen),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
     );
   }
 }
@@ -660,8 +663,8 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
     final hasCoords = lat != null && lng != null;
     final label = _activeAddress?['label']?.toString().trim() ?? '';
     final city = _activeAddress?['city']?.toString().trim() ?? '';
-    final addrSummary = [if (label.isNotEmpty) label, if (city.isNotEmpty) city]
-        .join(' • ');
+    final addrSummary =
+        [if (label.isNotEmpty) label, if (city.isNotEmpty) city].join(' • ');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -681,9 +684,8 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                 ? Icons.location_on_rounded
                 : Icons.location_searching_rounded,
             size: 17,
-            color: hasCoords
-                ? AppTheme.primaryGreenDark
-                : const Color(0xFF92400E),
+            color:
+                hasCoords ? AppTheme.primaryGreenDark : const Color(0xFF92400E),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -812,8 +814,8 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                                   Row(
                                     children: [
                                       Expanded(
-                                          child:
-                                              _sectionLabel('Approved Vendors')),
+                                          child: _sectionLabel(
+                                              'Approved Vendors')),
                                       if (widget.onViewAllVendors != null)
                                         TextButton(
                                           onPressed: () {
@@ -876,8 +878,8 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                                                 fit: BoxFit.cover,
                                                 errorBuilder: (_, __, ___) =>
                                                     const CircleAvatar(
-                                                  backgroundColor:
-                                                      AppTheme.primaryGreenLight,
+                                                  backgroundColor: AppTheme
+                                                      .primaryGreenLight,
                                                   child: Icon(
                                                     Icons.storefront_rounded,
                                                     size: 18,
@@ -965,12 +967,12 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                                             'unit';
                                     final vendorName =
                                         item['vendor_name']?.toString() ?? '';
-                                    final vendorCatPath =
-                                        (item['vendor_category_path'] ??
-                                                    item['vendor_category_name'])
-                                                ?.toString()
-                                                .trim() ??
-                                            '';
+                                    final vendorCatPath = (item[
+                                                    'vendor_category_path'] ??
+                                                item['vendor_category_name'])
+                                            ?.toString()
+                                            .trim() ??
+                                        '';
                                     return ListTile(
                                       dense: true,
                                       leading: CategoryVisuals.buildThumbnail(

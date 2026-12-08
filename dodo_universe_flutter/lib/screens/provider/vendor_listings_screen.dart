@@ -51,8 +51,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
       const {SyncTopic.vendorListings, SyncTopic.vendorCategories};
 
   @override
-  Future<void> onAutoRefresh({required bool silent}) =>
-      _loadData(silent: true);
+  Future<void> onAutoRefresh({required bool silent}) => _loadData(silent: true);
 
   @override
   void initState() {
@@ -1989,7 +1988,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 onPersistAdd: (uploadedUrl) async {
                   final res =
                       await _api.addVendorListingImage(listingId, uploadedUrl);
-                  final next = extractImages(res, [...currentImages, uploadedUrl]);
+                  final next =
+                      extractImages(res, [...currentImages, uploadedUrl]);
                   imagesChanged = true;
                   return next;
                 },
@@ -3745,7 +3745,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(dialogError!,
-                        style: const TextStyle(color: Colors.red, fontSize: 12)),
+                        style:
+                            const TextStyle(color: Colors.red, fontSize: 12)),
                   ),
                 ],
                 DropdownButtonFormField<String?>(
@@ -3762,7 +3763,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     ),
                     ...options.map((opt) => DropdownMenuItem<String?>(
                           value: opt.id,
-                          child: Text(opt.path, overflow: TextOverflow.ellipsis),
+                          child:
+                              Text(opt.path, overflow: TextOverflow.ellipsis),
                         )),
                   ],
                   onChanged: saving
@@ -3876,351 +3878,353 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: ResponsiveContainer(
-        maxWidth: 1200,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Compact Responsive Header Card
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isCompactHeader = constraints.maxWidth < 600;
-                final titleBlock = Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryGreenLight,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.inventory_2_outlined,
-                          color: AppTheme.primaryGreen, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Manage Products & Pricing',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            isServiceInactive
-                                ? 'Service Status: Inactive (Disabled by Admin)'
-                                : 'Active Service: $serviceName • Qualified Vendor',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: isServiceInactive
-                                  ? Colors.red
-                                  : AppTheme.textSecondary,
-                              fontWeight: isServiceInactive
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-
-                final actionButtons = Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryGreenDark,
-                        side: const BorderSide(color: AppTheme.primaryGreen),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 7),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: const Icon(Icons.account_tree_outlined, size: 15),
-                      label: const Text('My Categories',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
-                      onPressed: _openVendorCategoryManager,
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isServiceInactive
-                            ? Colors.grey
-                            : AppTheme.primaryGreen,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 7),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: const Icon(Icons.add, size: 15),
-                      label: const Text('Add Listing',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700)),
-                      onPressed: isServiceInactive
-                          ? () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                      'Cannot add listings: This service is currently inactive on the platform.'),
-                                  backgroundColor: Colors.orange,
-                                ),
-                              );
-                            }
-                          : _showCreateVendorListingDialog,
-                    ),
-                  ],
-                );
-
-                return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceWhite,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppTheme.borderSubtle),
-                  ),
-                  child: isCompactHeader
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            titleBlock,
-                            const SizedBox(height: 10),
-                            actionButtons,
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(child: titleBlock),
-                            const SizedBox(width: 12),
-                            actionButtons,
-                          ],
-                        ),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-
-            // Compact Status Filter Pills
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final tab in const [
-                  {'key': 'all', 'label': 'All'},
-                  {'key': 'approved', 'label': 'Live'},
-                  {'key': 'pending', 'label': 'Pending Review'},
-                  {'key': 'needs_action', 'label': 'Needs Action'},
-                  {'key': 'draft', 'label': 'Drafts'},
-                ])
-                  ChoiceChip(
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    label: Text(
-                      '${tab['label']} (${_countForStatus(tab['key']!)})',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: _statusFilter == tab['key']
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: _statusFilter == tab['key']
-                            ? AppTheme.primaryGreenDark
-                            : AppTheme.textPrimary,
-                      ),
-                    ),
-                    selected: _statusFilter == tab['key'],
-                    selectedColor: AppTheme.primaryGreenLight,
-                    backgroundColor: AppTheme.surfaceWhite,
-                    side: BorderSide(
-                      color: _statusFilter == tab['key']
-                          ? AppTheme.primaryGreen
-                          : AppTheme.borderSubtle,
-                    ),
-                    onSelected: (_) =>
-                        setState(() => _statusFilter = tab['key']!),
-                  ),
-              ],
-            ),
-            // Vendor Category Group Filter Bar
-            if (_vendorCategories.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      label: const Text('All Groups',
-                          style: TextStyle(fontSize: 11.5)),
-                      selected: _vendorCategoryFilter == null,
-                      selectedColor: AppTheme.primaryGreenLight,
-                      backgroundColor: AppTheme.surfaceWhite,
-                      onSelected: (_) =>
-                          setState(() => _vendorCategoryFilter = null),
-                    ),
-                    const SizedBox(width: 6),
-                    ...buildVendorCategoryOptions(_vendorCategories).map(
-                      (opt) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          labelPadding:
-                              const EdgeInsets.symmetric(horizontal: 4),
-                          label: Text(
-                              opt.isActive
-                                  ? opt.path
-                                  : '${opt.path} (Archived)',
-                              style: const TextStyle(fontSize: 11.5)),
-                          selected: _vendorCategoryFilter == opt.id,
-                          selectedColor: AppTheme.primaryGreenLight,
-                          backgroundColor: AppTheme.surfaceWhite,
-                          onSelected: (_) => setState(() =>
-                              _vendorCategoryFilter =
-                                  _vendorCategoryFilter == opt.id
-                                      ? null
-                                      : opt.id),
-                        ),
-                      ),
-                    ),
-                    ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      label: const Text('Ungrouped',
-                          style: TextStyle(fontSize: 11.5)),
-                      selected: _vendorCategoryFilter == '__ungrouped__',
-                      selectedColor: AppTheme.primaryGreenLight,
-                      backgroundColor: AppTheme.surfaceWhite,
-                      onSelected: (_) => setState(() => _vendorCategoryFilter =
-                          _vendorCategoryFilter == '__ungrouped__'
-                              ? null
-                              : '__ungrouped__'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-
-            if (_isLoading)
-              const Center(
-                  child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: CircularProgressIndicator(
-                          color: AppTheme.primaryGreen)))
-            else if (_error != null)
-              Center(
-                  child: Text('Error: $_error',
-                      style: const TextStyle(color: Colors.red)))
-            else if (visibleListings.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(40),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.inventory_2_outlined,
-                        size: 48, color: Colors.grey),
-                    const SizedBox(height: 12),
-                    Text(
-                      _listings.isEmpty
-                          ? 'No products or services listed yet'
-                          : 'No listings match this status filter',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _listings.isEmpty
-                          ? 'Click "Add Listing" to publish products with prices, units, and minimum order quantities.'
-                          : 'Switch filter tabs above or add a new listing.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.grey, fontSize: 13),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryGreen),
-                      icon: const Icon(Icons.add, color: Colors.white),
-                      label: Text(
-                          _listings.isEmpty
-                              ? 'Add First Listing'
-                              : 'Add Listing',
-                          style: const TextStyle(color: Colors.white)),
-                      onPressed: _showCreateVendorListingDialog,
-                    ),
-                  ],
-                ),
-              )
-            else
+          maxWidth: 1200,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Compact Responsive Header Card
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final cols = constraints.maxWidth >= 720 ? 2 : 1;
-                  if (cols == 1) {
-                    return ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: visibleListings.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (ctx, i) => _buildCompactListingCard(
-                        visibleListings[i] as Map<String, dynamic>,
+                  final isCompactHeader = constraints.maxWidth < 600;
+                  final titleBlock = Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryGreenLight,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.inventory_2_outlined,
+                            color: AppTheme.primaryGreen, size: 20),
                       ),
-                    );
-                  }
-
-                  final rows = <Widget>[];
-                  for (var i = 0; i < visibleListings.length; i += cols) {
-                    final rowItems = visibleListings
-                        .skip(i)
-                        .take(cols)
-                        .cast<Map<String, dynamic>>()
-                        .toList();
-                    rows.add(
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var j = 0; j < cols; j++) ...[
-                            if (j > 0) const SizedBox(width: 10),
-                            Expanded(
-                              child: j < rowItems.length
-                                  ? _buildCompactListingCard(rowItems[j])
-                                  : const SizedBox.shrink(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Manage Products & Pricing',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              isServiceInactive
+                                  ? 'Service Status: Inactive (Disabled by Admin)'
+                                  : 'Active Service: $serviceName • Qualified Vendor',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isServiceInactive
+                                    ? Colors.red
+                                    : AppTheme.textSecondary,
+                                fontWeight: isServiceInactive
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
                             ),
                           ],
-                        ],
+                        ),
                       ),
-                    );
-                    if (i + cols < visibleListings.length) {
-                      rows.add(const SizedBox(height: 10));
-                    }
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: rows,
+                    ],
+                  );
+
+                  final actionButtons = Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryGreenDark,
+                          side: const BorderSide(color: AppTheme.primaryGreen),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.account_tree_outlined, size: 15),
+                        label: const Text('My Categories',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w600)),
+                        onPressed: _openVendorCategoryManager,
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isServiceInactive
+                              ? Colors.grey
+                              : AppTheme.primaryGreen,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 7),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('Add Listing',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                        onPressed: isServiceInactive
+                            ? () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        'Cannot add listings: This service is currently inactive on the platform.'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              }
+                            : _showCreateVendorListingDialog,
+                      ),
+                    ],
+                  );
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceWhite,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: isCompactHeader
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              titleBlock,
+                              const SizedBox(height: 10),
+                              actionButtons,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Expanded(child: titleBlock),
+                              const SizedBox(width: 12),
+                              actionButtons,
+                            ],
+                          ),
                   );
                 },
               ),
+              const SizedBox(height: 10),
+
+              // Compact Status Filter Pills
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tab in const [
+                    {'key': 'all', 'label': 'All'},
+                    {'key': 'approved', 'label': 'Live'},
+                    {'key': 'pending', 'label': 'Pending Review'},
+                    {'key': 'needs_action', 'label': 'Needs Action'},
+                    {'key': 'draft', 'label': 'Drafts'},
+                  ])
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      label: Text(
+                        '${tab['label']} (${_countForStatus(tab['key']!)})',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: _statusFilter == tab['key']
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: _statusFilter == tab['key']
+                              ? AppTheme.primaryGreenDark
+                              : AppTheme.textPrimary,
+                        ),
+                      ),
+                      selected: _statusFilter == tab['key'],
+                      selectedColor: AppTheme.primaryGreenLight,
+                      backgroundColor: AppTheme.surfaceWhite,
+                      side: BorderSide(
+                        color: _statusFilter == tab['key']
+                            ? AppTheme.primaryGreen
+                            : AppTheme.borderSubtle,
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _statusFilter = tab['key']!),
+                    ),
+                ],
+              ),
+              // Vendor Category Group Filter Bar
+              if (_vendorCategories.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: const Text('All Groups',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: _vendorCategoryFilter == null,
+                        selectedColor: AppTheme.primaryGreenLight,
+                        backgroundColor: AppTheme.surfaceWhite,
+                        onSelected: (_) =>
+                            setState(() => _vendorCategoryFilter = null),
+                      ),
+                      const SizedBox(width: 6),
+                      ...buildVendorCategoryOptions(_vendorCategories).map(
+                        (opt) => Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            label: Text(
+                                opt.isActive
+                                    ? opt.path
+                                    : '${opt.path} (Archived)',
+                                style: const TextStyle(fontSize: 11.5)),
+                            selected: _vendorCategoryFilter == opt.id,
+                            selectedColor: AppTheme.primaryGreenLight,
+                            backgroundColor: AppTheme.surfaceWhite,
+                            onSelected: (_) => setState(() =>
+                                _vendorCategoryFilter =
+                                    _vendorCategoryFilter == opt.id
+                                        ? null
+                                        : opt.id),
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: const Text('Ungrouped',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: _vendorCategoryFilter == '__ungrouped__',
+                        selectedColor: AppTheme.primaryGreenLight,
+                        backgroundColor: AppTheme.surfaceWhite,
+                        onSelected: (_) => setState(() =>
+                            _vendorCategoryFilter =
+                                _vendorCategoryFilter == '__ungrouped__'
+                                    ? null
+                                    : '__ungrouped__'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+
+              if (_isLoading)
+                const Center(
+                    child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(
+                            color: AppTheme.primaryGreen)))
+              else if (_error != null)
+                Center(
+                    child: Text('Error: $_error',
+                        style: const TextStyle(color: Colors.red)))
+              else if (visibleListings.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(40),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.inventory_2_outlined,
+                          size: 48, color: Colors.grey),
+                      const SizedBox(height: 12),
+                      Text(
+                        _listings.isEmpty
+                            ? 'No products or services listed yet'
+                            : 'No listings match this status filter',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _listings.isEmpty
+                            ? 'Click "Add Listing" to publish products with prices, units, and minimum order quantities.'
+                            : 'Switch filter tabs above or add a new listing.',
+                        textAlign: TextAlign.center,
+                        style:
+                            const TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryGreen),
+                        icon: const Icon(Icons.add, color: Colors.white),
+                        label: Text(
+                            _listings.isEmpty
+                                ? 'Add First Listing'
+                                : 'Add Listing',
+                            style: const TextStyle(color: Colors.white)),
+                        onPressed: _showCreateVendorListingDialog,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 720 ? 2 : 1;
+                    if (cols == 1) {
+                      return ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: visibleListings.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (ctx, i) => _buildCompactListingCard(
+                          visibleListings[i] as Map<String, dynamic>,
+                        ),
+                      );
+                    }
+
+                    final rows = <Widget>[];
+                    for (var i = 0; i < visibleListings.length; i += cols) {
+                      final rowItems = visibleListings
+                          .skip(i)
+                          .take(cols)
+                          .cast<Map<String, dynamic>>()
+                          .toList();
+                      rows.add(
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var j = 0; j < cols; j++) ...[
+                              if (j > 0) const SizedBox(width: 10),
+                              Expanded(
+                                child: j < rowItems.length
+                                    ? _buildCompactListingCard(rowItems[j])
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                      if (i + cols < visibleListings.length) {
+                        rows.add(const SizedBox(height: 10));
+                      }
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rows,
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -4369,9 +4373,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
       statusFg = Colors.amber.shade900;
     }
 
-    final typeLabel = isProduct
-        ? 'Product'
-        : (isEnquiry ? 'Enquiry' : 'Bookable');
+    final typeLabel =
+        isProduct ? 'Product' : (isEnquiry ? 'Enquiry' : 'Bookable');
     final typeIcon = isProduct
         ? Icons.inventory_2_outlined
         : (isEnquiry ? Icons.chat_outlined : Icons.calendar_today_outlined);
@@ -4453,7 +4456,11 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         metaParts.add(
           (rules['available_days'] as List)
               .take(6)
-              .map((d) => d.toString().substring(0, d.toString().length >= 3 ? 3 : d.toString().length).toUpperCase())
+              .map((d) => d
+                  .toString()
+                  .substring(
+                      0, d.toString().length >= 3 ? 3 : d.toString().length)
+                  .toUpperCase())
               .join(','),
         );
       }

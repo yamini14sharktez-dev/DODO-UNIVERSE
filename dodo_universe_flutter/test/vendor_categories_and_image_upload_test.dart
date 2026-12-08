@@ -434,7 +434,8 @@ void main() {
     expect(find.textContaining('1 nested subgroup'), findsOneWidget);
     expect(find.textContaining('1 assigned listing'), findsOneWidget);
     expect(
-      find.textContaining('No categories, listings, or historical orders will be deleted'),
+      find.textContaining(
+          'No categories, listings, or historical orders will be deleted'),
       findsOneWidget,
     );
 

@@ -1064,8 +1064,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               _vendorCategories,
               mainServiceId: mainId.isNotEmpty ? mainId : null,
             )
-                .where(
-                    (o) => o.isActive || o.id == _selectedVendorCategoryId)
+                .where((o) => o.isActive || o.id == _selectedVendorCategoryId)
                 .toList();
             final validSelected = _selectedVendorCategoryId != null &&
                     groupOptions.any((o) => o.id == _selectedVendorCategoryId)
@@ -1690,9 +1689,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           _reviewRow(
             'My Catalogue Group',
             buildVendorCategoryOptions(_vendorCategories)
-                .where((o) => o.id == _selectedVendorCategoryId)
-                .map((o) => o.path)
-                .firstOrNull ??
+                    .where((o) => o.id == _selectedVendorCategoryId)
+                    .map((o) => o.path)
+                    .firstOrNull ??
                 'Custom Group',
             () => setState(() => _currentStep = 0),
           ),

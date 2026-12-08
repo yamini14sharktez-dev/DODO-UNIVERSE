@@ -161,12 +161,13 @@ OrderPaymentView extractOrderPaymentInfo(Map<String, dynamic> order) {
   }
 
   final hasMethod = rawMethod.isNotEmpty;
-  final methodLabel =
-      hasMethod ? formatPaymentMethodLabel(rawMethod) : 'Payment method not recorded';
+  final methodLabel = hasMethod
+      ? formatPaymentMethodLabel(rawMethod)
+      : 'Payment method not recorded';
 
   final verified = order['payment_verified'] == true;
-  final rawStatus =
-      order['payment_status']?.toString().trim().toLowerCase() ?? 'not_recorded';
+  final rawStatus = order['payment_status']?.toString().trim().toLowerCase() ??
+      'not_recorded';
   final paidAmount = (order['paid_amount'] as num?)?.toDouble() ?? 0.0;
 
   String statusCode = rawStatus.isEmpty ? 'not_recorded' : rawStatus;
@@ -239,11 +240,12 @@ List<OrderItemView> extractOrderItems(Map<String, dynamic> order) {
         unitPrice = base / qty;
       }
       final imgs = _parseStringList(rawIt['listing_images']);
-      final img = (rawIt['listing_image']?.toString().trim().isNotEmpty ?? false)
-          ? rawIt['listing_image'].toString().trim()
-          : (imgs.isNotEmpty
-              ? imgs.first
-              : (i == 0 ? fallbackPrimaryImg : null));
+      final img =
+          (rawIt['listing_image']?.toString().trim().isNotEmpty ?? false)
+              ? rawIt['listing_image'].toString().trim()
+              : (imgs.isNotEmpty
+                  ? imgs.first
+                  : (i == 0 ? fallbackPrimaryImg : null));
 
       parsed.add(
         OrderItemView(
@@ -257,7 +259,9 @@ List<OrderItemView> extractOrderItems(Map<String, dynamic> order) {
           images: imgs.isNotEmpty ? imgs : (i == 0 ? fallbackImages : const []),
           quantity: qty,
           pricingUnit: rawIt['pricing_unit']?.toString().trim() ??
-              (i == 0 ? (details['pricing_unit']?.toString().trim() ?? '') : ''),
+              (i == 0
+                  ? (details['pricing_unit']?.toString().trim() ?? '')
+                  : ''),
           unitPrice: unitPrice,
           baseSubtotal: base,
           componentCosts: _parseDoubleMap(rawIt['component_costs']),
@@ -312,7 +316,8 @@ OrderBreakdownView extractReliableBreakdown(
   final authoritativeTotal = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
   final snapshot = asJsonMap(order['configuration_snapshot']);
   final details = asJsonMap(order['order_details']);
-  final isCartSnapshot = snapshot['items'] is List && (snapshot['items'] as List).isNotEmpty;
+  final isCartSnapshot =
+      snapshot['items'] is List && (snapshot['items'] as List).isNotEmpty;
 
   if (isCartSnapshot) {
     double baseSum = 0;
@@ -353,8 +358,9 @@ OrderBreakdownView extractReliableBreakdown(
   // Direct single product order or service booking from order_details
   final sub = (details['subtotal'] as num?)?.toDouble();
   final hasTransport = details['has_transportation'] == true;
-  final transportFee =
-      hasTransport ? ((details['transportation_fee'] as num?)?.toDouble() ?? 0.0) : 0.0;
+  final transportFee = hasTransport
+      ? ((details['transportation_fee'] as num?)?.toDouble() ?? 0.0)
+      : 0.0;
   final regPrice = (details['regular_price'] as num?)?.toDouble() ?? 0.0;
   final unitPrice = (details['final_price'] as num?)?.toDouble() ??
       (details['unit_price'] as num?)?.toDouble() ??
@@ -387,7 +393,14 @@ String _formatAddressRaw(dynamic raw) {
   if (full.isNotEmpty) return full;
 
   final parts = <String>[];
-  for (final k in ['address_line1', 'street_area', 'street', 'city', 'state', 'postal_code']) {
+  for (final k in [
+    'address_line1',
+    'street_area',
+    'street',
+    'city',
+    'state',
+    'postal_code'
+  ]) {
     final v = m[k]?.toString().trim() ?? '';
     if (v.isNotEmpty) parts.add(v);
   }

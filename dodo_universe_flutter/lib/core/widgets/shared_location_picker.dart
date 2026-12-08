@@ -47,7 +47,8 @@ class SharedLocationPicker extends StatefulWidget {
     this.initialLng,
     this.initialRadiusKm = 10.0,
     this.showRadiusControl = false,
-    this.searchHint = 'Search locality, area, city or pincode (e.g. Nizampet)...',
+    this.searchHint =
+        'Search locality, area, city or pincode (e.g. Nizampet)...',
     required this.onLocationChanged,
   });
 
@@ -156,7 +157,8 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
       LocationPickResult(
         latitude: _lat,
         longitude: _lng,
-        addressLine1: item.shopBuilding.isNotEmpty ? item.shopBuilding : item.title,
+        addressLine1:
+            item.shopBuilding.isNotEmpty ? item.shopBuilding : item.title,
         addressLine2: item.street,
         city: item.city,
         state: item.state,

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -238,10 +237,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
     final addrObj = rawAddr is Map
         ? Map<String, dynamic>.from(rawAddr)
         : const <String, dynamic>{};
-    final lat =
-        _parseOptionalDouble(addrObj['latitude'] ?? reg['latitude']);
-    final lng =
-        _parseOptionalDouble(addrObj['longitude'] ?? reg['longitude']);
+    final lat = _parseOptionalDouble(addrObj['latitude'] ?? reg['latitude']);
+    final lng = _parseOptionalDouble(addrObj['longitude'] ?? reg['longitude']);
     final radiusKm = _parseOptionalDouble(
       addrObj['coverage_radius_km'] ?? reg['coverage_radius_km'],
     );
@@ -285,7 +282,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppTheme.textPrimary),
+            icon:
+                const Icon(Icons.refresh_rounded, color: AppTheme.textPrimary),
             tooltip: 'Refresh Status',
             onPressed: _checkStatus,
           ),

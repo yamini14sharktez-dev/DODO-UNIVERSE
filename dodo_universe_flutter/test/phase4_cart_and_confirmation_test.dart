@@ -143,7 +143,8 @@ void main() {
       expect(find.text('Deliver to · Site A'), findsOneWidget);
       expect(find.text('Premium Red Clay Bricks'), findsOneWidget);
       // Duplicate Delivery Address TextField is gone
-      expect(find.widgetWithText(TextField, 'Delivery Address *'), findsNothing);
+      expect(
+          find.widgetWithText(TextField, 'Delivery Address *'), findsNothing);
       // Sticky Confirm Order CTA is visible & enabled
       expect(find.text('Confirm Order'), findsOneWidget);
 
@@ -204,7 +205,8 @@ void main() {
                     {
                       'blocking': true,
                       'severity': 'error',
-                      'message': 'Insufficient stock for Premium Red Clay Bricks',
+                      'message':
+                          'Insufficient stock for Premium Red Clay Bricks',
                     },
                   ],
                   'quotes': const [],

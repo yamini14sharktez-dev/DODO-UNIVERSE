@@ -170,9 +170,8 @@ void main() {
       // 2 network images (icon_url & booking_rules.image_url) + fallback icon for Labour
       expect(find.byType(Image), findsNWidgets(2));
       final images = tester.widgetList<Image>(find.byType(Image)).toList();
-      final urls = images
-          .map((img) => (img.image as NetworkImage).url)
-          .toList();
+      final urls =
+          images.map((img) => (img.image as NetworkImage).url).toList();
       expect(
         urls.any((u) => u.endsWith('/bricks.webp')),
         isTrue,

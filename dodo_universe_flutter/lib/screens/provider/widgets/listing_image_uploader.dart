@@ -19,8 +19,7 @@ class ListingImageUploader extends StatefulWidget {
       onPersistReplace;
   final Future<List<String>> Function(int index, String removedUrl)?
       onPersistRemove;
-  final Future<List<String>> Function(List<String> reordered)?
-      onPersistReorder;
+  final Future<List<String>> Function(List<String> reordered)? onPersistReorder;
 
   const ListingImageUploader({
     super.key,
@@ -442,9 +441,8 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isCover
-                        ? AppTheme.primaryGreen
-                        : Colors.grey.shade300,
+                    color:
+                        isCover ? AppTheme.primaryGreen : Colors.grey.shade300,
                     width: isCover ? 1.5 : 1,
                   ),
                 ),

@@ -337,9 +337,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
 
     final addrLabel = _activeAddress?['label']?.toString().trim() ?? '';
     final addrCity = _activeAddress?['city']?.toString().trim() ?? '';
-    final addrSummary =
-        [if (addrLabel.isNotEmpty) addrLabel, if (addrCity.isNotEmpty) addrCity]
-            .join(' • ');
+    final addrSummary = [
+      if (addrLabel.isNotEmpty) addrLabel,
+      if (addrCity.isNotEmpty) addrCity
+    ].join(' • ');
 
     final Color bannerBg;
     final Color bannerBorder;
@@ -521,7 +522,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
           controller: _searchCtrl,
           onChanged: (v) => setState(() => _localQuery = v.trim()),
           decoration: InputDecoration(
-            hintText: 'Search inside ${_vendor['business_name'] ?? "this business"}...',
+            hintText:
+                'Search inside ${_vendor['business_name'] ?? "this business"}...',
             prefixIcon:
                 const Icon(Icons.search_rounded, color: AppTheme.primaryGreen),
             suffixIcon: _localQuery.isNotEmpty
@@ -692,7 +694,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                   ),
                   onPressed: () =>
                       setState(() => _selectedVendorCategoryId = null),
-                  child: const Text('All Groups', style: TextStyle(fontSize: 12)),
+                  child:
+                      const Text('All Groups', style: TextStyle(fontSize: 12)),
                 ),
               ],
             ],
@@ -746,8 +749,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               runSpacing: 8,
               children: [
                 ...childLevelNodes.map((node) {
-                  final subtreeIds =
-                      collectVendorCategorySubtreeIds(_vendorCategories, node.id);
+                  final subtreeIds = collectVendorCategorySubtreeIds(
+                      _vendorCategories, node.id);
                   final count = _listings
                       .where((l) => subtreeIds
                           .contains(l['vendor_category_id']?.toString() ?? ''))
@@ -756,7 +759,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       _matchedVendorCategoryIds.contains(node.id);
                   final selected = _selectedVendorCategoryId == node.id;
                   return ChoiceChip(
-                    label: Text(count > 0 ? '${node.name} ($count)' : node.name),
+                    label:
+                        Text(count > 0 ? '${node.name} ($count)' : node.name),
                     selected: selected,
                     selectedColor: AppTheme.primaryGreen,
                     backgroundColor: isMatchedNode
@@ -805,7 +809,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   Widget _buildListingCard(Map<String, dynamic> item) {
     final title = item['title']?.toString() ?? 'Listing';
     final catName = item['category_name']?.toString() ?? '';
-    final type = item['listing_type']?.toString().toLowerCase() ?? 'direct_order';
+    final type =
+        item['listing_type']?.toString().toLowerCase() ?? 'direct_order';
     final isService = type.contains('service') || type == 'bookable_service';
     final finP = (item['final_price'] as num?)?.toDouble();
     final regP = (item['regular_price'] as num?)?.toDouble();
@@ -902,10 +907,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       ),
                     ],
                     if ((item['vendor_category_path'] ??
-                            item['vendor_category_name'])
-                        ?.toString()
-                        .trim()
-                        .isNotEmpty ==
+                                item['vendor_category_name'])
+                            ?.toString()
+                            .trim()
+                            .isNotEmpty ==
                         true) ...[
                       const SizedBox(height: 4),
                       Container(
@@ -1073,78 +1078,80 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     child: ResponsiveContainer(
-                    maxWidth: 1240,
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildVendorProfileHeader(),
-                        const SizedBox(height: 16),
-                        _buildFiltersRow(),
-                        const SizedBox(height: 16),
-                        if (visible.isEmpty)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(28),
-                            decoration: BoxDecoration(
-                              color: AppTheme.surfaceWhite,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppTheme.borderSubtle),
-                            ),
-                            child: Center(
-                              child: Column(
-                                children: [
-                                  const Text(
-                                    'No matching offerings found for this filter.',
-                                    style: TextStyle(
-                                        color: AppTheme.textSecondary),
-                                  ),
-                                  if (_onlyMatched ||
-                                      _selectedCategoryId != null ||
-                                      _selectedVendorCategoryId != null ||
-                                      _localQuery.isNotEmpty) ...[
-                                    const SizedBox(height: 10),
-                                    TextButton(
-                                      onPressed: () {
-                                        _searchCtrl.clear();
-                                        setState(() {
-                                          _onlyMatched = false;
-                                          _selectedCategoryId = null;
-                                          _selectedVendorCategoryId = null;
-                                          _localQuery = '';
-                                        });
-                                      },
-                                      child: const Text('Show All Offerings'),
-                                    ),
-                                  ],
-                                ],
+                      maxWidth: 1240,
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildVendorProfileHeader(),
+                          const SizedBox(height: 16),
+                          _buildFiltersRow(),
+                          const SizedBox(height: 16),
+                          if (visible.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(28),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surfaceWhite,
+                                borderRadius: BorderRadius.circular(14),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
                               ),
-                            ),
-                          )
-                        else
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final cols = constraints.maxWidth >= 900 ? 2 : 1;
-                              return GridView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: visible.length,
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: cols,
-                                  crossAxisSpacing: 14,
-                                  mainAxisSpacing: 14,
-                                  mainAxisExtent: 230,
+                              child: Center(
+                                child: Column(
+                                  children: [
+                                    const Text(
+                                      'No matching offerings found for this filter.',
+                                      style: TextStyle(
+                                          color: AppTheme.textSecondary),
+                                    ),
+                                    if (_onlyMatched ||
+                                        _selectedCategoryId != null ||
+                                        _selectedVendorCategoryId != null ||
+                                        _localQuery.isNotEmpty) ...[
+                                      const SizedBox(height: 10),
+                                      TextButton(
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          setState(() {
+                                            _onlyMatched = false;
+                                            _selectedCategoryId = null;
+                                            _selectedVendorCategoryId = null;
+                                            _localQuery = '';
+                                          });
+                                        },
+                                        child: const Text('Show All Offerings'),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                itemBuilder: (_, i) =>
-                                    _buildListingCard(visible[i]),
-                              );
-                            },
-                          ),
-                      ],
+                              ),
+                            )
+                          else
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cols =
+                                    constraints.maxWidth >= 900 ? 2 : 1;
+                                return GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: visible.length,
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 14,
+                                    mainAxisExtent: 230,
+                                  ),
+                                  itemBuilder: (_, i) =>
+                                      _buildListingCard(visible[i]),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 ),
     );
   }

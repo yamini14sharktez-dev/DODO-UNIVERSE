@@ -94,21 +94,25 @@ class LocationGeocodingService {
       final res = await GoAuthService.instance.apiClient
           .searchLocations(trimmed, limit: limit);
       if (res is List) {
-        final mapped = res.whereType<Map>().map((item) {
-          final m = Map<String, dynamic>.from(item);
-          return LocationSuggestion(
-            title: m['title']?.toString() ?? trimmed,
-            subtitle: m['subtitle']?.toString() ?? '',
-            shopBuilding: m['shop_building']?.toString() ?? '',
-            street: m['street']?.toString() ?? '',
-            city: m['city']?.toString() ?? '',
-            state: m['state']?.toString() ?? '',
-            pinCode: m['pin_code']?.toString() ?? '',
-            country: m['country']?.toString() ?? 'India',
-            lat: (m['latitude'] as num?)?.toDouble() ?? 0.0,
-            lng: (m['longitude'] as num?)?.toDouble() ?? 0.0,
-          );
-        }).where((s) => s.lat != 0.0 && s.lng != 0.0).toList();
+        final mapped = res
+            .whereType<Map>()
+            .map((item) {
+              final m = Map<String, dynamic>.from(item);
+              return LocationSuggestion(
+                title: m['title']?.toString() ?? trimmed,
+                subtitle: m['subtitle']?.toString() ?? '',
+                shopBuilding: m['shop_building']?.toString() ?? '',
+                street: m['street']?.toString() ?? '',
+                city: m['city']?.toString() ?? '',
+                state: m['state']?.toString() ?? '',
+                pinCode: m['pin_code']?.toString() ?? '',
+                country: m['country']?.toString() ?? 'India',
+                lat: (m['latitude'] as num?)?.toDouble() ?? 0.0,
+                lng: (m['longitude'] as num?)?.toDouble() ?? 0.0,
+              );
+            })
+            .where((s) => s.lat != 0.0 && s.lng != 0.0)
+            .toList();
 
         _searchCache[cacheKey] =
             _CachedSearch(mapped, DateTime.now().add(_cacheTtl));
@@ -132,39 +136,42 @@ class LocationGeocodingService {
     }
 
     final list = jsonDecode(response.body) as List<dynamic>;
-    final mapped = list.map((raw) {
-      final item = raw as Map<String, dynamic>;
-      final addr = item['address'] as Map<String, dynamic>? ?? {};
-      final disp = item['display_name']?.toString() ?? '';
-      final name = item['name']?.toString().trim() ?? '';
-      final title = name.isNotEmpty
-          ? name
-          : (disp.isNotEmpty ? disp.split(',').first.trim() : trimmed);
-      final locality = addr['suburb'] ??
-          addr['neighbourhood'] ??
-          addr['road'] ??
-          addr['quarter'] ??
-          '';
-      final city = addr['city'] ??
-          addr['town'] ??
-          addr['village'] ??
-          addr['state_district'] ??
-          addr['county'] ??
-          '';
-      final state = addr['state'] ?? '';
-      final pinCode = addr['postcode'] ?? '';
-      return LocationSuggestion(
-        title: title,
-        subtitle: disp,
-        street: locality.toString(),
-        city: city.toString(),
-        state: state.toString(),
-        pinCode: pinCode.toString(),
-        country: addr['country']?.toString() ?? 'India',
-        lat: double.tryParse(item['lat']?.toString() ?? '') ?? 0.0,
-        lng: double.tryParse(item['lon']?.toString() ?? '') ?? 0.0,
-      );
-    }).where((s) => s.lat != 0.0 && s.lng != 0.0).toList();
+    final mapped = list
+        .map((raw) {
+          final item = raw as Map<String, dynamic>;
+          final addr = item['address'] as Map<String, dynamic>? ?? {};
+          final disp = item['display_name']?.toString() ?? '';
+          final name = item['name']?.toString().trim() ?? '';
+          final title = name.isNotEmpty
+              ? name
+              : (disp.isNotEmpty ? disp.split(',').first.trim() : trimmed);
+          final locality = addr['suburb'] ??
+              addr['neighbourhood'] ??
+              addr['road'] ??
+              addr['quarter'] ??
+              '';
+          final city = addr['city'] ??
+              addr['town'] ??
+              addr['village'] ??
+              addr['state_district'] ??
+              addr['county'] ??
+              '';
+          final state = addr['state'] ?? '';
+          final pinCode = addr['postcode'] ?? '';
+          return LocationSuggestion(
+            title: title,
+            subtitle: disp,
+            street: locality.toString(),
+            city: city.toString(),
+            state: state.toString(),
+            pinCode: pinCode.toString(),
+            country: addr['country']?.toString() ?? 'India',
+            lat: double.tryParse(item['lat']?.toString() ?? '') ?? 0.0,
+            lng: double.tryParse(item['lon']?.toString() ?? '') ?? 0.0,
+          );
+        })
+        .where((s) => s.lat != 0.0 && s.lng != 0.0)
+        .toList();
 
     _searchCache[cacheKey] =
         _CachedSearch(mapped, DateTime.now().add(_cacheTtl));

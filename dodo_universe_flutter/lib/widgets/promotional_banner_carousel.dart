@@ -42,8 +42,7 @@ class PromotionalBannerModel {
       subtitle: json['subtitle']?.toString().trim(),
       buttonText: json['button_text']?.toString().trim(),
       destinationType: json['destination_type']?.toString().trim() ?? 'none',
-      destinationCategoryId:
-          json['destination_category_id']?.toString().trim(),
+      destinationCategoryId: json['destination_category_id']?.toString().trim(),
       destinationCategoryName:
           json['destination_category_name']?.toString().trim(),
       displayOrder: (json['display_order'] as num?)?.toInt() ?? 0,
@@ -137,7 +136,9 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
     }
     final seconds = widget.config.rotationIntervalSeconds.clamp(2, 60);
     _autoRotateTimer = Timer.periodic(Duration(seconds: seconds), (_) {
-      if (!mounted || widget.banners.length <= 1 || !_pageController.hasClients) {
+      if (!mounted ||
+          widget.banners.length <= 1 ||
+          !_pageController.hasClients) {
         return;
       }
       final next = (_currentIndex + 1) % widget.banners.length;
@@ -157,8 +158,8 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
 
   void _goToManualPage(int delta) {
     if (widget.banners.length <= 1) return;
-    final next = (_currentIndex + delta + widget.banners.length) %
-        widget.banners.length;
+    final next =
+        (_currentIndex + delta + widget.banners.length) % widget.banners.length;
     _animateToPage(next);
     _syncAutoRotateTimer();
   }
@@ -400,9 +401,8 @@ class _BannerSlide extends StatelessWidget {
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w800,
-                                    fontSize: isDesktop
-                                        ? 22
-                                        : (isTablet ? 18 : 15),
+                                    fontSize:
+                                        isDesktop ? 22 : (isTablet ? 18 : 15),
                                     height: 1.2,
                                   ),
                                 ),

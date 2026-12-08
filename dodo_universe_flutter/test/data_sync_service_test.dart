@@ -99,7 +99,8 @@ void main() {
       expect(sync.inFlightCount, 0);
     });
 
-    test('tracks dirty topics, enforces passive cooldown, and clears cooldown on invalidate',
+    test(
+        'tracks dirty topics, enforces passive cooldown, and clears cooldown on invalidate',
         () {
       var now = DateTime(2026, 12, 7, 10, 0, 0);
       final sync = DataSyncService(clock: () => now);
@@ -306,7 +307,8 @@ void main() {
         }),
       );
 
-      api.setTokens(accessToken: 'expired-token', refreshToken: 'valid-refresh');
+      api.setTokens(
+          accessToken: 'expired-token', refreshToken: 'valid-refresh');
 
       // Fire 3 concurrent requests while access token is expired
       final results = await Future.wait([

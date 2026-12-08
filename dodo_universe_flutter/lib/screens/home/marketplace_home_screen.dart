@@ -54,8 +54,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
   String? _error;
 
   @override
-  Set<SyncTopic> get syncTopics =>
-      const {SyncTopic.home, SyncTopic.addresses};
+  Set<SyncTopic> get syncTopics => const {SyncTopic.home, SyncTopic.addresses};
 
   @override
   Duration get passiveRefreshCooldown => const Duration(seconds: 60);
@@ -367,8 +366,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                   itemBuilder: (context, index) {
                     final cat = items[index];
                     final name = cat['name']?.toString() ?? 'Service';
-                    final options =
-                        (cat['option_count'] as num?)?.toInt() ?? 0;
+                    final options = (cat['option_count'] as num?)?.toInt() ?? 0;
 
                     return SizedBox(
                       width: cardWidth,
@@ -518,8 +516,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                     title: 'Popular Services',
                     items: _popularServices,
                     scrollController: _popularServicesCtrl,
-                    scrollButtonKey:
-                        const Key('popular_services_scroll_right'),
+                    scrollButtonKey: const Key('popular_services_scroll_right'),
                     isDesktop: isDesktop,
                     isTablet: isTablet,
                     onTapItem: (cat) {

@@ -696,10 +696,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
         text: existingAddress?['state']?.toString() ?? '');
     final postalCtrl = TextEditingController(
         text: existingAddress?['postal_code']?.toString() ?? '');
-    double? selectedLat =
-        (existingAddress?['latitude'] as num?)?.toDouble();
-    double? selectedLng =
-        (existingAddress?['longitude'] as num?)?.toDouble();
+    double? selectedLat = (existingAddress?['latitude'] as num?)?.toDouble();
+    double? selectedLng = (existingAddress?['longitude'] as num?)?.toDouble();
     bool isDefault =
         existingAddress?['is_default'] == true || _addresses.isEmpty;
     bool isSaving = false;

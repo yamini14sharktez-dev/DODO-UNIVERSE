@@ -74,7 +74,8 @@ void main() {
             'vendor_count': 0,
           },
         ];
-    final defaultPopularServices = popularServices ?? const <Map<String, dynamic>>[];
+    final defaultPopularServices =
+        popularServices ?? const <Map<String, dynamic>>[];
 
     final mockHttp = MockClient((request) async {
       final path = request.url.path;
@@ -293,12 +294,12 @@ void main() {
       expect(find.text('1 option'), findsOneWidget);
 
       if (isDesktop) {
-        expect(find.byKey(const Key('our_services_scroll_right')),
-            findsOneWidget);
+        expect(
+            find.byKey(const Key('our_services_scroll_right')), findsOneWidget);
         expect(find.byType(MarketplaceFooter), findsOneWidget);
       } else {
-        expect(find.byKey(const Key('our_services_scroll_right')),
-            findsNothing);
+        expect(
+            find.byKey(const Key('our_services_scroll_right')), findsNothing);
         expect(find.byType(MarketplaceFooter), findsNothing);
       }
     }

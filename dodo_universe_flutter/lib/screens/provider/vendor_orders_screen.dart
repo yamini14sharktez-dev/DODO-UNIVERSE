@@ -114,7 +114,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
       if (match != null) {
         _openOrderDetails(match);
       } else {
-        final shortId = targetId.length > 8 ? targetId.substring(0, 8) : targetId;
+        final shortId =
+            targetId.length > 8 ? targetId.substring(0, 8) : targetId;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -390,15 +391,15 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
         onStatusChanged: () {
           Navigator.pop(ctx);
           DataSyncService.instance.invalidate(const [
-          SyncTopic.vendorOrders,
-          SyncTopic.vendorOverview,
-          SyncTopic.vendorListings,
-          SyncTopic.vendorWallet,
-          SyncTopic.orders,
-          SyncTopic.orderDetail,
-          SyncTopic.notifications,
-        ]);
-        _loadOrders(isBackground: true);
+            SyncTopic.vendorOrders,
+            SyncTopic.vendorOverview,
+            SyncTopic.vendorListings,
+            SyncTopic.vendorWallet,
+            SyncTopic.orders,
+            SyncTopic.orderDetail,
+            SyncTopic.notifications,
+          ]);
+          _loadOrders(isBackground: true);
         },
       ),
     );
@@ -648,8 +649,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
         .split('.')
         .first;
     final booking = asJsonMap(order['booking']);
-    final isBooking =
-        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final isBooking = booking.isNotEmpty ||
+        order['order_type']?.toString() == 'service_booking';
     final bookingId = booking['id']?.toString() ?? '';
     final bookingStatus = booking['booking_status']?.toString() ?? '';
     final effectiveFrom =
@@ -928,8 +929,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
         ? _fullDetails!['order'] as Map<String, dynamic>
         : widget.order;
     final booking = asJsonMap(_fullDetails?['booking'] ?? order['booking']);
-    final isBooking =
-        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final isBooking = booking.isNotEmpty ||
+        order['order_type']?.toString() == 'service_booking';
     final bookingId = booking['id']?.toString() ?? '';
     final bookingStatus = booking['booking_status']?.toString() ?? '';
     final orderId = order['id']?.toString() ?? '';
@@ -969,8 +970,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
     final customerPhone = order['customer_phone']?.toString() ?? '';
     final components = (_fullDetails?['components'] as List<dynamic>?) ?? [];
     final booking = asJsonMap(_fullDetails?['booking'] ?? order['booking']);
-    final isBooking =
-        booking.isNotEmpty || order['order_type']?.toString() == 'service_booking';
+    final isBooking = booking.isNotEmpty ||
+        order['order_type']?.toString() == 'service_booking';
     final deliveryAddress = extractOrderOrBookingAddress(
         order, booking.isNotEmpty ? booking : null);
     final payment = extractOrderPaymentInfo(order);
@@ -1085,7 +1086,9 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                             if (customerPhone.isNotEmpty)
                               _buildInfoRow('Contact Phone', customerPhone),
                             _buildInfoRow(
-                              isBooking ? 'Service Address' : 'Delivery Address',
+                              isBooking
+                                  ? 'Service Address'
+                                  : 'Delivery Address',
                               deliveryAddress,
                             ),
                             if (order['customer_notes'] != null &&
@@ -1236,8 +1239,10 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           children: [
                             _buildInfoRow(
                                 'Order Total', '₹${total.toStringAsFixed(2)}'),
-                            _buildInfoRow('Payment Method', payment.methodLabel),
-                            _buildInfoRow('Payment Status', payment.statusLabel),
+                            _buildInfoRow(
+                                'Payment Method', payment.methodLabel),
+                            _buildInfoRow(
+                                'Payment Status', payment.statusLabel),
                           ],
                         ),
                       ),
@@ -1354,8 +1359,7 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
               ),
             ] else if (isBooking &&
                 (currentStatus == 'in_service' ||
-                    booking['booking_status']?.toString() ==
-                        'in_service')) ...[
+                    booking['booking_status']?.toString() == 'in_service')) ...[
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryGreen),

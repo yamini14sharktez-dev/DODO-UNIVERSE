@@ -71,7 +71,8 @@ void main() {
         isDefault: false,
         existingFullAddress: 'Plot 42, Jubilee Hills, Hyderabad, 500033',
       );
-      expect(edited['full_address'], 'Plot 42, Jubilee Hills, Hyderabad, 500033');
+      expect(
+          edited['full_address'], 'Plot 42, Jubilee Hills, Hyderabad, 500033');
       expect(edited['latitude'], 17.43);
 
       final invalidCoords = ApiClient.buildCustomerAddressPayload(
@@ -111,7 +112,10 @@ void main() {
           if (req.method == 'GET' &&
               req.url.path == '/api/v1/customer/addresses') {
             return http.Response(
-              jsonEncode({'success': true, 'data': {'items': serverAddresses}}),
+              jsonEncode({
+                'success': true,
+                'data': {'items': serverAddresses}
+              }),
               200,
             );
           }
@@ -137,15 +141,17 @@ void main() {
               201,
             );
           }
-          if (req.method == 'PUT' &&
-              req.url.path.endsWith('/default')) {
+          if (req.method == 'PUT' && req.url.path.endsWith('/default')) {
             setDefaultCount++;
             final id = req.url.path.split('/')[5];
             for (final a in serverAddresses) {
               a['is_default'] = a['id'] == id;
             }
             return http.Response(
-              jsonEncode({'success': true, 'data': {'updated': true}}),
+              jsonEncode({
+                'success': true,
+                'data': {'updated': true}
+              }),
               200,
             );
           }
@@ -231,14 +237,20 @@ void main() {
         httpClient: MockClient((req) async {
           if (req.method == 'GET') {
             return http.Response(
-              jsonEncode({'success': true, 'data': {'items': []}}),
+              jsonEncode({
+                'success': true,
+                'data': {'items': []}
+              }),
               200,
             );
           }
           return http.Response(
             jsonEncode({
               'success': false,
-              'error': {'code': 'VALIDATION_ERROR', 'message': 'DB rejected row'}
+              'error': {
+                'code': 'VALIDATION_ERROR',
+                'message': 'DB rejected row'
+              }
             }),
             400,
           );

@@ -792,7 +792,8 @@ class ApiClient {
   }
 
   Future<dynamic> getPublicCatalogCategories() async {
-    return await get('/api/v1/catalog/categories', queryParams: {'flat': 'true'});
+    return await get('/api/v1/catalog/categories',
+        queryParams: {'flat': 'true'});
   }
 
   Future<dynamic> getCatalogListings() async {
@@ -866,9 +867,7 @@ class ApiClient {
       params['lat'] = lat.toString();
       params['lng'] = lng.toString();
     }
-    final qs = params.isEmpty
-        ? ''
-        : '?${Uri(queryParameters: params).query}';
+    final qs = params.isEmpty ? '' : '?${Uri(queryParameters: params).query}';
     return await get('/api/v1/catalog/vendors$qs');
   }
 
@@ -914,7 +913,8 @@ class ApiClient {
       params['lat'] = lat.toString();
       params['lng'] = lng.toString();
     }
-    return await get('/api/v1/catalog/search?${Uri(queryParameters: params).query}');
+    return await get(
+        '/api/v1/catalog/search?${Uri(queryParameters: params).query}');
   }
 
   Future<dynamic> placeProductOrder(Map<String, dynamic> body) async {

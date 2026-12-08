@@ -215,7 +215,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Vendor Catalog  ›  Electrician Services'), findsOneWidget);
+    expect(
+        find.text('Vendor Catalog  ›  Electrician Services'), findsOneWidget);
     expect(find.text('1 vendor available'), findsOneWidget);
     expect(find.text('Mandula Electricals'), findsOneWidget);
     expect(find.text('Hyderabad'), findsOneWidget);

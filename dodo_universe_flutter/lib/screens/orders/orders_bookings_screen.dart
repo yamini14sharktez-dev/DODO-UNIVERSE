@@ -26,7 +26,9 @@ class OrdersBookingsScreen extends StatefulWidget {
 }
 
 class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
-    with SingleTickerProviderStateMixin, AutoRefreshMixin<OrdersBookingsScreen> {
+    with
+        SingleTickerProviderStateMixin,
+        AutoRefreshMixin<OrdersBookingsScreen> {
   late TabController _tabController;
   ApiClient get _api => GoAuthService.instance.apiClient;
 
@@ -137,22 +139,20 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
   }
 
   List<Map<String, dynamic>> get _productOrders => _allOrders
-      .whereType<Map>()
-      .map((e) => Map<String, dynamic>.from(e))
-      .where((o) {
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((o) {
         final type = (o['order_type'] ?? 'product_order').toString();
         return type != 'service_booking' && o['booking'] == null;
-      })
-      .toList();
+      }).toList();
 
   List<Map<String, dynamic>> get _serviceBookings => _allOrders
-      .whereType<Map>()
-      .map((e) => Map<String, dynamic>.from(e))
-      .where((o) {
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((o) {
         final type = (o['order_type'] ?? '').toString();
         return type == 'service_booking' || o['booking'] != null;
-      })
-      .toList();
+      }).toList();
 
   bool _matchesFilterAndSearch(
     Map<String, dynamic> order, {
@@ -205,8 +205,7 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final vendor = extractVendorBusinessName(order).toLowerCase();
     final title = (order['listing_title']?.toString() ?? '').toLowerCase();
     final items = extractOrderItems(order);
-    final anyItemMatch =
-        items.any((it) => it.title.toLowerCase().contains(q));
+    final anyItemMatch = items.any((it) => it.title.toLowerCase().contains(q));
 
     return id.contains(q) ||
         shortRef.contains(q) ||
@@ -274,9 +273,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   fontSize: 13,
                 ),
                 side: BorderSide(
-                  color: selected
-                      ? AppTheme.primaryGreen
-                      : AppTheme.borderSubtle,
+                  color:
+                      selected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
                 ),
                 backgroundColor: AppTheme.surfaceWhite,
                 onSelected: (_) {
@@ -460,8 +458,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(
-                  bookingId != null ? 'Booking cancelled.' : 'Order cancelled.'),
+              content: Text(bookingId != null
+                  ? 'Booking cancelled.'
+                  : 'Order cancelled.'),
             ),
           );
           _loadOrders();
@@ -733,7 +732,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           ? const VendorOrdersScreen(isEmbedded: true)
           : _isLoading
               ? const Center(
-                  child: CircularProgressIndicator(color: AppTheme.primaryGreen),
+                  child:
+                      CircularProgressIndicator(color: AppTheme.primaryGreen),
                 )
               : _error != null
                   ? Center(
@@ -776,11 +776,10 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final filters = isBooking ? _bookingFilters : _productFilters;
     final activeFilterLabel = _selectedStatusFilter == 'all'
         ? null
-        : filters
-            .firstWhere(
-              (f) => f['key'] == _selectedStatusFilter,
-              orElse: () => {'label': _selectedStatusFilter},
-            )['label'];
+        : filters.firstWhere(
+            (f) => f['key'] == _selectedStatusFilter,
+            orElse: () => {'label': _selectedStatusFilter},
+          )['label'];
 
     return Container(
       color: AppTheme.surfaceWhite,
@@ -989,7 +988,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     final shortRef =
         orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId;
     final booking = asJsonMap(order['booking']);
-    final orderStatus = (order['status']?.toString() ?? 'pending').toLowerCase();
+    final orderStatus =
+        (order['status']?.toString() ?? 'pending').toLowerCase();
     final bookingStatus =
         (booking['booking_status']?.toString() ?? '').toLowerCase();
     final effectiveStatus = isBooking
@@ -1301,8 +1301,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                         isBooking && bookingStatus.isNotEmpty
                             ? bookingStatus
                             : orderStatus,
-                        bookingId:
-                            isBooking && bookingId.isNotEmpty ? bookingId : null,
+                        bookingId: isBooking && bookingId.isNotEmpty
+                            ? bookingId
+                            : null,
                       ),
                     ),
                   )

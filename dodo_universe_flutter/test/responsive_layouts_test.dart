@@ -183,7 +183,8 @@ void main() {
     expect(find.byKey(const Key('header_location_selector')), findsOneWidget);
     expect(find.text('Set location'), findsOneWidget);
     expect(find.byKey(const Key('desktop_header_search')), findsOneWidget);
-    expect(find.byKey(const Key('header_notifications_button')), findsOneWidget);
+    expect(
+        find.byKey(const Key('header_notifications_button')), findsOneWidget);
     expect(find.byKey(const Key('header_cart_button')), findsOneWidget);
     expect(find.byKey(const Key('header_profile_menu_button')), findsOneWidget);
     // Logout must be inside Profile dropdown, not standalone in header

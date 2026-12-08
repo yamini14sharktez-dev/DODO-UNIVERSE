@@ -38,14 +38,19 @@ void main() {
             return http.Response(
               jsonEncode({
                 'success': true,
-                'data': {'items': [savedAddr]},
+                'data': {
+                  'items': [savedAddr]
+                },
               }),
               200,
             );
           }
           if (req.url.path.endsWith('/default') && req.method == 'PUT') {
             return http.Response(
-              jsonEncode({'success': true, 'data': {'updated': true}}),
+              jsonEncode({
+                'success': true,
+                'data': {'updated': true}
+              }),
               200,
             );
           }
@@ -120,8 +125,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Unverified state shows unverified notice and both approved vendors.
-      expect(
-          find.textContaining('No delivery coordinates selected'),
+      expect(find.textContaining('No delivery coordinates selected'),
           findsOneWidget);
       expect(find.text('Yamini Traders'), findsOneWidget);
       expect(find.text('Far Bricks Co'), findsOneWidget);

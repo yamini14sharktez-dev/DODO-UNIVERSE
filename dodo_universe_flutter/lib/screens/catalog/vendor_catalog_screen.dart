@@ -124,8 +124,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
 
       final counts = <String, int>{};
       if (vendorRes['category_vendor_counts'] is Map) {
-        for (final e
-            in (vendorRes['category_vendor_counts'] as Map).entries) {
+        for (final e in (vendorRes['category_vendor_counts'] as Map).entries) {
           final v = (e.value as num?)?.toInt();
           if (v != null) counts[e.key.toString()] = v;
         }
@@ -544,7 +543,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
     );
   }
 
-  Widget _priceChip(String label, String value) { 
+  Widget _priceChip(String label, String value) {
     final selected = _pricePreset == value;
     return ChoiceChip(
       label: Text(label),
@@ -973,8 +972,8 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(_error!,
-                                  style:
-                                      const TextStyle(color: AppTheme.errorRed)),
+                                  style: const TextStyle(
+                                      color: AppTheme.errorRed)),
                               const SizedBox(height: 12),
                               ElevatedButton(
                                 onPressed: _loadData,
@@ -989,34 +988,36 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                           child: SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             padding: const EdgeInsets.all(20),
-                          child: isDesktop
-                              ? Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    SizedBox(
-                                      width: 250,
-                                      child: _buildFilterPanel(),
-                                    ),
-                                    const SizedBox(width: 24),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          _buildCategoryDrilldownBar(),
-                                          _buildVendorGrid(width),
-                                        ],
+                            child: isDesktop
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        width: 250,
+                                        child: _buildFilterPanel(),
                                       ),
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _buildCategoryDrilldownBar(),
-                                    _buildVendorGrid(width),
-                                  ],
-                                ),
+                                      const SizedBox(width: 24),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _buildCategoryDrilldownBar(),
+                                            _buildVendorGrid(width),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _buildCategoryDrilldownBar(),
+                                      _buildVendorGrid(width),
+                                    ],
+                                  ),
                           ),
                         ),
             ),

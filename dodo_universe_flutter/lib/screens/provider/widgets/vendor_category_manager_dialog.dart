@@ -115,8 +115,7 @@ class _VendorCategoryManagerDialogState
       mainServiceId: mainId,
       excludeSubtreeRootIds: excludedIds,
     );
-    if (parentId != null &&
-        parentOptions.every((opt) => opt.id != parentId)) {
+    if (parentId != null && parentOptions.every((opt) => opt.id != parentId)) {
       parentId = null;
     }
 
@@ -276,7 +275,8 @@ class _VendorCategoryManagerDialogState
       final descendantCount = (subtreeIds.length - 1).clamp(0, 9999);
       final affectedListings = widget.listings
           .whereType<Map>()
-          .where((l) => subtreeIds.contains(l['vendor_category_id']?.toString() ?? ''))
+          .where((l) =>
+              subtreeIds.contains(l['vendor_category_id']?.toString() ?? ''))
           .length;
       final hasChildrenOrListings = descendantCount > 0 || affectedListings > 0;
 
@@ -320,7 +320,8 @@ class _VendorCategoryManagerDialogState
                 ],
                 const Text(
                   'No categories, listings, or historical orders will be deleted. You can restore this category anytime from the Archived filter.',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
+                  style:
+                      TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
                 ),
               ],
             ),
@@ -622,174 +623,166 @@ class _VendorCategoryManagerDialogState
                                                     ),
                                                   ),
                                                 ),
-                                                  if (!node.isActive) ...[
-                                                    const SizedBox(width: 6),
-                                                    Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 1),
-                                                      decoration: BoxDecoration(
+                                                if (!node.isActive) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1),
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          Colors.amber.shade100,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4),
+                                                    ),
+                                                    child: Text(
+                                                      'Archived',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w600,
                                                         color: Colors
-                                                            .amber.shade100,
-                                                        borderRadius:
-                                                            BorderRadius
-                                                                .circular(4),
-                                                      ),
-                                                      child: Text(
-                                                        'Archived',
-                                                        style: TextStyle(
-                                                          fontSize: 10,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                          color: Colors
-                                                              .amber.shade900,
-                                                        ),
+                                                            .amber.shade900,
                                                       ),
                                                     ),
-                                                  ],
+                                                  ),
                                                 ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              _visibilityFilter == 'archived' &&
+                                                      node.depth > 0
+                                                  ? '${node.path} • $listingCnt listing${listingCnt == 1 ? '' : 's'}'
+                                                  : '$listingCnt listing${listingCnt == 1 ? '' : 's'}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppTheme.textSecondary,
                                               ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                _visibilityFilter == 'archived' &&
-                                                        node.depth > 0
-                                                    ? '${node.path} • $listingCnt listing${listingCnt == 1 ? '' : 's'}'
-                                                    : '$listingCnt listing${listingCnt == 1 ? '' : 's'}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppTheme.textSecondary,
-                                                ),
-                                              ),
+                                            ),
                                           ],
                                         ),
                                       ),
-                                        Wrap(
-                                          spacing: 2,
-                                          children: [
-                                            if (node.isActive &&
-                                                siblingsTotal > 1) ...[
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons.arrow_upward_rounded,
-                                                    size: 17),
-                                                tooltip: 'Move Up',
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () =>
-                                                        _moveSibling(node, -1),
-                                              ),
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons
-                                                        .arrow_downward_rounded,
-                                                    size: 17),
-                                                tooltip: 'Move Down',
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () =>
-                                                        _moveSibling(node, 1),
-                                              ),
-                                            ],
-                                            if (node.isActive &&
-                                                widget.onAddListingInCategory !=
-                                                    null)
-                                              TextButton.icon(
-                                                icon: const Icon(
-                                                    Icons.add_box_outlined,
-                                                    size: 15,
-                                                    color:
-                                                        AppTheme.primaryGreen),
-                                                label: const Text('Add Listing',
-                                                    style: TextStyle(
-                                                        fontSize: 12,
-                                                        color: AppTheme
-                                                            .primaryGreenDark)),
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () {
-                                                        Navigator.pop(
-                                                            context, false);
-                                                        widget
-                                                            .onAddListingInCategory!(
-                                                                node);
-                                                      },
-                                              ),
-                                            if (node.isActive)
-                                              TextButton.icon(
-                                                icon: const Icon(
-                                                    Icons
-                                                        .create_new_folder_outlined,
-                                                    size: 15),
-                                                label: const Text('Subgroup',
-                                                    style: TextStyle(
-                                                        fontSize: 12)),
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () =>
-                                                        _openCreateOrEditModal(
-                                                          initialParentId:
-                                                              node.id,
-                                                        ),
-                                              ),
-                                            if (node.isActive)
-                                              IconButton(
-                                                icon: Icon(
-                                                    Icons.archive_outlined,
-                                                    size: 17,
-                                                    color:
-                                                        Colors.amber.shade800),
-                                                tooltip: 'Archive Group',
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () =>
-                                                        _confirmArchiveOrRestore(
-                                                            node),
-                                              )
-                                            else
-                                              TextButton.icon(
-                                                icon: const Icon(
-                                                    Icons.unarchive_outlined,
-                                                    size: 15,
-                                                    color:
-                                                        AppTheme.primaryGreen),
-                                                label: const Text('Restore',
-                                                    style: TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: AppTheme
-                                                            .primaryGreenDark)),
-                                                onPressed: _busy
-                                                    ? null
-                                                    : () =>
-                                                        _confirmArchiveOrRestore(
-                                                            node),
-                                              ),
+                                      Wrap(
+                                        spacing: 2,
+                                        children: [
+                                          if (node.isActive &&
+                                              siblingsTotal > 1) ...[
                                             IconButton(
                                               icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 17,
-                                                  color: Colors.blueGrey),
-                                              tooltip: 'Edit / Move',
+                                                  Icons.arrow_upward_rounded,
+                                                  size: 17),
+                                              tooltip: 'Move Up',
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () =>
+                                                      _moveSibling(node, -1),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(
+                                                  Icons.arrow_downward_rounded,
+                                                  size: 17),
+                                              tooltip: 'Move Down',
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () => _moveSibling(node, 1),
+                                            ),
+                                          ],
+                                          if (node.isActive &&
+                                              widget.onAddListingInCategory !=
+                                                  null)
+                                            TextButton.icon(
+                                              icon: const Icon(
+                                                  Icons.add_box_outlined,
+                                                  size: 15,
+                                                  color: AppTheme.primaryGreen),
+                                              label: const Text('Add Listing',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      color: AppTheme
+                                                          .primaryGreenDark)),
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () {
+                                                      Navigator.pop(
+                                                          context, false);
+                                                      widget.onAddListingInCategory!(
+                                                          node);
+                                                    },
+                                            ),
+                                          if (node.isActive)
+                                            TextButton.icon(
+                                              icon: const Icon(
+                                                  Icons
+                                                      .create_new_folder_outlined,
+                                                  size: 15),
+                                              label: const Text('Subgroup',
+                                                  style:
+                                                      TextStyle(fontSize: 12)),
                                               onPressed: _busy
                                                   ? null
                                                   : () =>
                                                       _openCreateOrEditModal(
-                                                          editing: node),
+                                                        initialParentId:
+                                                            node.id,
+                                                      ),
                                             ),
+                                          if (node.isActive)
                                             IconButton(
-                                              icon: const Icon(
-                                                  Icons.delete_outline_rounded,
+                                              icon: Icon(Icons.archive_outlined,
                                                   size: 17,
-                                                  color: Colors.red),
-                                              tooltip: 'Delete Group',
+                                                  color: Colors.amber.shade800),
+                                              tooltip: 'Archive Group',
                                               onPressed: _busy
                                                   ? null
-                                                  : () => _confirmDelete(node),
+                                                  : () =>
+                                                      _confirmArchiveOrRestore(
+                                                          node),
+                                            )
+                                          else
+                                            TextButton.icon(
+                                              icon: const Icon(
+                                                  Icons.unarchive_outlined,
+                                                  size: 15,
+                                                  color: AppTheme.primaryGreen),
+                                              label: const Text('Restore',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: AppTheme
+                                                          .primaryGreenDark)),
+                                              onPressed: _busy
+                                                  ? null
+                                                  : () =>
+                                                      _confirmArchiveOrRestore(
+                                                          node),
                                             ),
-                                          ],
-                                        ),
+                                          IconButton(
+                                            icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 17,
+                                                color: Colors.blueGrey),
+                                            tooltip: 'Edit / Move',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _openCreateOrEditModal(
+                                                    editing: node),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 17,
+                                                color: Colors.red),
+                                            tooltip: 'Delete Group',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _confirmDelete(node),
+                                          ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -880,7 +873,10 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
       } else {
         await widget.apiClient.updateVendorCategory(widget.editing!.id, {
           'main_service_id': widget.mainServiceId,
-          if (_parentId != null) 'parent_id': _parentId else 'move_to_root': true,
+          if (_parentId != null)
+            'parent_id': _parentId
+          else
+            'move_to_root': true,
           'name': trimmedName,
           'description': _descCtrl.text.trim(),
           'is_active': _isActive,
@@ -948,13 +944,14 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                     value: null,
                     child: Text('Top Level (Directly under Main Service)'),
                   ),
-                  ...widget.parentOptions.map((opt) => DropdownMenuItem<String?>(
-                        value: opt.id,
-                        child: Text(
-                          opt.path,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )),
+                  ...widget.parentOptions
+                      .map((opt) => DropdownMenuItem<String?>(
+                            value: opt.id,
+                            child: Text(
+                              opt.path,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )),
                 ],
                 onChanged: (val) => setState(() => _parentId = val),
               ),

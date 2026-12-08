@@ -248,22 +248,28 @@ void main() {
 
         // Card 1 and Card 2 are side by side with equal widths; Drafts aligns with column 1
         final card1 = tester.getRect(
-          find.ancestor(
-            of: find.text('Approved Trades'),
-            matching: find.byType(InkWell),
-          ).first,
+          find
+              .ancestor(
+                of: find.text('Approved Trades'),
+                matching: find.byType(InkWell),
+              )
+              .first,
         );
         final card2 = tester.getRect(
-          find.ancestor(
-            of: find.text('Live Offerings'),
-            matching: find.byType(InkWell),
-          ).first,
+          find
+              .ancestor(
+                of: find.text('Live Offerings'),
+                matching: find.byType(InkWell),
+              )
+              .first,
         );
         final card5 = tester.getRect(
-          find.ancestor(
-            of: find.text('Drafts'),
-            matching: find.byType(InkWell),
-          ).first,
+          find
+              .ancestor(
+                of: find.text('Drafts'),
+                matching: find.byType(InkWell),
+              )
+              .first,
         );
         expect((card1.top - card2.top).abs(), lessThan(1));
         expect((card1.width - card2.width).abs(), lessThan(1));

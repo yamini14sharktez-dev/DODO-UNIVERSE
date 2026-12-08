@@ -34,8 +34,7 @@ class DataSyncService extends ChangeNotifier {
 
   final DateTime Function() _now;
 
-  DataSyncService({DateTime Function()? clock})
-      : _now = clock ?? DateTime.now;
+  DataSyncService({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
 
   final Map<SyncTopic, int> _versions = {};
   final Map<SyncTopic, DateTime> _lastRefreshedAt = {};
@@ -159,12 +158,12 @@ class DataSyncService extends ChangeNotifier {
     List<Map<String, dynamic>> addresses, {
     bool notify = true,
   }) {
-    _cachedAddresses = addresses
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    _cachedAddresses =
+        addresses.map((e) => Map<String, dynamic>.from(e)).toList();
     markRefreshed(const [SyncTopic.addresses]);
     if (notify) {
-      _versions[SyncTopic.addresses] = (_versions[SyncTopic.addresses] ?? 0) + 1;
+      _versions[SyncTopic.addresses] =
+          (_versions[SyncTopic.addresses] ?? 0) + 1;
       notifyListeners();
     }
   }
@@ -191,9 +190,8 @@ class DataSyncService extends ChangeNotifier {
 
     return dedup<Map<String, dynamic>>('notification_summary', () async {
       final raw = await api.getNotificationSummary();
-      final parsed = raw is Map
-          ? Map<String, dynamic>.from(raw)
-          : <String, dynamic>{};
+      final parsed =
+          raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
       _cachedNotificationSummary = parsed;
       markRefreshed(const [SyncTopic.notifications]);
       return parsed;

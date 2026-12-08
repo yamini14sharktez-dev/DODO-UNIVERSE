@@ -719,7 +719,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Checkout failed: ${e.toString().replaceAll('Exception: ', '')}';
+          _error =
+              'Checkout failed: ${e.toString().replaceAll('Exception: ', '')}';
           _isCheckingOut = false;
         });
       }
@@ -752,11 +753,11 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
               tooltip: 'Clear Cart',
               onPressed: () {
                 _cart.clearCart();
-      DataSyncService.instance.invalidate(const [
-        SyncTopic.orders,
-        SyncTopic.notifications,
-        SyncTopic.vendorOrders,
-      ]);
+                DataSyncService.instance.invalidate(const [
+                  SyncTopic.orders,
+                  SyncTopic.notifications,
+                  SyncTopic.vendorOrders,
+                ]);
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Cart cleared'),

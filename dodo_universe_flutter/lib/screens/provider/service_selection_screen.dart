@@ -43,8 +43,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
   Set<SyncTopic> get syncTopics => const {SyncTopic.vendorServices};
 
   @override
-  Future<void> onAutoRefresh({required bool silent}) =>
-      _loadData(silent: true);
+  Future<void> onAutoRefresh({required bool silent}) => _loadData(silent: true);
 
   @override
   void initState() {
@@ -167,7 +166,8 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Compact Global Vendor Approved Banner
-              _buildApprovalBanner(vendorName, isCompactViewport: isMobileViewport),
+              _buildApprovalBanner(vendorName,
+                  isCompactViewport: isMobileViewport),
               SizedBox(height: isMobileViewport ? 14 : 18),
 
               Text(
@@ -229,9 +229,10 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
                     }
 
                     final availableWidth = constraints.maxWidth;
-                    final crossAxisCount = screenWidth >= 1024 && availableWidth >= 920
-                        ? 4
-                        : (availableWidth >= 780 ? 3 : 2);
+                    final crossAxisCount =
+                        screenWidth >= 1024 && availableWidth >= 920
+                            ? 4
+                            : (availableWidth >= 780 ? 3 : 2);
                     const spacing = 14.0;
                     final imageHeight = crossAxisCount >= 4 ? 118.0 : 116.0;
                     const contentHeight = 114.0;
@@ -714,7 +715,8 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
             elevation: 0,
             minimumSize: Size(0, minHeight),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 0),
+            padding:
+                EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 0),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),
@@ -742,7 +744,8 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
             side: const BorderSide(color: AppTheme.primaryGreen),
             minimumSize: Size(0, minHeight),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            padding: EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 0),
+            padding:
+                EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 0),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
             ),

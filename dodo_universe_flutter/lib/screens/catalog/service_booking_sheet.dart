@@ -214,8 +214,7 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ??
         ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ??
         0.0;
-    final perKmRate =
-        (pricingConfig['per_km_rate'] as num?)?.toDouble() ?? 0.0;
+    final perKmRate = (pricingConfig['per_km_rate'] as num?)?.toDouble() ?? 0.0;
     final unitRate = (pricingConfig['unit_rate'] as num?)?.toDouble() ??
         (comp['rate'] as num?)?.toDouble() ??
         0.0;
@@ -910,7 +909,8 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             decoration: BoxDecoration(
               color: Colors.white,
-              border: const Border(top: BorderSide(color: AppTheme.borderSubtle)),
+              border:
+                  const Border(top: BorderSide(color: AppTheme.borderSubtle)),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.05),
@@ -1076,7 +1076,8 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     }
 
     final estCost = _componentEstimatedCost(comp);
-    final priceTag = estCost > 0 ? '+₹${estCost.toStringAsFixed(0)}' : 'Optional';
+    final priceTag =
+        estCost > 0 ? '+₹${estCost.toStringAsFixed(0)}' : 'Optional';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1096,58 +1097,58 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
             type: MaterialType.transparency,
             child: CheckboxListTile(
               value: isSelected,
-            activeColor: AppTheme.primaryGreen,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+              activeColor: AppTheme.primaryGreen,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    priceTag,
+                    style: TextStyle(
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      fontSize: 13,
+                      color: isSelected
+                          ? AppTheme.primaryGreenDark
+                          : AppTheme.textSecondary,
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  priceTag,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: isSelected
-                        ? AppTheme.primaryGreenDark
-                        : AppTheme.textSecondary,
-                  ),
-                ),
-              ],
+                ],
+              ),
+              subtitle: desc.isNotEmpty
+                  ? Text(
+                      desc,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    )
+                  : null,
+              onChanged: (val) {
+                setState(() {
+                  if (val == true) {
+                    _selectedComponentIds.add(compId);
+                  } else {
+                    _selectedComponentIds.remove(compId);
+                  }
+                  _error = null;
+                });
+              },
             ),
-            subtitle: desc.isNotEmpty
-                ? Text(
-                    desc,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  )
-                : null,
-            onChanged: (val) {
-              setState(() {
-                if (val == true) {
-                  _selectedComponentIds.add(compId);
-                } else {
-                  _selectedComponentIds.remove(compId);
-                }
-                _error = null;
-              });
-            },
-          ),
           ),
           if (isSelected && fields.isNotEmpty) ...[
             const Divider(height: 1, color: AppTheme.borderSubtle),

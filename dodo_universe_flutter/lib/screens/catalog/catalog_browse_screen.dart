@@ -115,7 +115,8 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
             .where((c) => c['is_active'] != false)
             .toList();
         if (active.isNotEmpty) {
-          _navStack.addAll(_buildAncestorChain(widget.initialCategory!, active));
+          _navStack
+              .addAll(_buildAncestorChain(widget.initialCategory!, active));
         } else {
           _navStack.add(widget.initialCategory!);
         }
@@ -160,7 +161,9 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
       setState(() {
         _allCategories = cats;
         _allListings = list;
-        if (!silent && widget.initialCategory != null && _navStack.length <= 1) {
+        if (!silent &&
+            widget.initialCategory != null &&
+            _navStack.length <= 1) {
           final active = cats
               .whereType<Map<String, dynamic>>()
               .where((c) => c['is_active'] != false)
@@ -190,7 +193,8 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
       .where((c) => c['is_active'] != false)
       .toList();
 
-  List<Map<String, dynamic>> get _rootCategories => _activeCategories.where((c) {
+  List<Map<String, dynamic>> get _rootCategories =>
+      _activeCategories.where((c) {
         final pid = c['parent_id']?.toString();
         return pid == null || pid.isEmpty;
       }).toList();
@@ -426,8 +430,9 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
                               fontSize: 13.5,
                               fontWeight:
                                   selected ? FontWeight.w700 : FontWeight.w600,
-                              color:
-                                  selected ? Colors.white : AppTheme.textPrimary,
+                              color: selected
+                                  ? Colors.white
+                                  : AppTheme.textPrimary,
                             ),
                           ),
                         ),
@@ -593,7 +598,8 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
     );
   }
 
-  Widget _buildSubcategoryCards(List<Map<String, dynamic>> subcats, bool isWide) {
+  Widget _buildSubcategoryCards(
+      List<Map<String, dynamic>> subcats, bool isWide) {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -701,8 +707,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
   /// Horizontal service/product card matching the reference video:
   /// Left image | Right: Title + ₹Price/unit + View Details + Add to Cart.
   /// Strictly omits vendor names, MOQ, transport controls, and fake discounts/ratings.
-  Widget _buildHorizontalServiceCard(
-      Map<String, dynamic> item, bool isWide) {
+  Widget _buildHorizontalServiceCard(Map<String, dynamic> item, bool isWide) {
     final title = item['title']?.toString() ?? 'Listing';
     final type = item['listing_type']?.toString().toLowerCase() ?? '';
     final isService = type.contains('service') || type == 'bookable_service';
@@ -951,8 +956,7 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
                         Text(
                           'Error loading catalog: $_error',
                           textAlign: TextAlign.center,
-                          style:
-                              const TextStyle(color: AppTheme.textSecondary),
+                          style: const TextStyle(color: AppTheme.textSecondary),
                         ),
                         const SizedBox(height: 16),
                         ElevatedButton(

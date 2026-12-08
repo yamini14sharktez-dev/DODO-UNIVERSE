@@ -134,8 +134,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadNotificationSummary({bool force = false}) async {
     try {
-      final summary =
-          await DataSyncService.instance.fetchNotificationSummary(
+      final summary = await DataSyncService.instance.fetchNotificationSummary(
         GoAuthService.instance.apiClient,
         force: force,
       );
@@ -625,8 +624,7 @@ class _HomeScreenState extends State<HomeScreen>
               Icon(Icons.person_outline_rounded,
                   size: 18, color: AppTheme.primaryGreenDark),
               SizedBox(width: 10),
-              Text('My Account',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
+              Text('My Account', style: TextStyle(fontWeight: FontWeight.w600)),
             ],
           ),
         ),

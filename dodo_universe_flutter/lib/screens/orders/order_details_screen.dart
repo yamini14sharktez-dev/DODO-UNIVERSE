@@ -49,7 +49,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   @override
   Future<void> onAutoRefresh({required bool silent}) async {
     final status = (_order['status'] ?? '').toString().toLowerCase();
-    if (status == 'completed' || status == 'cancelled' || status == 'rejected') {
+    if (status == 'completed' ||
+        status == 'cancelled' ||
+        status == 'rejected') {
       return;
     }
     await _loadOrderFullDetails(silent: true);
@@ -141,9 +143,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final currentStatus = _order['status']?.toString() ?? 'pending';
     final bookingStatus = _booking?['booking_status']?.toString() ?? '';
     final bookingId = _booking?['id']?.toString() ?? '';
-    final fromStatus = _isBooking && bookingStatus.isNotEmpty
-        ? bookingStatus
-        : currentStatus;
+    final fromStatus =
+        _isBooking && bookingStatus.isNotEmpty ? bookingStatus : currentStatus;
 
     final reasonCtrl = TextEditingController(text: 'Cancelled by customer');
     final confirmed = await showDialog<bool>(
@@ -433,9 +434,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                       ),
                       items: savedAddresses.map((addr) {
                         final label = addr['label'] ?? 'Address';
-                        final line1 = addr['full_address'] ??
-                            addr['address_line1'] ??
-                            '';
+                        final line1 =
+                            addr['full_address'] ?? addr['address_line1'] ?? '';
                         return DropdownMenuItem(
                           value: addr,
                           child: Text('$label: $line1',
@@ -445,10 +445,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                       onChanged: (val) {
                         if (val != null) {
                           setDialogState(() {
-                            addrCtrl.text =
-                                val['full_address']?.toString() ??
-                                    val['address_line1']?.toString() ??
-                                    '';
+                            addrCtrl.text = val['full_address']?.toString() ??
+                                val['address_line1']?.toString() ??
+                                '';
                             cityCtrl.text = val['city']?.toString() ?? '';
                             postalCtrl.text =
                                 val['postal_code']?.toString() ?? '';
@@ -746,7 +745,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final orderId = _order['id']?.toString() ?? '';
     final displayId =
         orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId;
-    final orderStatus = (_order['status']?.toString() ?? 'pending').toLowerCase();
+    final orderStatus =
+        (_order['status']?.toString() ?? 'pending').toLowerCase();
     final bookingStatus =
         (_booking?['booking_status']?.toString() ?? '').toLowerCase();
     final effectiveStatus = _isBooking
@@ -763,7 +763,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
 
     final orderDetails = asJsonMap(_order['order_details']);
     final snapshot = asJsonMap(_order['configuration_snapshot']);
-    final customerNotes = (_booking?['special_instructions']?.toString().trim().isNotEmpty ??
+    final customerNotes = (_booking?['special_instructions']
+                ?.toString()
+                .trim()
+                .isNotEmpty ??
             false)
         ? _booking!['special_instructions'].toString().trim()
         : (orderDetails['special_instructions']?.toString().trim().isNotEmpty ??
@@ -780,7 +783,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final payment = extractOrderPaymentInfo(_order);
 
     final canCancel = orderStatus == 'pending' || orderStatus == 'confirmed';
-    final rescheduleCount = (_booking?['reschedule_count'] as num?)?.toInt() ?? 0;
+    final rescheduleCount =
+        (_booking?['reschedule_count'] as num?)?.toInt() ?? 0;
     final canReschedule = _isBooking &&
         _booking != null &&
         (bookingStatus == 'requested' || bookingStatus == 'confirmed') &&
@@ -1316,8 +1320,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               children: [
                 Text(
                   _isBooking ? 'Service Business' : 'Fulfilling Business',
-                  style:
-                      const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                  style: const TextStyle(
+                      fontSize: 11.5, color: AppTheme.textMuted),
                 ),
                 Text(
                   businessName,
@@ -1390,7 +1394,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
           if (notes.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(
-              _isBooking ? 'Special Instructions / Requirements' : 'Order Notes',
+              _isBooking
+                  ? 'Special Instructions / Requirements'
+                  : 'Order Notes',
               style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -1598,7 +1604,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               final name = stage['stage_name']?.toString() ??
                   stage['stage_key']?.toString() ??
                   '';
-              final sStatus = (stage['status']?.toString() ?? 'pending').toLowerCase();
+              final sStatus =
+                  (stage['status']?.toString() ?? 'pending').toLowerCase();
               Color dotColor = AppTheme.textMuted;
               IconData dotIcon = Icons.circle_outlined;
               if (sStatus == 'completed') {

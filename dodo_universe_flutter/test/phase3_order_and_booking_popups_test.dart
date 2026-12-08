@@ -229,7 +229,8 @@ void main() {
               200,
             );
           }
-          if (req.url.path == '/api/v1/orders/booking' && req.method == 'POST') {
+          if (req.url.path == '/api/v1/orders/booking' &&
+              req.method == 'POST') {
             capturedBookingPayload =
                 jsonDecode(req.body) as Map<String, dynamic>;
             return http.Response(
@@ -299,8 +300,8 @@ void main() {
       await tester.tap(find.text('Wall Mount Installation'));
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(
-          find.widgetWithText(TextFormField, 'Wall Type *'));
+      await tester
+          .ensureVisible(find.widgetWithText(TextFormField, 'Wall Type *'));
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Wall Type *'), 'Concrete');
       await tester.pumpAndSettle();
@@ -314,10 +315,10 @@ void main() {
 
       // Verify IST (09:00–11:00 IST) -> UTC (03:30Z–05:30Z)
       expect(capturedBookingPayload!['timezone'], 'Asia/Kolkata');
-      expect(
-          capturedBookingPayload!['start_at'].toString(), endsWith('T03:30:00.000Z'));
-      expect(
-          capturedBookingPayload!['end_at'].toString(), endsWith('T05:30:00.000Z'));
+      expect(capturedBookingPayload!['start_at'].toString(),
+          endsWith('T03:30:00.000Z'));
+      expect(capturedBookingPayload!['end_at'].toString(),
+          endsWith('T05:30:00.000Z'));
 
       // Verify saved address coordinates included
       final svcAddr =

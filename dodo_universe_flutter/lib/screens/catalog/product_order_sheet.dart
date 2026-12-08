@@ -99,8 +99,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         available.add(c);
 
         final isIncluded = mode == 'INCLUDED_IN_BASE';
-        final isCustomerArranged =
-            mode == 'CUSTOMER_ARRANGED' || c['provision_mode'] == 'CUSTOMER_ARRANGED';
+        final isCustomerArranged = mode == 'CUSTOMER_ARRANGED' ||
+            c['provision_mode'] == 'CUSTOMER_ARRANGED';
 
         if (isIncluded ||
             isCustomerArranged ||
@@ -478,7 +478,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             decoration: BoxDecoration(
               color: Colors.white,
-              border: const Border(top: BorderSide(color: AppTheme.borderSubtle)),
+              border:
+                  const Border(top: BorderSide(color: AppTheme.borderSubtle)),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.05),
@@ -948,52 +949,52 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             type: MaterialType.transparency,
             child: CheckboxListTile(
               value: isSelected,
-            activeColor: AppTheme.primaryGreen,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                      color: isSelected
-                          ? AppTheme.primaryGreenDark
-                          : AppTheme.textPrimary,
+              activeColor: AppTheme.primaryGreen,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: isSelected
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.textPrimary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _statusPill(
-                  priceTag,
-                  isSelected
-                      ? AppTheme.primaryGreenLight
-                      : AppTheme.backgroundLight,
-                  isSelected
-                      ? AppTheme.primaryGreenDark
-                      : AppTheme.textPrimary,
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  _statusPill(
+                    priceTag,
+                    isSelected
+                        ? AppTheme.primaryGreenLight
+                        : AppTheme.backgroundLight,
+                    isSelected
+                        ? AppTheme.primaryGreenDark
+                        : AppTheme.textPrimary,
+                  ),
+                ],
+              ),
+              subtitle: desc.isNotEmpty
+                  ? Text(
+                      desc,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    )
+                  : null,
+              onChanged: (val) =>
+                  _onComponentToggled(compId, val, isMandatory, offeringMode),
             ),
-            subtitle: desc.isNotEmpty
-                ? Text(
-                    desc,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textSecondary,
-                    ),
-                  )
-                : null,
-            onChanged: (val) =>
-                _onComponentToggled(compId, val, isMandatory, offeringMode),
-          ),
           ),
           if (isSelected && fields.isNotEmpty) ...[
             const Divider(height: 1, color: AppTheme.borderSubtle),

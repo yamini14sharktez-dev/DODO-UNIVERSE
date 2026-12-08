@@ -63,7 +63,8 @@ void main() {
             );
           }
           if (req.url.path == '/api/v1/vendor/notifications') {
-            return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+            return http.Response(
+                jsonEncode({'success': true, 'data': []}), 200);
           }
           return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
         }),
@@ -141,7 +142,8 @@ void main() {
               req.url.path == '/api/v1/vendor/services/available' ||
               req.url.path == '/api/v1/vendor/services/applications' ||
               req.url.path == '/api/v1/vendor/categories') {
-            return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+            return http.Response(
+                jsonEncode({'success': true, 'data': []}), 200);
           }
           return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
         }),

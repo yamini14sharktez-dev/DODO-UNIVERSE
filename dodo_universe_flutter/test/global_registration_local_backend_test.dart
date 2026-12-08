@@ -55,9 +55,8 @@ void main() {
               reason: 'Admin login failed: ${adminLoginRes.body}');
           final adminLoginJson =
               jsonDecode(adminLoginRes.body) as Map<String, dynamic>;
-          final adminToken =
-              (adminLoginJson['data'] as Map<String, dynamic>)['access_token']
-                  as String;
+          final adminToken = (adminLoginJson['data']
+              as Map<String, dynamic>)['access_token'] as String;
 
           final publishFormRes = await rawClient.post(
             Uri.parse('$backendUrl/api/v1/admin/forms/global'),
@@ -125,10 +124,8 @@ void main() {
               reason: 'Form publish failed: ${publishFormRes.body}');
 
           // 2. Register a fresh vendor user via auth OTP flow
-          final uniqueSuffix =
-              DateTime.now().millisecondsSinceEpoch % 10000000;
-          final mobile =
-              '98${uniqueSuffix.toString().padLeft(8, '0')}';
+          final uniqueSuffix = DateTime.now().millisecondsSinceEpoch % 10000000;
+          final mobile = '98${uniqueSuffix.toString().padLeft(8, '0')}';
           final email = 'vendor_$uniqueSuffix@example.com';
 
           final sendOtpRes = await rawClient.post(
@@ -206,11 +203,10 @@ void main() {
       // Fill dynamic form fields via Flutter TextFormFields
       Future<void> enterByHint(String hint, String value) async {
         final finder = find.byWidgetPredicate(
-          (w) =>
-              w is TextField &&
-              w.decoration?.hintText == hint,
+          (w) => w is TextField && w.decoration?.hintText == hint,
         );
-        expect(finder, findsOneWidget, reason: 'Field with hint "$hint" not found');
+        expect(finder, findsOneWidget,
+            reason: 'Field with hint "$hint" not found');
         await tester.ensureVisible(finder);
         await tester.enterText(finder, value);
         await tester.pump();
@@ -232,7 +228,8 @@ void main() {
       });
       await tester.pump();
 
-      expect(find.text('Registration draft saved successfully!'), findsOneWidget);
+      expect(
+          find.text('Registration draft saved successfully!'), findsOneWidget);
       expect(savedCallbackCount, 1);
 
       final draftStatus = await tester.runAsync(() async {

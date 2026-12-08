@@ -113,7 +113,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Stage 1 banner + concise badge without old descriptive paragraph
-      expect(find.text('Stage 1 Global Registration Submitted'), findsOneWidget);
+      expect(
+          find.text('Stage 1 Global Registration Submitted'), findsOneWidget);
       expect(find.text('Pending Admin Approval'), findsOneWidget);
       expect(
         find.textContaining('Your business identity, legal credentials'),
@@ -135,7 +136,8 @@ void main() {
       );
 
       // Map card + real radius + real GPS + OSM attribution without old subtitle
-      expect(find.text('Operating Location & Service Coverage'), findsOneWidget);
+      expect(
+          find.text('Operating Location & Service Coverage'), findsOneWidget);
       expect(find.text('Serving 20.0 KM Radius'), findsOneWidget);
       expect(find.byType(FlutterMap), findsOneWidget);
       expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
@@ -158,7 +160,8 @@ void main() {
       }
 
       // Stage 2 card without old descriptive paragraph
-      expect(find.text('Stage 2: Main Services Access (Locked)'), findsOneWidget);
+      expect(
+          find.text('Stage 2: Main Services Access (Locked)'), findsOneWidget);
       expect(find.text('Check Approval Status'), findsOneWidget);
       expect(
         find.textContaining('Access to Main Services, service qualifications'),

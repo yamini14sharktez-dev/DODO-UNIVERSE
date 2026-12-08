@@ -282,11 +282,11 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen>
                                         await _api.respondToQuotation(
                                             requestId, qId, 'accept');
                                         if (ctx.mounted) Navigator.pop(ctx);
-                                        DataSyncService.instance.invalidate(
-                                            const [
-                                              SyncTopic.customRequests,
-                                              SyncTopic.orders,
-                                            ]);
+                                        DataSyncService.instance
+                                            .invalidate(const [
+                                          SyncTopic.customRequests,
+                                          SyncTopic.orders,
+                                        ]);
                                         _loadRequests();
                                       },
                                       child: const Text('Accept'),
