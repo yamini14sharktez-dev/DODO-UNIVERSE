@@ -4,6 +4,8 @@ import 'package:latlong2/latlong.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../notifications/notifications_screen.dart';
 import 'global_registration_screen.dart';
@@ -22,12 +24,30 @@ class ProviderGateScreen extends StatefulWidget {
   State<ProviderGateScreen> createState() => _ProviderGateScreenState();
 }
 
-class _ProviderGateScreenState extends State<ProviderGateScreen> {
+class _ProviderGateScreenState extends State<ProviderGateScreen>
+    with AutoRefreshMixin<ProviderGateScreen> {
   ApiClient get _api => GoAuthService.instance.apiClient;
 
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   String? _error;
   Map<String, dynamic>? _registrationData;
+
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.vendorStatus};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 30);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) async {
+    final status = _registrationData?['status']?.toString().toLowerCase() ?? '';
+    if (status == 'approved') {
+      // Once approved and inside VendorHubScreen, avoid unnecessary re-checks on timer.
+      return;
+    }
+    await _checkStatus(silent: true);
+  }
 
   @override
   void initState() {
@@ -35,18 +55,23 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     _checkStatus();
   }
 
-  Future<void> _checkStatus() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _checkStatus({bool silent = false}) async {
+    final shouldSilent = silent || _hasLoadedOnce;
+    if (!shouldSilent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     final token = _api.accessToken ?? await _api.tokenStorage.getAccessToken();
     if (token == null || token.isEmpty) {
       if (mounted) {
         setState(() {
           _registrationData = {'status': 'not_started'};
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
       return;
@@ -57,11 +82,13 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
       if (mounted) {
         setState(() {
           _registrationData = res is Map<String, dynamic> ? res : null;
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !shouldSilent) {
         setState(() {
           _error = e.toString();
           _isLoading = false;
@@ -83,16 +110,47 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     );
   }
 
+  PreferredSizeWidget _buildStandaloneAppBar(String title) {
+    return AppBar(
+      backgroundColor: AppTheme.surfaceWhite,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: AppTheme.borderSubtle),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+          color: AppTheme.textPrimary,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isStandaloneRoute = Navigator.of(context).canPop();
+
     if (_isLoading) {
-      return const Center(
+      const loader = Center(
         child: CircularProgressIndicator(color: AppTheme.primaryGreen),
       );
+      if (isStandaloneRoute) {
+        return Scaffold(
+          backgroundColor: AppTheme.surfaceWhite,
+          appBar: _buildStandaloneAppBar('Provider Portal'),
+          body: loader,
+        );
+      }
+      return loader;
     }
 
     if (_error != null) {
-      return Center(
+      final errorBody = Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -116,6 +174,14 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
           ),
         ),
       );
+      if (isStandaloneRoute) {
+        return Scaffold(
+          backgroundColor: AppTheme.surfaceWhite,
+          appBar: _buildStandaloneAppBar('Provider Portal'),
+          body: errorBody,
+        );
+      }
+      return errorBody;
     }
 
     final status = _registrationData?['status']?.toString() ?? 'not_started';
@@ -131,11 +197,19 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     // 2. If not registered or draft, render Global Vendor Registration directly!
     // No Main Services, no listings, and no intermediate button required.
     if (status == 'not_started' || status == 'draft') {
-      return GlobalRegistrationScreen(
+      final regForm = GlobalRegistrationScreen(
         initialData: _registrationData,
         onSaved: _checkStatus,
         isEmbedded: true,
       );
+      if (isStandaloneRoute) {
+        return Scaffold(
+          backgroundColor: AppTheme.backgroundLight,
+          appBar: _buildStandaloneAppBar('Provider Registration'),
+          body: regForm,
+        );
+      }
+      return regForm;
     }
 
     // 3. If submitted and pending Admin review, show Submitted Registration Overview with OpenStreetMap
@@ -152,42 +226,64 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
 
   /// Screen displayed after successful Global Vendor Registration submission while awaiting Admin approval
   Widget _buildSubmittedOverviewScreen(String status) {
-    final bName =
-        _registrationData?['business_name']?.toString() ?? 'Registered Vendor';
-    final lName = _registrationData?['legal_name']?.toString() ?? '';
-    final bType =
-        _registrationData?['business_type']?.toString() ?? 'Individual';
-    final phone = _registrationData?['contact_phone']?.toString() ?? '';
-    final email = _registrationData?['contact_email']?.toString() ?? '';
+    final reg = _registrationData ?? const <String, dynamic>{};
+    final bName = reg['business_name']?.toString().trim() ?? '';
+    final lName = reg['legal_name']?.toString().trim() ?? '';
+    final bType = reg['business_type']?.toString().trim() ?? '';
+    final phone = reg['contact_phone']?.toString().trim() ?? '';
+    final email = reg['contact_email']?.toString().trim() ?? '';
 
-    // Extract address and OpenStreetMap coordinates
-    final addrObj =
-        _registrationData?['business_address'] as Map<String, dynamic>? ?? {};
-    final lat = (addrObj['latitude'] as num?)?.toDouble() ?? 17.4401;
-    final lng = (addrObj['longitude'] as num?)?.toDouble() ?? 78.3489;
-    final radiusKm = (addrObj['coverage_radius_km'] as num?)?.toDouble() ?? 5.0;
+    final rawAddr = reg['business_address'];
+    final addrObj = rawAddr is Map
+        ? Map<String, dynamic>.from(rawAddr)
+        : const <String, dynamic>{};
+    final lat = _parseOptionalDouble(addrObj['latitude'] ?? reg['latitude']);
+    final lng = _parseOptionalDouble(addrObj['longitude'] ?? reg['longitude']);
+    final radiusKm = _parseOptionalDouble(
+      addrObj['coverage_radius_km'] ?? reg['coverage_radius_km'],
+    );
 
     final formattedAddr = [
-      if (addrObj['shop_building']?.toString().isNotEmpty == true)
-        addrObj['shop_building'],
-      if (addrObj['street']?.toString().isNotEmpty == true) addrObj['street'],
-      if (addrObj['street_area']?.toString().isNotEmpty == true &&
+      if (addrObj['shop_building']?.toString().trim().isNotEmpty == true)
+        addrObj['shop_building'].toString().trim(),
+      if (addrObj['street']?.toString().trim().isNotEmpty == true)
+        addrObj['street'].toString().trim(),
+      if (addrObj['street_area']?.toString().trim().isNotEmpty == true &&
           addrObj['street_area'] != addrObj['street'])
-        addrObj['street_area'],
-      if (addrObj['city']?.toString().isNotEmpty == true) addrObj['city'],
-      if (addrObj['state']?.toString().isNotEmpty == true)
-        '${addrObj['state']} - ${addrObj['pin_code'] ?? ''}',
-      if (addrObj['country']?.toString().isNotEmpty == true) addrObj['country'],
-    ].where((e) => e != null && e.toString().trim().isNotEmpty).join(', ');
+        addrObj['street_area'].toString().trim(),
+      if (addrObj['city']?.toString().trim().isNotEmpty == true)
+        addrObj['city'].toString().trim(),
+      if (addrObj['state']?.toString().trim().isNotEmpty == true)
+        '${addrObj['state'].toString().trim()}${addrObj['pin_code']?.toString().trim().isNotEmpty == true ? ' - ${addrObj['pin_code'].toString().trim()}' : ''}',
+      if (addrObj['country']?.toString().trim().isNotEmpty == true)
+        addrObj['country'].toString().trim(),
+    ].join(', ');
+
+    final statusBadgeLabel = _submittedStatusBadgeLabel(status);
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundLight,
+      backgroundColor: AppTheme.surfaceWhite,
       appBar: AppBar(
-        title: const Text('Vendor Portal — Registration Status',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        backgroundColor: AppTheme.surfaceWhite,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: AppTheme.borderSubtle),
+        ),
+        title: const Text(
+          'Vendor Portal — Registration Status',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+            color: AppTheme.textPrimary,
+          ),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon:
+                const Icon(Icons.refresh_rounded, color: AppTheme.textPrimary),
             tooltip: 'Refresh Status',
             onPressed: _checkStatus,
           ),
@@ -195,331 +291,642 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
       ),
       body: SingleChildScrollView(
         child: ResponsiveContainer(
-          maxWidth: 840,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          maxWidth: 1120,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1. Submission Confirmation Banner
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryGreenLight,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: const BoxDecoration(
-                        color: AppTheme.primaryGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.check,
-                          color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Stage 1 Global Registration Submitted',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primaryGreenDark,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Your business identity, legal credentials, and service coverage location on OpenStreetMap have been saved. Your application is currently under Admin review.',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: AppTheme.textPrimary,
-                                height: 1.4),
-                          ),
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade100,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.amber.shade800),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.hourglass_top,
-                                    size: 14, color: Colors.amber.shade900),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'PENDING ADMIN APPROVAL',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.amber.shade900,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              // 1. Stage 1 – Registration Status Card
+              _buildStage1StatusBanner(statusBadgeLabel),
               const SizedBox(height: 20),
 
-              // 2. Submitted Business Information Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              // 2. Submitted Business Profile & Interactive Map
+              ResponsiveBuilder(
+                mobile: (context, _) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.storefront_outlined,
-                            color: AppTheme.primaryGreen, size: 20),
-                        SizedBox(width: 8),
-                        Text('Submitted Business Profile',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                                color: AppTheme.textPrimary)),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    _detailRow('Business Brand Name', bName),
-                    if (lName.isNotEmpty)
-                      _detailRow('Legal Entity Name', lName),
-                    _detailRow('Business Constitution', bType.toUpperCase()),
-                    if (phone.isNotEmpty) _detailRow('Contact Phone', phone),
-                    if (email.isNotEmpty) _detailRow('Contact Email', email),
-                    if (formattedAddr.isNotEmpty)
-                      _detailRow('Confirmed Address', formattedAddr),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 3. Selected Business Location & Coverage Radius on Real OpenStreetMap
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.map_outlined,
-                                color: AppTheme.primaryGreen, size: 20),
-                            SizedBox(width: 8),
-                            Text('Operating Location & Service Coverage',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
-                                    color: AppTheme.textPrimary)),
-                          ],
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF1565C0).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: const Color(0xFF1565C0)),
-                          ),
-                          child: Text(
-                            'Serving ${radiusKm.toStringAsFixed(1)} KM Radius',
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF1565C0)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Live OpenStreetMap view showing your verified store location marker and geographic delivery/service radius boundary.',
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Embedded Real OpenStreetMap Display
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        height: 260,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: AppTheme.borderSubtle),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Stack(
-                          children: [
-                            FlutterMap(
-                              options: MapOptions(
-                                initialCenter: LatLng(lat, lng),
-                                initialZoom: 14.0,
-                                minZoom: 4,
-                                maxZoom: 19,
-                              ),
-                              children: [
-                                TileLayer(
-                                  urlTemplate:
-                                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                  userAgentPackageName: 'com.dodouniverse.app',
-                                  maxZoom: 19,
-                                ),
-                                CircleLayer(
-                                  circles: [
-                                    CircleMarker(
-                                      point: LatLng(lat, lng),
-                                      radius: radiusKm * 1000.0,
-                                      useRadiusInMeter: true,
-                                      color: const Color(0x2E1E88E5),
-                                      borderColor: const Color(0xFF1565C0),
-                                      borderStrokeWidth: 2.0,
-                                    ),
-                                  ],
-                                ),
-                                MarkerLayer(
-                                  markers: [
-                                    Marker(
-                                      point: LatLng(lat, lng),
-                                      width: 44,
-                                      height: 44,
-                                      alignment: Alignment.topCenter,
-                                      child: const Icon(
-                                        Icons.location_pin,
-                                        color: Colors.redAccent,
-                                        size: 40,
-                                        shadows: [
-                                          Shadow(
-                                              color: Colors.black45,
-                                              blurRadius: 6,
-                                              offset: Offset(0, 3)),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SimpleAttributionWidget(
-                                  source: Text(
-                                    '© OpenStreetMap contributors',
-                                    style: TextStyle(
-                                        fontSize: 10, color: Colors.black87),
-                                  ),
-                                  alignment: Alignment.bottomRight,
-                                ),
-                              ],
-                            ),
-                            Positioned(
-                              top: 10,
-                              left: 10,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.75),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'GPS: ${lat.toStringAsFixed(4)}° N, ${lng.toStringAsFixed(4)}° E',
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontFamily: 'monospace'),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 4. Main Services Section Access Status (Gated)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.lock_outline,
-                            color: Colors.orange, size: 20),
-                        SizedBox(width: 8),
-                        Text(
-                          'Stage 2: Main Services Access (Locked)',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: AppTheme.textPrimary),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Access to Main Services, service qualifications, nested categories, and product listing creation unlocks automatically once the DODO Universe administration team reviews and approves your Stage 1 registration.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.textSecondary,
-                          height: 1.4),
+                    _buildSubmittedProfileCard(
+                      businessName: bName,
+                      legalName: lName,
+                      businessConstitution: bType,
+                      phone: phone,
+                      email: email,
+                      confirmedAddress: formattedAddr,
+                      isCompact: true,
                     ),
                     const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryGreen,
-                        side: const BorderSide(color: AppTheme.primaryGreen),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
+                    _buildCoverageMapCard(
+                      lat: lat,
+                      lng: lng,
+                      radiusKm: radiusKm,
+                      mapHeight: 240,
+                    ),
+                  ],
+                ),
+                tablet: (context, constraints) {
+                  if (constraints.maxWidth >= 820) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: _buildSubmittedProfileCard(
+                            businessName: bName,
+                            legalName: lName,
+                            businessConstitution: bType,
+                            phone: phone,
+                            email: email,
+                            confirmedAddress: formattedAddr,
+                            isCompact: false,
+                          ),
+                        ),
+                        const SizedBox(width: 20),
+                        Expanded(
+                          flex: 6,
+                          child: _buildCoverageMapCard(
+                            lat: lat,
+                            lng: lng,
+                            radiusKm: radiusKm,
+                            mapHeight: 290,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildSubmittedProfileCard(
+                        businessName: bName,
+                        legalName: lName,
+                        businessConstitution: bType,
+                        phone: phone,
+                        email: email,
+                        confirmedAddress: formattedAddr,
+                        isCompact: false,
                       ),
-                      icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Check Approval Status',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
-                      onPressed: _checkStatus,
+                      const SizedBox(height: 20),
+                      _buildCoverageMapCard(
+                        lat: lat,
+                        lng: lng,
+                        radiusKm: radiusKm,
+                        mapHeight: 270,
+                      ),
+                    ],
+                  );
+                },
+                desktop: (context, _) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: _buildSubmittedProfileCard(
+                        businessName: bName,
+                        legalName: lName,
+                        businessConstitution: bType,
+                        phone: phone,
+                        email: email,
+                        confirmedAddress: formattedAddr,
+                        isCompact: false,
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      flex: 6,
+                      child: _buildCoverageMapCard(
+                        lat: lat,
+                        lng: lng,
+                        radiusKm: radiusKm,
+                        mapHeight: 235,
+                      ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 20),
+
+              // 3. Stage 2 – Main Services Access (Locked)
+              _buildStage2LockedCard(),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  double? _parseOptionalDouble(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw.toString().trim());
+  }
+
+  String _submittedStatusBadgeLabel(String status) {
+    switch (status.trim().toLowerCase()) {
+      case 'submitted':
+      case 'pending_review':
+      case 'under_review':
+      case 'legacy_pending_review':
+        return 'Pending Admin Approval';
+      default:
+        return status
+            .replaceAll('_', ' ')
+            .split(' ')
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
+    }
+  }
+
+  double _initialMapZoomForRadius(double? radiusKm) {
+    if (radiusKm == null || radiusKm <= 0) return 14.0;
+    if (radiusKm >= 35) return 9.8;
+    if (radiusKm >= 18) return 10.8;
+    if (radiusKm >= 10) return 11.6;
+    if (radiusKm >= 5) return 12.6;
+    return 13.6;
+  }
+
+  Widget _buildStage1StatusBanner(String statusBadgeLabel) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1FBF6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 600;
+          final checkIcon = Container(
+            width: 40,
+            height: 40,
+            decoration: const BoxDecoration(
+              color: AppTheme.primaryGreen,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.check_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          );
+          const heading = Text(
+            'Stage 1 Global Registration Submitted',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.primaryGreenDark,
+            ),
+          );
+          final statusBadge = Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 14,
+                  color: Color(0xFF92400E),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    statusBadgeLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          if (compact) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                checkIcon,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      heading,
+                      const SizedBox(height: 10),
+                      statusBadge,
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              checkIcon,
+              const SizedBox(width: 14),
+              const Expanded(child: heading),
+              const SizedBox(width: 12),
+              statusBadge,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSubmittedProfileCard({
+    required String businessName,
+    required String legalName,
+    required String businessConstitution,
+    required String phone,
+    required String email,
+    required String confirmedAddress,
+    required bool isCompact,
+  }) {
+    final constitutionDisplay = businessConstitution.isEmpty
+        ? ''
+        : businessConstitution.replaceAll('_', ' ').toUpperCase();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: _overviewCardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.storefront_outlined,
+                color: AppTheme.primaryGreen,
+                size: 20,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Submitted Business Profile',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24, color: Color(0xFFF0F2F5)),
+          _detailRow(
+            'Business Brand Name',
+            businessName.isNotEmpty ? businessName : '—',
+            isCompact: isCompact,
+          ),
+          _detailRow(
+            'Legal Entity Name',
+            legalName.isNotEmpty ? legalName : '—',
+            isCompact: isCompact,
+          ),
+          _detailRow(
+            'Business Constitution',
+            constitutionDisplay.isNotEmpty ? constitutionDisplay : '—',
+            isCompact: isCompact,
+          ),
+          _detailRow(
+            'Contact Phone',
+            phone.isNotEmpty ? phone : '—',
+            isCompact: isCompact,
+          ),
+          _detailRow(
+            'Contact Email',
+            email.isNotEmpty ? email : '—',
+            isCompact: isCompact,
+          ),
+          _detailRow(
+            'Confirmed Address',
+            confirmedAddress.isNotEmpty ? confirmedAddress : '—',
+            isCompact: isCompact,
+            isLast: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCoverageMapCard({
+    required double? lat,
+    required double? lng,
+    required double? radiusKm,
+    required double mapHeight,
+  }) {
+    final hasCoordinates = lat != null && lng != null;
+    final hasRadius = radiusKm != null && radiusKm > 0;
+    final coordLabel = hasCoordinates
+        ? 'GPS: ${lat.abs().toStringAsFixed(4)}° ${lat >= 0 ? 'N' : 'S'}, '
+            '${lng.abs().toStringAsFixed(4)}° ${lng >= 0 ? 'E' : 'W'}'
+        : null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: _overviewCardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.map_outlined,
+                      color: AppTheme.primaryGreen,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Operating Location & Service Coverage',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasRadius)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryGreenLight,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppTheme.primaryGreen.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      'Serving ${radiusKm.toStringAsFixed(1)} KM Radius',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryGreenDark,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: mapHeight,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceMuted,
+                border: Border.all(color: AppTheme.borderSubtle),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: hasCoordinates
+                  ? Stack(
+                      children: [
+                        FlutterMap(
+                          options: MapOptions(
+                            initialCenter: LatLng(lat, lng),
+                            initialZoom: _initialMapZoomForRadius(radiusKm),
+                            minZoom: 4,
+                            maxZoom: 19,
+                          ),
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'com.dodouniverse.app',
+                              maxZoom: 19,
+                            ),
+                            if (hasRadius)
+                              CircleLayer(
+                                circles: [
+                                  CircleMarker(
+                                    point: LatLng(lat, lng),
+                                    radius: radiusKm * 1000.0,
+                                    useRadiusInMeter: true,
+                                    color: AppTheme.primaryGreen
+                                        .withValues(alpha: 0.14),
+                                    borderColor: AppTheme.primaryGreen,
+                                    borderStrokeWidth: 2.0,
+                                  ),
+                                ],
+                              ),
+                            MarkerLayer(
+                              markers: [
+                                Marker(
+                                  point: LatLng(lat, lng),
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.topCenter,
+                                  child: const Icon(
+                                    Icons.location_pin,
+                                    color: AppTheme.primaryGreenDark,
+                                    size: 40,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black38,
+                                        blurRadius: 6,
+                                        offset: Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        Positioned(
+                          bottom: 6,
+                          right: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              '© OpenStreetMap contributors',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (coordLabel != null)
+                          Positioned(
+                            top: 10,
+                            left: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                coordLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  : const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.location_off_outlined,
+                              color: AppTheme.textSecondary,
+                              size: 28,
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Registered coordinates unavailable',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStage2LockedCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: _overviewCardDecoration(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 600;
+          final lockIcon = Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppTheme.primaryGreenLight,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              color: AppTheme.primaryGreen,
+              size: 20,
+            ),
+          );
+          const titleText = Text(
+            'Stage 2: Main Services Access (Locked)',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+              color: AppTheme.textPrimary,
+            ),
+          );
+          final actionButton = OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.primaryGreen,
+              side: const BorderSide(color: AppTheme.primaryGreen),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text(
+              'Check Approval Status',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            onPressed: _checkStatus,
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    lockIcon,
+                    const SizedBox(width: 12),
+                    const Expanded(child: titleText),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                actionButton,
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              lockIcon,
+              const SizedBox(width: 14),
+              const Expanded(child: titleText),
+              const SizedBox(width: 12),
+              actionButton,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  BoxDecoration _overviewCardDecoration() {
+    return BoxDecoration(
+      color: AppTheme.surfaceWhite,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppTheme.borderSubtle),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.03),
+          blurRadius: 10,
+          offset: const Offset(0, 2),
+        ),
+      ],
     );
   }
 
@@ -625,26 +1032,66 @@ class _ProviderGateScreenState extends State<ProviderGateScreen> {
     _checkStatus();
   }
 
-  Widget _detailRow(String label, String value) {
+  Widget _detailRow(
+    String label,
+    String value, {
+    bool isCompact = false,
+    bool isLast = false,
+  }) {
+    if (isCompact) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 160,
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.textSecondary,
-                    fontWeight: FontWeight.w500)),
+            width: 150,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(value,
-                style: const TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textPrimary,
-                    fontWeight: FontWeight.w600)),
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

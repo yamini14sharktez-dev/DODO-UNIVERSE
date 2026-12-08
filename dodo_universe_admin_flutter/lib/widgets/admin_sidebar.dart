@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import '../core/models.dart';
 import '../core/theme.dart';
 
 enum AdminModule {
   dashboard,
   people,
   vendorApplications,
-  servicesCategories,
+  services,
+  promotionalBanners,
+  homeSections,
   serviceComponents,
   formBuilder,
   listings,
@@ -23,13 +26,34 @@ class AdminSidebar extends StatelessWidget {
   final AdminModule currentModule;
   final ValueChanged<AdminModule> onSelectModule;
   final String? userRole;
+  final DashboardMetrics? metrics;
 
   const AdminSidebar({
     super.key,
     required this.currentModule,
     required this.onSelectModule,
     this.userRole,
+    this.metrics,
   });
+
+  int _badgeCountFor(AdminModule module) {
+    final m = metrics;
+    if (m == null) return 0;
+    switch (module) {
+      case AdminModule.vendorApplications:
+        return m.pendingVendorApplications + m.pendingCategorySuggestions;
+      case AdminModule.listings:
+        return m.pendingListingUpdates;
+      case AdminModule.orders:
+        return m.pendingOrders;
+      case AdminModule.requestsQuotes:
+        return m.pendingQuoteRequests;
+      case AdminModule.notifications:
+        return m.unreadNotifications;
+      default:
+        return 0;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +61,9 @@ class AdminSidebar extends StatelessWidget {
       _Item(AdminModule.dashboard, 'Dashboard', Icons.dashboard_outlined),
       _Item(AdminModule.people, 'People Management', Icons.people_outline),
       _Item(AdminModule.vendorApplications, 'Vendor Applications', Icons.verified_user_outlined),
-      _Item(AdminModule.servicesCategories, 'Services & Categories', Icons.layers_outlined),
+      _Item(AdminModule.services, 'Services', Icons.layers_outlined),
+      _Item(AdminModule.promotionalBanners, 'Promotional Banners', Icons.view_carousel_outlined),
+      _Item(AdminModule.homeSections, 'Home Service Sections', Icons.dashboard_customize_outlined),
       _Item(AdminModule.serviceComponents, 'Service Components', Icons.extension_outlined),
       _Item(AdminModule.formBuilder, 'Dynamic Form Builder', Icons.dynamic_form_outlined),
       _Item(AdminModule.listings, 'Products & Listings', Icons.inventory_2_outlined),
@@ -139,6 +165,7 @@ class AdminSidebar extends StatelessWidget {
                     return const SizedBox.shrink();
                   }
                   final isSelected = currentModule == item.module;
+                  final badgeCount = _badgeCountFor(item.module);
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Material(
@@ -163,7 +190,31 @@ class AdminSidebar extends StatelessWidget {
                             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                             color: isSelected ? AdminTheme.pine700 : AdminTheme.textPrimary,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
+                        trailing: badgeCount > 0
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: item.module == AdminModule.notifications
+                                      ? AdminTheme.error
+                                      : AdminTheme.pine700,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badgeCount > 99 ? '99+' : '$badgeCount',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              )
+                            : null,
                         onTap: () => onSelectModule(item.module),
                       ),
                     ),

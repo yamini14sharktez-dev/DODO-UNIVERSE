@@ -279,7 +279,7 @@ func (r *pgPackageRepo) ListComponentsForService(ctx context.Context, serviceID 
 		JOIN public.service_components c ON m.component_id = c.id
 		WHERE (m.main_service_id = $1 OR m.main_service_id = (SELECT id FROM root_service))
 		  AND c.is_active = TRUE
-		ORDER BY c.id, c.sort_order ASC, c.display_name ASC
+		ORDER BY c.id, (CASE WHEN m.main_service_id = $1 THEN 0 ELSE 1 END) ASC, c.sort_order ASC, c.display_name ASC
 	`
 	rows, err := r.q().QueryContext(ctx, query, serviceID)
 	if err != nil {

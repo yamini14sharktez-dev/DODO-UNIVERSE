@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -12,7 +14,8 @@ class AuditLogsScreen extends StatefulWidget {
   State<AuditLogsScreen> createState() => _AuditLogsScreenState();
 }
 
-class _AuditLogsScreenState extends State<AuditLogsScreen> {
+class _AuditLogsScreenState extends State<AuditLogsScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   String _entityFilter = '';
   final String _actionFilter = '';
@@ -21,16 +24,25 @@ class _AuditLogsScreenState extends State<AuditLogsScreen> {
   String? _error;
 
   @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.auditLogs};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadLogs(silent: silent);
+
+  @override
   void initState() {
     super.initState();
     _loadLogs();
   }
 
-  Future<void> _loadLogs() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadLogs({bool silent = false}) async {
+    if (!silent && _logs.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getAuditLogs(
@@ -40,13 +52,16 @@ class _AuditLogsScreenState extends State<AuditLogsScreen> {
       if (mounted) {
         setState(() {
           _logs = list;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_logs.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }

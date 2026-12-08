@@ -58,6 +58,7 @@ class DashboardMetrics {
   final int completedOrders;
   final int cancelledOrders;
   final int pendingQuoteRequests;
+  final int unreadNotifications;
   final double totalPaymentVolume;
   final List<AuditLogItem> recentActivity;
 
@@ -75,6 +76,7 @@ class DashboardMetrics {
     required this.completedOrders,
     required this.cancelledOrders,
     required this.pendingQuoteRequests,
+    this.unreadNotifications = 0,
     required this.totalPaymentVolume,
     required this.recentActivity,
   });
@@ -94,6 +96,7 @@ class DashboardMetrics {
       completedOrders: json['completed_orders'] ?? 0,
       cancelledOrders: json['cancelled_orders'] ?? 0,
       pendingQuoteRequests: json['pending_quote_requests'] ?? 0,
+      unreadNotifications: json['unread_notifications'] ?? 0,
       totalPaymentVolume: (json['total_payment_volume'] as num?)?.toDouble() ?? 0.0,
       recentActivity: (json['recent_activity'] as List<dynamic>?)
               ?.map((e) => AuditLogItem.fromJson(e))
@@ -199,13 +202,24 @@ class ServiceCategoryItem {
   final String name;
   final String slug;
   final String? description;
+  final String? iconUrl;
   final bool isActive;
   final int sortOrder;
   final String categoryType;
   final List<String> permittedListingTypes;
   final bool allowListings;
   final Map<String, dynamic>? bookingRules;
+  final DateTime? archivedAt;
   final List<ServiceCategoryItem> children;
+
+  bool get isArchived => archivedAt != null;
+
+  String? get effectiveImageUrl {
+    final icon = iconUrl?.trim() ?? '';
+    if (icon.isNotEmpty) return icon;
+    final br = bookingRules?['image_url']?.toString().trim() ?? '';
+    return br.isNotEmpty ? br : null;
+  }
 
   ServiceCategoryItem({
     required this.id,
@@ -213,12 +227,14 @@ class ServiceCategoryItem {
     required this.name,
     required this.slug,
     this.description,
+    this.iconUrl,
     required this.isActive,
     required this.sortOrder,
     required this.categoryType,
     this.permittedListingTypes = const [],
     required this.allowListings,
     this.bookingRules,
+    this.archivedAt,
     this.children = const [],
   });
 
@@ -229,6 +245,7 @@ class ServiceCategoryItem {
       name: json['name'] ?? '',
       slug: json['slug'] ?? '',
       description: json['description'],
+      iconUrl: json['icon_url']?.toString(),
       isActive: json['is_active'] ?? true,
       sortOrder: json['sort_order'] ?? 0,
       categoryType: json['category_type'] ?? 'container',
@@ -240,10 +257,84 @@ class ServiceCategoryItem {
       bookingRules: json['booking_rules'] is Map<String, dynamic>
           ? json['booking_rules']
           : null,
+      archivedAt: json['archived_at'] != null
+          ? DateTime.tryParse(json['archived_at'].toString())
+          : null,
       children: (json['children'] as List<dynamic>?)
               ?.map((e) => ServiceCategoryItem.fromJson(e))
               .toList() ??
           [],
+    );
+  }
+}
+
+class CategoryDeleteImpact {
+  final String categoryId;
+  final String categoryName;
+  final int subcategoriesCount;
+  final int predefinedServicesCount;
+  final int componentMappingsCount;
+  final int formDefinitionsCount;
+  final int pricingCommissionCount;
+  final int vendorListingsCount;
+  final int vendorApplicationsCount;
+  final int suggestionsCount;
+  final int quotationRequestsCount;
+  final int disputeTicketsCount;
+  final int ordersCount;
+  final int bookingsCount;
+  final int paymentRecordsCount;
+  final bool hasBusinessRecords;
+  final String deletionMode;
+
+  const CategoryDeleteImpact({
+    required this.categoryId,
+    required this.categoryName,
+    required this.subcategoriesCount,
+    required this.predefinedServicesCount,
+    required this.componentMappingsCount,
+    required this.formDefinitionsCount,
+    required this.pricingCommissionCount,
+    required this.vendorListingsCount,
+    required this.vendorApplicationsCount,
+    required this.suggestionsCount,
+    required this.quotationRequestsCount,
+    required this.disputeTicketsCount,
+    required this.ordersCount,
+    required this.bookingsCount,
+    required this.paymentRecordsCount,
+    required this.hasBusinessRecords,
+    required this.deletionMode,
+  });
+
+  factory CategoryDeleteImpact.fromJson(Map<String, dynamic> json) {
+    return CategoryDeleteImpact(
+      categoryId: json['category_id']?.toString() ?? '',
+      categoryName: json['category_name']?.toString() ?? '',
+      subcategoriesCount: (json['subcategories_count'] as num?)?.toInt() ?? 0,
+      predefinedServicesCount:
+          (json['predefined_services_count'] as num?)?.toInt() ?? 0,
+      componentMappingsCount:
+          (json['component_mappings_count'] as num?)?.toInt() ?? 0,
+      formDefinitionsCount:
+          (json['form_definitions_count'] as num?)?.toInt() ?? 0,
+      pricingCommissionCount:
+          (json['pricing_commission_count'] as num?)?.toInt() ?? 0,
+      vendorListingsCount:
+          (json['vendor_listings_count'] as num?)?.toInt() ?? 0,
+      vendorApplicationsCount:
+          (json['vendor_applications_count'] as num?)?.toInt() ?? 0,
+      suggestionsCount: (json['suggestions_count'] as num?)?.toInt() ?? 0,
+      quotationRequestsCount:
+          (json['quotation_requests_count'] as num?)?.toInt() ?? 0,
+      disputeTicketsCount:
+          (json['dispute_tickets_count'] as num?)?.toInt() ?? 0,
+      ordersCount: (json['orders_count'] as num?)?.toInt() ?? 0,
+      bookingsCount: (json['bookings_count'] as num?)?.toInt() ?? 0,
+      paymentRecordsCount:
+          (json['payment_records_count'] as num?)?.toInt() ?? 0,
+      hasBusinessRecords: json['has_business_records'] == true,
+      deletionMode: json['deletion_mode']?.toString() ?? 'soft_delete',
     );
   }
 }
@@ -1090,6 +1181,222 @@ class OrderStatusHistoryItem {
       actorType: json['actor_type'],
       reason: json['reason'],
       createdAt: json['created_at'] ?? '',
+    );
+  }
+}
+
+class PromotionalBannerItem {
+  final String id;
+  final String name;
+  final String imageUrl;
+  final String? title;
+  final String? subtitle;
+  final String? buttonText;
+  final String destinationType;
+  final String? destinationCategoryId;
+  final String? destinationCategoryName;
+  final bool destinationAvailable;
+  final int displayOrder;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final bool isActive;
+  final bool isPublished;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  PromotionalBannerItem({
+    required this.id,
+    required this.name,
+    required this.imageUrl,
+    this.title,
+    this.subtitle,
+    this.buttonText,
+    required this.destinationType,
+    this.destinationCategoryId,
+    this.destinationCategoryName,
+    this.destinationAvailable = true,
+    this.displayOrder = 0,
+    this.startsAt,
+    this.endsAt,
+    this.isActive = true,
+    this.isPublished = false,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  bool get isScheduledFuture =>
+      startsAt != null && DateTime.now().toUtc().isBefore(startsAt!.toUtc());
+
+  bool get isExpired =>
+      endsAt != null && !DateTime.now().toUtc().isBefore(endsAt!.toUtc());
+
+  String get lifecycleLabel {
+    if (!isActive) return 'Inactive';
+    if (!isPublished) return 'Draft';
+    if (!destinationAvailable && destinationType != 'none') {
+      return 'Target Unavailable';
+    }
+    if (isExpired) return 'Expired';
+    if (isScheduledFuture) return 'Scheduled';
+    return 'Live';
+  }
+
+  factory PromotionalBannerItem.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDt(dynamic v) {
+      if (v == null) return null;
+      final s = v.toString().trim();
+      if (s.isEmpty) return null;
+      return DateTime.tryParse(s);
+    }
+
+    return PromotionalBannerItem(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      imageUrl: json['image_url']?.toString() ?? '',
+      title: json['title']?.toString(),
+      subtitle: json['subtitle']?.toString(),
+      buttonText: json['button_text']?.toString(),
+      destinationType: json['destination_type']?.toString() ?? 'none',
+      destinationCategoryId: json['destination_category_id']?.toString(),
+      destinationCategoryName: json['destination_category_name']?.toString(),
+      destinationAvailable: json['destination_available'] as bool? ?? true,
+      displayOrder: (json['display_order'] as num?)?.toInt() ?? 0,
+      startsAt: parseDt(json['starts_at']),
+      endsAt: parseDt(json['ends_at']),
+      isActive: json['is_active'] as bool? ?? true,
+      isPublished: json['is_published'] as bool? ?? false,
+      createdAt: parseDt(json['created_at']),
+      updatedAt: parseDt(json['updated_at']),
+    );
+  }
+}
+
+class BannerCarouselConfigModel {
+  final bool autoRotateEnabled;
+  final int rotationIntervalSeconds;
+  final bool manualNavigationEnabled;
+
+  const BannerCarouselConfigModel({
+    this.autoRotateEnabled = true,
+    this.rotationIntervalSeconds = 5,
+    this.manualNavigationEnabled = true,
+  });
+
+  factory BannerCarouselConfigModel.fromJson(Map<String, dynamic> json) {
+    final rawInterval =
+        (json['rotation_interval_seconds'] as num?)?.toInt() ?? 5;
+    return BannerCarouselConfigModel(
+      autoRotateEnabled: json['auto_rotate_enabled'] as bool? ?? true,
+      rotationIntervalSeconds: rawInterval.clamp(2, 60),
+      manualNavigationEnabled:
+          json['manual_navigation_enabled'] as bool? ?? true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'auto_rotate_enabled': autoRotateEnabled,
+        'rotation_interval_seconds': rotationIntervalSeconds,
+        'manual_navigation_enabled': manualNavigationEnabled,
+      };
+}
+
+class HomeServiceSectionEntry {
+  final String id;
+  final String sectionType;
+  final String categoryId;
+  final int displayOrder;
+  final bool isActive;
+  final String name;
+  final String slug;
+  final String? iconUrl;
+  final Map<String, dynamic>? bookingRules;
+  final bool categoryIsActive;
+
+  const HomeServiceSectionEntry({
+    this.id = '',
+    required this.sectionType,
+    required this.categoryId,
+    required this.displayOrder,
+    required this.isActive,
+    required this.name,
+    this.slug = '',
+    this.iconUrl,
+    this.bookingRules,
+    this.categoryIsActive = true,
+  });
+
+  String? get effectiveImageUrl {
+    final icon = iconUrl?.trim() ?? '';
+    if (icon.isNotEmpty) return icon;
+    final br = bookingRules?['image_url']?.toString().trim() ?? '';
+    return br.isNotEmpty ? br : null;
+  }
+
+  HomeServiceSectionEntry copyWith({
+    int? displayOrder,
+    bool? isActive,
+  }) {
+    return HomeServiceSectionEntry(
+      id: id,
+      sectionType: sectionType,
+      categoryId: categoryId,
+      displayOrder: displayOrder ?? this.displayOrder,
+      isActive: isActive ?? this.isActive,
+      name: name,
+      slug: slug,
+      iconUrl: iconUrl,
+      bookingRules: bookingRules,
+      categoryIsActive: categoryIsActive,
+    );
+  }
+
+  factory HomeServiceSectionEntry.fromJson(Map<String, dynamic> json) {
+    return HomeServiceSectionEntry(
+      id: json['id']?.toString() ?? '',
+      sectionType: json['section_type']?.toString() ?? 'our_services',
+      categoryId: json['category_id']?.toString() ?? '',
+      displayOrder: (json['display_order'] as num?)?.toInt() ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+      name: json['name']?.toString() ?? '',
+      slug: json['slug']?.toString() ?? '',
+      iconUrl: json['icon_url']?.toString(),
+      bookingRules: json['booking_rules'] is Map<String, dynamic>
+          ? Map<String, dynamic>.from(json['booking_rules'] as Map)
+          : null,
+      categoryIsActive: json['category_is_active'] as bool? ?? true,
+    );
+  }
+
+  Map<String, dynamic> toSavePayload(int order) => {
+        if (id.isNotEmpty) 'id': id,
+        'category_id': categoryId,
+        'display_order': order,
+        'is_active': isActive,
+      };
+}
+
+class HomeServiceSectionsData {
+  final List<HomeServiceSectionEntry> ourServices;
+  final List<HomeServiceSectionEntry> popularServices;
+
+  const HomeServiceSectionsData({
+    this.ourServices = const [],
+    this.popularServices = const [],
+  });
+
+  factory HomeServiceSectionsData.fromJson(Map<String, dynamic> json) {
+    List<HomeServiceSectionEntry> parseList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => HomeServiceSectionEntry.fromJson(
+              Map<String, dynamic>.from(e)))
+          .toList();
+    }
+
+    return HomeServiceSectionsData(
+      ourServices: parseList(json['our_services']),
+      popularServices: parseList(json['popular_services']),
     );
   }
 }

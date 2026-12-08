@@ -232,6 +232,7 @@ func (r *pgAdminRepo) GetDashboardMetrics(ctx context.Context) (*models.AdminDas
 	_ = r.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM public.orders WHERE status = 'completed'`).Scan(&m.CompletedOrders)
 	_ = r.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM public.orders WHERE status = 'cancelled'`).Scan(&m.CancelledOrders)
 	_ = r.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM public.quotation_requests WHERE status = 'open'`).Scan(&m.PendingQuoteRequests)
+	_ = r.q().QueryRowContext(ctx, `SELECT COUNT(*) FROM public.admin_notifications WHERE is_read = FALSE`).Scan(&m.UnreadNotifications)
 
 	var vol sql.NullFloat64
 	_ = r.q().QueryRowContext(ctx, `SELECT SUM(amount) FROM public.payment_records WHERE status = 'successful'`).Scan(&vol)
@@ -1291,8 +1292,10 @@ func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCate
 	query := `
 		SELECT id, parent_id, name, slug, description, icon_url, is_active, 
 		       sort_order, category_type, COALESCE(permitted_listing_types, '[]'::jsonb), allow_listings, COALESCE(booking_rules, '{}'::jsonb),
+		       archived_at, deleted_at, deleted_by, COALESCE(deletion_reason, ''),
 		       created_at, updated_at
 		FROM public.service_categories
+		WHERE deleted_at IS NULL
 		ORDER BY sort_order ASC, name ASC
 	`
 	rows, err := r.q().QueryContext(ctx, query)
@@ -1308,6 +1311,7 @@ func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCate
 		if err := rows.Scan(
 			&c.ID, &c.ParentID, &c.Name, &c.Slug, &c.Description, &c.IconURL,
 			&c.IsActive, &c.SortOrder, &c.CategoryType, &pTypes, &c.AllowListings, &bRules,
+			&c.ArchivedAt, &c.DeletedAt, &c.DeletedBy, &c.DeletionReason,
 			&c.CreatedAt, &c.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -1504,25 +1508,15 @@ func (r *pgAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 	}
 	defer tx.Rollback()
 
-	// 1. Check dependencies across the entire category subtree before choosing archive vs hard delete
-	var hasOrders, hasListings, hasApps int
-	if err := tx.QueryRowContext(ctx, `
-		WITH RECURSIVE cat_tree AS (
-			SELECT id FROM public.service_categories WHERE id = $1
-			UNION ALL
-			SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
-		)
-		SELECT
-			(SELECT COUNT(*) FROM public.orders o JOIN public.product_listings pl ON o.listing_id = pl.id WHERE pl.category_id IN (SELECT id FROM cat_tree)),
-			(SELECT COUNT(*) FROM public.product_listings WHERE category_id IN (SELECT id FROM cat_tree)),
-			(SELECT COUNT(*) FROM public.vendor_applications WHERE category_id IN (SELECT id FROM cat_tree))
-	`, id).Scan(&hasOrders, &hasListings, &hasApps); err != nil {
-		return fmt.Errorf("failed checking category dependencies: %w", err)
+	// 1. Check ALL business/historical dependencies across the subtree (shared with permanent-delete impact)
+	impact, err := r.computeDeleteImpactTx(ctx, tx, id, false)
+	if err != nil {
+		return err
 	}
 
-	// 2. If referenced by orders, vendor listings, or vendor applications, safely archive/deactivate
-	//    instead of mutating vendor_applications.category_id = NULL (which violates uq_vendor_general_application)
-	if hasOrders > 0 || hasListings > 0 || hasApps > 0 {
+	// 2. If referenced by orders, bookings, payments, listings, applications, quotations, disputes,
+	//    or incident services, safely deactivate the branch instead of destroying any business record.
+	if impact.HasBusinessRecords {
 		if _, err := tx.ExecContext(ctx, `
 			WITH RECURSIVE cat_tree AS (
 				SELECT id FROM public.service_categories WHERE id = $1
@@ -1538,28 +1532,9 @@ func (r *pgAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 		return tx.Commit()
 	}
 
-	// 3. Unused category branch: safe to clean up metadata and hard-delete inside the transaction
+	// 3. Unused category branch (verified: zero business references). Remove catalogue configuration
+	//    only, then hard-delete inside the transaction. Every table here exists in the live schema.
 	cleanupQueries := []string{
-		`UPDATE public.quotation_requests SET category_id = NULL WHERE category_id IN (
-			WITH RECURSIVE cat_tree AS (
-				SELECT id FROM public.service_categories WHERE id = $1
-				UNION ALL
-				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
-			) SELECT id FROM cat_tree
-		)`,
-		`DELETE FROM public.vendor_category_suggestions WHERE main_service_id IN (
-			WITH RECURSIVE cat_tree AS (
-				SELECT id FROM public.service_categories WHERE id = $1
-				UNION ALL
-				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
-			) SELECT id FROM cat_tree
-		) OR parent_category_id IN (
-			WITH RECURSIVE cat_tree AS (
-				SELECT id FROM public.service_categories WHERE id = $1
-				UNION ALL
-				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
-			) SELECT id FROM cat_tree
-		)`,
 		`DELETE FROM public.service_component_mappings WHERE main_service_id IN (
 			WITH RECURSIVE cat_tree AS (
 				SELECT id FROM public.service_categories WHERE id = $1
@@ -1574,14 +1549,14 @@ func (r *pgAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
 			) SELECT id FROM cat_tree
 		)`,
-		`DELETE FROM public.pricing_rules WHERE category_id IN (
+		`DELETE FROM public.commission_rules WHERE category_id IN (
 			WITH RECURSIVE cat_tree AS (
 				SELECT id FROM public.service_categories WHERE id = $1
 				UNION ALL
 				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
 			) SELECT id FROM cat_tree
 		)`,
-		`DELETE FROM public.dispute_tickets WHERE category_id IN (
+		`DELETE FROM public.main_service_incident_mappings WHERE main_service_id IN (
 			WITH RECURSIVE cat_tree AS (
 				SELECT id FROM public.service_categories WHERE id = $1
 				UNION ALL
@@ -1603,6 +1578,288 @@ func (r *pgAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func (r *pgAdminRepo) ArchiveMainService(ctx context.Context, id uuid.UUID) error {
+	res, err := r.q().ExecContext(ctx, `
+		UPDATE public.service_categories
+		SET archived_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND parent_id IS NULL AND deleted_at IS NULL
+	`, id)
+	if err != nil {
+		return fmt.Errorf("failed to archive main service: %w", err)
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *pgAdminRepo) RestoreMainService(ctx context.Context, id uuid.UUID) error {
+	res, err := r.q().ExecContext(ctx, `
+		UPDATE public.service_categories
+		SET archived_at = NULL, updated_at = NOW()
+		WHERE id = $1 AND parent_id IS NULL AND deleted_at IS NULL
+	`, id)
+	if err != nil {
+		return fmt.Errorf("failed to restore main service: %w", err)
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *pgAdminRepo) computeDeleteImpactTx(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...interface{}) *sql.Row
+}, id uuid.UUID, requireRoot bool) (*models.CategoryDeleteImpact, error) {
+	var catName string
+	var parentID *uuid.UUID
+	var deletedAt *time.Time
+	err := q.QueryRowContext(ctx, `
+		SELECT name, parent_id, deleted_at
+		FROM public.service_categories
+		WHERE id = $1
+	`, id).Scan(&catName, &parentID, &deletedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to load category for delete impact: %w", err)
+	}
+	if deletedAt != nil {
+		return nil, ErrNotFound
+	}
+	if requireRoot && parentID != nil {
+		return nil, fmt.Errorf("only root Main Services can be permanently deleted here")
+	}
+
+	impact := &models.CategoryDeleteImpact{
+		CategoryID:   id,
+		CategoryName: catName,
+	}
+
+	// Every table/column below was verified against the live schema (information_schema).
+	// Business references (force irreversible soft delete):
+	//   product_listings, vendor_applications, vendor_category_suggestions, quotation_requests,
+	//   incident_support_services.target_category_id, and orders scoped to this hierarchy
+	//   (via listing OR order_details.category_id snapshot) plus their service_bookings,
+	//   payment_records, platform_complaints and platform_reviews.
+	// Catalogue configuration (safe to remove on physical delete):
+	//   service_component_mappings, form_definitions, commission_rules, main_service_incident_mappings.
+	var commissionCount, incidentTargetCount, incidentMappingCount, complaintsCount, reviewsCount int
+	err = q.QueryRowContext(ctx, `
+		WITH RECURSIVE cat_tree AS (
+			SELECT id, parent_id, category_type, allow_listings
+			FROM public.service_categories WHERE id = $1 AND deleted_at IS NULL
+			UNION ALL
+			SELECT c.id, c.parent_id, c.category_type, c.allow_listings
+			FROM public.service_categories c
+			JOIN cat_tree ct ON c.parent_id = ct.id
+			WHERE c.deleted_at IS NULL
+		),
+		scoped_orders AS (
+			SELECT o.id
+			FROM public.orders o
+			LEFT JOIN public.product_listings pl ON o.listing_id = pl.id
+			WHERE pl.category_id IN (SELECT id FROM cat_tree)
+			   OR (o.order_details->>'category_id') IN (SELECT id::text FROM cat_tree)
+		)
+		SELECT
+			(SELECT COUNT(*) FROM cat_tree WHERE id <> $1 AND category_type IN ('container', 'category_only') AND allow_listings = FALSE),
+			(SELECT COUNT(*) FROM cat_tree WHERE id <> $1 AND (category_type NOT IN ('container', 'category_only') OR allow_listings = TRUE)),
+			(SELECT COUNT(*) FROM public.service_component_mappings WHERE main_service_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.form_definitions WHERE category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.commission_rules WHERE category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.product_listings WHERE category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.vendor_applications WHERE category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.vendor_category_suggestions WHERE main_service_id IN (SELECT id FROM cat_tree) OR parent_category_id IN (SELECT id FROM cat_tree) OR promoted_category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.quotation_requests WHERE category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM scoped_orders),
+			(SELECT COUNT(*) FROM public.service_bookings WHERE order_id IN (SELECT id FROM scoped_orders)),
+			(SELECT COUNT(*) FROM public.payment_records WHERE order_id IN (SELECT id FROM scoped_orders)),
+			(SELECT COUNT(*) FROM public.platform_complaints WHERE order_id IN (SELECT id FROM scoped_orders)),
+			(SELECT COUNT(*) FROM public.platform_reviews WHERE order_id IN (SELECT id FROM scoped_orders)),
+			(SELECT COUNT(*) FROM public.incident_support_services WHERE target_category_id IN (SELECT id FROM cat_tree)),
+			(SELECT COUNT(*) FROM public.main_service_incident_mappings WHERE main_service_id IN (SELECT id FROM cat_tree))
+	`, id).Scan(
+		&impact.SubcategoriesCount,
+		&impact.PredefinedCount,
+		&impact.ComponentMappings,
+		&impact.FormDefinitions,
+		&commissionCount,
+		&impact.VendorListingsCount,
+		&impact.VendorAppsCount,
+		&impact.SuggestionsCount,
+		&impact.QuotationReqCount,
+		&impact.OrdersCount,
+		&impact.BookingsCount,
+		&impact.PaymentRecordsCount,
+		&complaintsCount,
+		&reviewsCount,
+		&incidentTargetCount,
+		&incidentMappingCount,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed inspecting category delete dependencies: %w", err)
+	}
+	impact.PricingCommission = commissionCount
+	// Customer complaints & reviews tied to this hierarchy's orders (reported under the disputes field).
+	impact.DisputeTicketsCount = complaintsCount + reviewsCount
+	impact.ComponentMappings += incidentMappingCount
+	impact.HasBusinessRecords = impact.VendorListingsCount > 0 ||
+		impact.VendorAppsCount > 0 ||
+		impact.SuggestionsCount > 0 ||
+		impact.QuotationReqCount > 0 ||
+		impact.DisputeTicketsCount > 0 ||
+		impact.OrdersCount > 0 ||
+		impact.BookingsCount > 0 ||
+		impact.PaymentRecordsCount > 0 ||
+		incidentTargetCount > 0
+	if impact.HasBusinessRecords {
+		impact.DeletionMode = "soft_delete"
+	} else {
+		impact.DeletionMode = "physical"
+	}
+	return impact, nil
+}
+
+func (r *pgAdminRepo) GetCategoryDeleteImpact(ctx context.Context, id uuid.UUID) (*models.CategoryDeleteImpact, error) {
+	return r.computeDeleteImpactTx(ctx, r.q(), id, false)
+}
+
+func (r *pgAdminRepo) PermanentDeleteMainService(ctx context.Context, id uuid.UUID, adminID *uuid.UUID, reason string) (*models.PermanentDeleteResult, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to start permanent delete transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	impact, err := r.computeDeleteImpactTx(ctx, tx, id, true)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &models.PermanentDeleteResult{
+		CategoryID:   id,
+		CategoryName: impact.CategoryName,
+		Mode:         impact.DeletionMode,
+		Impact:       impact,
+	}
+
+	if impact.HasBusinessRecords {
+		if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE cat_tree AS (
+				SELECT id FROM public.service_categories WHERE id = $1
+				UNION ALL
+				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
+			)
+			UPDATE public.service_categories
+			SET deleted_at = NOW(),
+			    is_active = FALSE,
+			    archived_at = NULL,
+			    deleted_by = $2,
+			    deletion_reason = $3,
+			    updated_at = NOW()
+			WHERE id IN (SELECT id FROM cat_tree) AND deleted_at IS NULL
+		`, id, adminID, reason); err != nil {
+			return nil, fmt.Errorf("failed soft-deleting main service hierarchy: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			WITH RECURSIVE cat_tree AS (
+				SELECT id FROM public.service_categories WHERE id = $1
+				UNION ALL
+				SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
+			)
+			UPDATE public.product_listings
+			SET is_active = FALSE, updated_at = NOW()
+			WHERE category_id IN (SELECT id FROM cat_tree) AND is_active = TRUE
+		`, id); err != nil {
+			return nil, fmt.Errorf("failed deactivating dependent listings: %w", err)
+		}
+	} else {
+		// Collect exclusive category image URLs (not shared by any other category or listing) before deleting rows
+		rows, imgErr := tx.QueryContext(ctx, `
+			WITH RECURSIVE cat_tree AS (
+				SELECT id, icon_url, booking_rules FROM public.service_categories WHERE id = $1
+				UNION ALL
+				SELECT c.id, c.icon_url, c.booking_rules FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id
+			),
+			candidate_urls AS (
+				SELECT DISTINCT NULLIF(TRIM(icon_url), '') AS url FROM cat_tree
+				UNION
+				SELECT DISTINCT NULLIF(TRIM(booking_rules->>'image_url'), '') AS url FROM cat_tree
+			)
+			SELECT u.url
+			FROM candidate_urls u
+			WHERE u.url IS NOT NULL
+			  AND NOT EXISTS (
+				SELECT 1 FROM public.service_categories sc
+				WHERE sc.id NOT IN (SELECT id FROM cat_tree)
+				  AND (TRIM(COALESCE(sc.icon_url, '')) = u.url OR TRIM(COALESCE(sc.booking_rules->>'image_url', '')) = u.url)
+			  )
+			  AND NOT EXISTS (
+				SELECT 1 FROM public.product_listings pl
+				WHERE u.url = ANY(COALESCE(pl.images, ARRAY[]::text[]))
+			  )
+		`, id)
+		if imgErr != nil {
+			// A failed statement aborts the Postgres transaction; surface it instead of continuing.
+			return nil, fmt.Errorf("failed collecting exclusive category images: %w", imgErr)
+		}
+		{
+			for rows.Next() {
+				var u string
+				if scanErr := rows.Scan(&u); scanErr == nil && u != "" {
+					result.ExclusiveImageURLs = append(result.ExclusiveImageURLs, u)
+				}
+			}
+			rows.Close()
+		}
+
+		cleanupQueries := []string{
+			`DELETE FROM public.service_component_mappings WHERE main_service_id IN (
+				WITH RECURSIVE cat_tree AS (SELECT id FROM public.service_categories WHERE id = $1 UNION ALL SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id) SELECT id FROM cat_tree
+			)`,
+			`DELETE FROM public.form_definitions WHERE category_id IN (
+				WITH RECURSIVE cat_tree AS (SELECT id FROM public.service_categories WHERE id = $1 UNION ALL SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id) SELECT id FROM cat_tree
+			)`,
+			`DELETE FROM public.commission_rules WHERE category_id IN (
+				WITH RECURSIVE cat_tree AS (SELECT id FROM public.service_categories WHERE id = $1 UNION ALL SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id) SELECT id FROM cat_tree
+			)`,
+			`DELETE FROM public.main_service_incident_mappings WHERE main_service_id IN (
+				WITH RECURSIVE cat_tree AS (SELECT id FROM public.service_categories WHERE id = $1 UNION ALL SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id) SELECT id FROM cat_tree
+			)`,
+			`DELETE FROM public.service_categories WHERE id IN (
+				WITH RECURSIVE cat_tree AS (SELECT id FROM public.service_categories WHERE id = $1 UNION ALL SELECT c.id FROM public.service_categories c JOIN cat_tree ct ON c.parent_id = ct.id) SELECT id FROM cat_tree
+			)`,
+		}
+		for _, qStr := range cleanupQueries {
+			if _, qErr := tx.ExecContext(ctx, qStr, id); qErr != nil {
+				return nil, fmt.Errorf("failed physical deletion step: %w", qErr)
+			}
+		}
+	}
+
+	auditDetails, _ := json.Marshal(map[string]interface{}{
+		"main_service_id":   id.String(),
+		"main_service_name": impact.CategoryName,
+		"deletion_mode":     result.Mode,
+		"reason":            reason,
+		"impact":            impact,
+		"deleted_at_utc":    time.Now().UTC().Format(time.RFC3339),
+	})
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO public.audit_logs (id, admin_id, admin_name, admin_role, action, entity_type, entity_id, new_values, created_at)
+		VALUES ($1, $2, 'Admin', 'super_admin', 'permanent_delete_main_service', 'service_category', $3, $4, NOW())
+	`, uuid.New(), adminID, id.String(), auditDetails); err != nil {
+		return nil, fmt.Errorf("failed writing permanent audit log: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed committing permanent delete: %w", err)
+	}
+	return result, nil
 }
 
 // -----------------------------------------------------------------------------
@@ -1900,6 +2157,7 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 
 	query := fmt.Sprintf(`
 		SELECT pl.id, pl.vendor_id, COALESCE(u.full_name, 'Vendor'), pl.category_id, COALESCE(sc.name, 'General'),
+		       pl.vendor_category_id, COALESCE(vc.name, ''),
 		       pl.title, COALESCE(pl.description, ''), pl.listing_type, pl.unit_price, pl.pricing_unit,
 		       pl.min_order_quantity, pl.has_transportation, COALESCE(pl.transportation_fee, 0.00),
 		       pl.is_active, pl.approval_status, COALESCE(pl.review_notes, ''), COALESCE(pl.regular_price, pl.unit_price),
@@ -1911,6 +2169,7 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 		FROM public.product_listings pl
 		LEFT JOIN public.app_users u ON u.id = pl.vendor_id
 		LEFT JOIN public.service_categories sc ON sc.id = pl.category_id
+		LEFT JOIN public.vendor_categories vc ON vc.id = pl.vendor_category_id
 		%s
 		ORDER BY pl.created_at DESC
 		LIMIT $%d OFFSET $%d
@@ -1930,6 +2189,7 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 		var sRules []byte
 		if err := rows.Scan(
 			&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
+			&pl.VendorCategoryID, &pl.VendorCategoryName,
 			&pl.Title, &pl.Description, &pl.ListingType, &pl.UnitPrice, &pl.PricingUnit,
 			&pl.MinOrderQuantity, &pl.HasTransportation, &pl.TransportationFee,
 			&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &pl.RegularPrice, &pl.DiscountType,
@@ -1981,6 +2241,7 @@ func (r *pgAdminRepo) UpdateListingActiveStatus(ctx context.Context, id uuid.UUI
 func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.ProductListing, error) {
 	query := `
 		SELECT pl.id, pl.vendor_id, COALESCE(u.full_name, 'Vendor'), pl.category_id, COALESCE(sc.name, 'General'),
+		       pl.vendor_category_id, COALESCE(vc.name, ''),
 		       pl.title, COALESCE(pl.description, ''), pl.listing_type, pl.unit_price, pl.pricing_unit,
 		       pl.min_order_quantity, pl.has_transportation, COALESCE(pl.transportation_fee, 0.00),
 		       pl.is_active, pl.approval_status, COALESCE(pl.review_notes, ''), COALESCE(pl.regular_price, pl.unit_price),
@@ -1992,6 +2253,7 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 		FROM public.product_listings pl
 		LEFT JOIN public.app_users u ON u.id = pl.vendor_id
 		LEFT JOIN public.service_categories sc ON sc.id = pl.category_id
+		LEFT JOIN public.vendor_categories vc ON vc.id = pl.vendor_category_id
 		WHERE pl.id = $1 AND pl.deleted_at IS NULL
 	`
 	pl := &models.ProductListing{}
@@ -1999,6 +2261,7 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 	var sRules []byte
 	err := r.q().QueryRowContext(ctx, query, id).Scan(
 		&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
+		&pl.VendorCategoryID, &pl.VendorCategoryName,
 		&pl.Title, &pl.Description, &pl.ListingType, &pl.UnitPrice, &pl.PricingUnit,
 		&pl.MinOrderQuantity, &pl.HasTransportation, &pl.TransportationFee,
 		&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &pl.RegularPrice, &pl.DiscountType,
@@ -2090,7 +2353,7 @@ func (r *pgAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, pl *model
 		    has_transportation = $9, transportation_fee = $10, is_active = $11,
 		    regular_price = $12, discount_type = $13, discount_value = $14, final_price = $15,
 		    max_order_quantity = $16, min_order_value = $17, available_stock = $18,
-		    service_rules = $19, images = $20, updated_at = $21
+		    service_rules = $19, images = $20, vendor_category_id = $21, updated_at = $22
 		WHERE id = $1 AND deleted_at IS NULL
 	`
 	res, err := r.q().ExecContext(ctx, query,
@@ -2099,7 +2362,7 @@ func (r *pgAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, pl *model
 		pl.HasTransportation, pl.TransportationFee, pl.IsActive,
 		pl.RegularPrice, pl.DiscountType, pl.DiscountValue, pl.FinalPrice,
 		pl.MaxOrderQuantity, pl.MinOrderValue, pl.AvailableStock,
-		sRules, pq.Array(pl.Images), now,
+		sRules, pq.Array(pl.Images), pl.VendorCategoryID, now,
 	)
 	if err != nil {
 		return err
@@ -2155,6 +2418,24 @@ func (r *pgAdminRepo) RemoveListingImage(ctx context.Context, id uuid.UUID, imag
 		WHERE id = $1 AND deleted_at IS NULL
 	`
 	res, err := r.q().ExecContext(ctx, query, id, imageURL, now)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *pgAdminRepo) ReorderListingImages(ctx context.Context, id uuid.UUID, images []string) error {
+	now := time.Now().UTC()
+	query := `
+		UPDATE public.product_listings
+		SET images = $2, updated_at = $3
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	res, err := r.q().ExecContext(ctx, query, id, pq.Array(images), now)
 	if err != nil {
 		return err
 	}
@@ -2955,4 +3236,285 @@ func (r *pgAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UU
 	`
 	_, err = r.q().ExecContext(ctx, updateReqQuery, id, status, adminNotes, adminID, now)
 	return err
+}
+
+// -----------------------------------------------------------------------------
+// 15. Promotional Banners
+// -----------------------------------------------------------------------------
+
+func scanPromotionalBannerRow(scanner interface{ Scan(dest ...any) error }) (*models.PromotionalBanner, error) {
+	b := &models.PromotionalBanner{}
+	var title, subtitle, buttonText, catName sql.NullString
+	var destCatID, createdBy, updatedBy uuid.NullUUID
+	var startsAt, endsAt, deletedAt sql.NullTime
+
+	err := scanner.Scan(
+		&b.ID, &b.Name, &b.ImageURL, &title, &subtitle, &buttonText,
+		&b.DestinationType, &destCatID, &catName, &b.DisplayOrder,
+		&startsAt, &endsAt, &b.IsActive, &b.IsPublished,
+		&createdBy, &updatedBy, &b.CreatedAt, &b.UpdatedAt, &deletedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	b.Title = title.String
+	b.Subtitle = subtitle.String
+	b.ButtonText = buttonText.String
+	b.DestinationCategoryName = catName.String
+	if destCatID.Valid {
+		id := destCatID.UUID
+		b.DestinationCategoryID = &id
+	}
+	if createdBy.Valid {
+		id := createdBy.UUID
+		b.CreatedBy = &id
+	}
+	if updatedBy.Valid {
+		id := updatedBy.UUID
+		b.UpdatedBy = &id
+	}
+	if startsAt.Valid {
+		t := startsAt.Time
+		b.StartsAt = &t
+	}
+	if endsAt.Valid {
+		t := endsAt.Time
+		b.EndsAt = &t
+	}
+	if deletedAt.Valid {
+		t := deletedAt.Time
+		b.DeletedAt = &t
+	}
+	return b, nil
+}
+
+func (r *pgAdminRepo) ListPromotionalBanners(ctx context.Context, includeInactive bool) ([]*models.PromotionalBanner, error) {
+	query := `
+		SELECT
+			b.id, b.name, b.image_url, b.title, b.subtitle, b.button_text,
+			b.destination_type, b.destination_category_id, sc.name, b.display_order,
+			b.starts_at, b.ends_at, b.is_active, b.is_published,
+			b.created_by, b.updated_by, b.created_at, b.updated_at, b.deleted_at
+		FROM public.promotional_banners b
+		LEFT JOIN public.service_categories sc ON sc.id = b.destination_category_id AND sc.deleted_at IS NULL
+		WHERE b.deleted_at IS NULL
+	`
+	if !includeInactive {
+		query += ` AND b.is_active = TRUE AND b.is_published = TRUE`
+	}
+	query += ` ORDER BY b.display_order ASC, b.created_at DESC`
+
+	rows, err := r.q().QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*models.PromotionalBanner
+	for rows.Next() {
+		b, err := scanPromotionalBannerRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, b)
+	}
+	return list, rows.Err()
+}
+
+func (r *pgAdminRepo) GetPromotionalBanner(ctx context.Context, id uuid.UUID) (*models.PromotionalBanner, error) {
+	query := `
+		SELECT
+			b.id, b.name, b.image_url, b.title, b.subtitle, b.button_text,
+			b.destination_type, b.destination_category_id, sc.name, b.display_order,
+			b.starts_at, b.ends_at, b.is_active, b.is_published,
+			b.created_by, b.updated_by, b.created_at, b.updated_at, b.deleted_at
+		FROM public.promotional_banners b
+		LEFT JOIN public.service_categories sc ON sc.id = b.destination_category_id AND sc.deleted_at IS NULL
+		WHERE b.id = $1 AND b.deleted_at IS NULL
+	`
+	b, err := scanPromotionalBannerRow(r.q().QueryRowContext(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return b, nil
+}
+
+func (r *pgAdminRepo) CreatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error {
+	if banner.ID == uuid.Nil {
+		banner.ID = uuid.New()
+	}
+	now := time.Now().UTC()
+	banner.CreatedAt = now
+	banner.UpdatedAt = now
+
+	query := `
+		INSERT INTO public.promotional_banners (
+			id, name, image_url, title, subtitle, button_text,
+			destination_type, destination_category_id, display_order,
+			starts_at, ends_at, is_active, is_published,
+			created_by, updated_by, created_at, updated_at
+		) VALUES (
+			$1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''),
+			$7, $8, $9,
+			$10, $11, $12, $13,
+			$14, $15, $16, $16
+		)
+	`
+	_, err := r.q().ExecContext(ctx, query,
+		banner.ID, banner.Name, banner.ImageURL, banner.Title, banner.Subtitle, banner.ButtonText,
+		banner.DestinationType, banner.DestinationCategoryID, banner.DisplayOrder,
+		banner.StartsAt, banner.EndsAt, banner.IsActive, banner.IsPublished,
+		banner.CreatedBy, banner.UpdatedBy, now,
+	)
+	return err
+}
+
+func (r *pgAdminRepo) UpdatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error {
+	now := time.Now().UTC()
+	banner.UpdatedAt = now
+
+	query := `
+		UPDATE public.promotional_banners
+		SET name = $2,
+			image_url = $3,
+			title = NULLIF($4, ''),
+			subtitle = NULLIF($5, ''),
+			button_text = NULLIF($6, ''),
+			destination_type = $7,
+			destination_category_id = $8,
+			display_order = $9,
+			starts_at = $10,
+			ends_at = $11,
+			is_active = $12,
+			is_published = $13,
+			updated_by = $14,
+			updated_at = $15
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	res, err := r.q().ExecContext(ctx, query,
+		banner.ID, banner.Name, banner.ImageURL, banner.Title, banner.Subtitle, banner.ButtonText,
+		banner.DestinationType, banner.DestinationCategoryID, banner.DisplayOrder,
+		banner.StartsAt, banner.EndsAt, banner.IsActive, banner.IsPublished,
+		banner.UpdatedBy, now,
+	)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (r *pgAdminRepo) SoftDeletePromotionalBanner(ctx context.Context, id uuid.UUID, adminID *uuid.UUID) error {
+	now := time.Now().UTC()
+	query := `
+		UPDATE public.promotional_banners
+		SET is_active = FALSE,
+			is_published = FALSE,
+			deleted_at = $2,
+			updated_by = COALESCE($3, updated_by),
+			updated_at = $2
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	res, err := r.q().ExecContext(ctx, query, id, now, adminID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (r *pgAdminRepo) CountActiveImageURLReferences(ctx context.Context, imageURL string, excludeBannerID *uuid.UUID) (int64, error) {
+	trimmed := strings.TrimSpace(imageURL)
+	if trimmed == "" {
+		return 0, nil
+	}
+	var count int64
+	err := r.q().QueryRowContext(ctx, `
+		SELECT
+			(SELECT COUNT(*) FROM public.promotional_banners WHERE deleted_at IS NULL AND image_url = $1 AND ($2::uuid IS NULL OR id <> $2)) +
+			(SELECT COUNT(*) FROM public.service_categories WHERE deleted_at IS NULL AND icon_url = $1) +
+			(SELECT COUNT(*) FROM public.product_listings WHERE deleted_at IS NULL AND $1 = ANY(images))
+	`, trimmed, excludeBannerID).Scan(&count)
+	return count, err
+}
+
+func (r *pgAdminRepo) ListHomeServiceSections(ctx context.Context, sectionType string) ([]*models.HomeServiceSectionItem, error) {
+	query := `
+		SELECT
+			h.id, h.section_type, h.category_id, h.display_order, h.is_active,
+			sc.name, sc.slug, COALESCE(sc.icon_url, ''), COALESCE(sc.booking_rules, '{}'::jsonb),
+			(sc.is_active AND sc.archived_at IS NULL AND sc.deleted_at IS NULL) AS category_active,
+			h.created_at, h.updated_at
+		FROM public.home_service_sections h
+		JOIN public.service_categories sc ON sc.id = h.category_id
+		WHERE sc.deleted_at IS NULL
+		  AND ($1 = '' OR h.section_type = $1)
+		ORDER BY h.section_type ASC, h.display_order ASC, h.created_at ASC
+	`
+	rows, err := r.q().QueryContext(ctx, query, strings.TrimSpace(sectionType))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]*models.HomeServiceSectionItem, 0)
+	for rows.Next() {
+		it := &models.HomeServiceSectionItem{}
+		var bRules []byte
+		if err := rows.Scan(
+			&it.ID, &it.SectionType, &it.CategoryID, &it.DisplayOrder, &it.IsActive,
+			&it.Name, &it.Slug, &it.IconURL, &bRules, &it.CategoryActive,
+			&it.CreatedAt, &it.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		it.BookingRules = bRules
+		items = append(items, it)
+	}
+	return items, nil
+}
+
+func (r *pgAdminRepo) ReplaceHomeServiceSection(ctx context.Context, sectionType string, items []*models.HomeServiceSectionItem) error {
+	run := func(exec queryExec) error {
+		if _, err := exec.ExecContext(ctx, `DELETE FROM public.home_service_sections WHERE section_type = $1`, sectionType); err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		insertQ := `
+			INSERT INTO public.home_service_sections (id, section_type, category_id, display_order, is_active, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $6)
+		`
+		for i, it := range items {
+			id := it.ID
+			if id == uuid.Nil {
+				id = uuid.New()
+			}
+			if _, err := exec.ExecContext(ctx, insertQ, id, sectionType, it.CategoryID, i, it.IsActive, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if r.tx != nil {
+		return run(r.tx)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := run(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }

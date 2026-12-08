@@ -1,56 +1,64 @@
-name: Deploy to Serverpod Cloud
-
-# Deploys the server when commits land on the `deploy` branch, or when run
-# manually from the Actions tab. One-time setup:
-#
-#   1. In dodo_universe_server, run `serverpod cloud launch` and commit the
-#      scloud.yaml it creates.
-#   2. Run `serverpod cloud auth create-token` and add the token as a
-#      repository secret named SERVERPOD_CLOUD_TOKEN. Tokens expire after 30
-#      days without use unless created with `--no-idle-ttl`.
-#   3. Push to the deploy branch: `git push origin main:deploy`.
-#
-# https://docs.serverpod.dev/cloud/guides/deploy-from-ci-with-github-actions
+name: Production Build & Deploy Trigger
 
 on:
   push:
-    branches: [deploy]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Queue deploys instead of running two at once.
 concurrency:
-  group: serverpod-cloud-deploy
-  cancel-in-progress: false
+  group: production-build-verify
+  cancel-in-progress: true
 
 jobs:
-  deploy:
+  verify-backend:
     runs-on: ubuntu-latest
-    env:
-      VERSION: '4.1.1'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Build Go Server Binary
+        run: go build -o /tmp/dodo-server ./cmd/server
+
+      - name: Run Go Unit Tests
+        run: go test -count=1 ./...
+
+  verify-flutter-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dodo_universe_flutter
     steps:
       - uses: actions/checkout@v4
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.4'
+          flutter-version: '3.29.0'
+          channel: 'stable'
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: flutter pub get
 
-      # The pre-deploy hooks in scloud.yaml (`serverpod generate` and
-      # `serverpod run flutter_build`) need the Serverpod CLI on the PATH.
-      - name: Install Serverpod CLI
-        run: |
-          dart install serverpod_cli@$VERSION
-          # `dart install` puts executables in the Dart data home, which is not
-          # on the PATH of a GitHub runner.
-          echo "${XDG_STATE_HOME:-$HOME/.local/state}/Dart/install/bin" >> "$GITHUB_PATH"
+      - name: Build Flutter Web Release
+        run: flutter build web --release
 
-      - uses: serverpod/serverpod_cloud_deploy@v1
-        with:
-          token: ${{secrets.SERVERPOD_CLOUD_TOKEN}}
-          project_dir: dodo_universe_server
+  trigger-render-deploy:
+    needs: [verify-backend, verify-flutter-web]
+    if: github.ref == 'refs/heads/main' && vars.RENDER_DEPLOY_HOOK_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy Hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          fi

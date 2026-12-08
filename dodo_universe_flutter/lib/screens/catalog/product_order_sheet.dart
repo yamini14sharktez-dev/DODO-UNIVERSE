@@ -4,6 +4,7 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/cart/cart_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/listing_image_gallery.dart';
 import '../cart/multi_vendor_cart_screen.dart';
 
 class ProductOrderSheet extends StatefulWidget {
@@ -43,7 +44,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     super.initState();
     final finP = (widget.listing['final_price'] as num?)?.toDouble();
     final regP = (widget.listing['regular_price'] as num?)?.toDouble();
-    final uPrice = (widget.listing['unit_price'] as num?)?.toDouble() ?? 100.0;
+    final uPrice = (widget.listing['unit_price'] as num?)?.toDouble() ?? 0.0;
     _unitPrice = finP ?? (regP ?? uPrice);
     _moq = (widget.listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
     _quantity = _moq > 0 ? _moq : 1.0;
@@ -57,6 +58,17 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     super.dispose();
   }
 
+  String _componentId(Map<String, dynamic> c) =>
+      c['component_id']?.toString() ?? (c['id']?.toString() ?? '');
+
+  String _offeringMode(Map<String, dynamic> c) {
+    final isMandatory = c['is_mandatory'] == true;
+    return c['offering_mode']?.toString() ??
+        (c['provision_mode'] == 'CUSTOMER_ARRANGED'
+            ? 'CUSTOMER_ARRANGED'
+            : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+  }
+
   Future<void> _loadComponents() async {
     final listingId = widget.listing['id']?.toString() ?? '';
     if (listingId.isEmpty) {
@@ -68,33 +80,31 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       final res = await _api.getListingComponents(listingId);
       final rawList =
           res['components'] as List? ?? (res['items'] as List? ?? []);
-      final comps = rawList.cast<Map<String, dynamic>>();
+      final comps = rawList
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
 
       final selected = <String>{};
       final available = <Map<String, dynamic>>[];
 
       for (final c in comps) {
-        final id = c['component_id']?.toString() ?? (c['id']?.toString() ?? '');
-        final isMandatory = c['is_mandatory'] == true;
-        final offeringMode = c['offering_mode']?.toString() ??
-            (c['provision_mode'] == 'CUSTOMER_ARRANGED'
-                ? 'CUSTOMER_ARRANGED'
-                : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
-        final isNotOffered = offeringMode == 'NOT_OFFERED' ||
+        final id = _componentId(c);
+        final mode = _offeringMode(c);
+        final isNotOffered = mode == 'NOT_OFFERED' ||
             c['is_offered'] == false ||
             c['is_enabled'] == false;
         if (isNotOffered) continue;
 
         available.add(c);
 
-        final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
-        final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
+        final isIncluded = mode == 'INCLUDED_IN_BASE';
+        final isCustomerArranged = mode == 'CUSTOMER_ARRANGED' ||
             c['provision_mode'] == 'CUSTOMER_ARRANGED';
 
-        // Auto-select if INCLUDED_IN_BASE, CUSTOMER_ARRANGED, isMandatory or is_default_selected
         if (isIncluded ||
             isCustomerArranged ||
-            isMandatory ||
+            c['is_mandatory'] == true ||
             c['is_default_selected'] == true) {
           if (id.isNotEmpty) selected.add(id);
         }
@@ -160,7 +170,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     if (isMandatory ||
         offeringMode == 'INCLUDED_IN_BASE' ||
         offeringMode == 'CUSTOMER_ARRANGED') {
-      return; // Cannot toggle included or customer-arranged
+      return;
     }
     setState(() {
       if (val == true) {
@@ -181,13 +191,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   bool _validateCustomerInputs() {
     for (final comp in _availableComponents) {
-      final compId =
-          comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
-      final isMandatory = comp['is_mandatory'] == true;
-      final offeringMode = comp['offering_mode']?.toString() ??
-          (comp['provision_mode'] == 'CUSTOMER_ARRANGED'
-              ? 'CUSTOMER_ARRANGED'
-              : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+      final compId = _componentId(comp);
+      final offeringMode = _offeringMode(comp);
       if (offeringMode == 'NOT_OFFERED') continue;
 
       final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
@@ -197,14 +202,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       if (!isIncluded && !isCustomerArranged && !isSelected) continue;
 
       final allFields = (comp['requirement_fields'] as List? ?? [])
-          .cast<Map<String, dynamic>>();
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e));
       final fields = allFields.where((f) {
         final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
         if (isCustomerArranged) {
           return appliesTo == 'WHEN_CUSTOMER_ARRANGES' || appliesTo == 'ALWAYS';
-        } else {
-          return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
         }
+        return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
       });
 
       for (final f in fields) {
@@ -222,7 +227,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               SnackBar(
                 content: Text(isBool
                     ? 'Please confirm: $label'
-                    : 'Please fill required field: $label (${comp['name'] ?? ''})'),
+                    : 'Please fill required field: $label'),
                 backgroundColor: Colors.red.shade700,
               ),
             );
@@ -233,7 +238,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         if (strVal.isNotEmpty && !isBool) {
           final rules = f['validation_rules'] is Map
               ? (f['validation_rules'] as Map)
-              : {};
+              : const {};
           final minLen = int.tryParse(rules['min_length']?.toString() ?? '');
           final maxLen = int.tryParse(rules['max_length']?.toString() ?? '');
           final pattern = rules['pattern']?.toString() ?? '';
@@ -277,15 +282,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   CartItem _buildCartItem() {
     final listingId = widget.listing['id']?.toString() ?? '';
-    final title = widget.listing['title']?.toString() ?? 'Material/Service';
+    final title = widget.listing['title']?.toString() ?? 'Product';
     final vendorId =
         widget.listing['vendor_id']?.toString() ?? 'vendor-unknown';
     final vendorName = widget.listing['vendor_name']?.toString() ?? 'Vendor';
     final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
 
     final selComps = _availableComponents
-        .where((c) =>
-            _selectedComponentIds.contains(c['component_id']?.toString()))
+        .where((c) => _selectedComponentIds.contains(_componentId(c)))
         .toList();
 
     return CartItem(
@@ -314,7 +318,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${item.listingTitle} added to cart!'),
+        content: Text('${item.listingTitle} added to cart'),
         backgroundColor: AppTheme.primaryGreen,
         action: SnackBarAction(
           label: 'View Cart',
@@ -342,9 +346,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.listing['title']?.toString() ?? 'Product / Material';
+    final title = widget.listing['title']?.toString() ?? 'Product';
     final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
-    final isDesktop = MediaQuery.sizeOf(context).width >= 800;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 700;
 
     final quoteTotal =
         (_liveQuote?['grand_total'] ?? _liveQuote?['total_amount']) as num?;
@@ -358,15 +362,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.9,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
       ),
       child: Column(
         children: [
-          // Header Bar
+          // Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+            padding: const EdgeInsets.fromLTRB(18, 14, 10, 12),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
             ),
             child: Row(
               children: [
@@ -377,126 +381,158 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       Text(
                         title,
                         style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 18),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                          color: AppTheme.textPrimary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Base Price: ₹${_unitPrice.toStringAsFixed(2)} / $pricingUnit',
-                        style: TextStyle(
-                            color: Colors.grey.shade600, fontSize: 13),
+                        _unitPrice > 0
+                            ? '₹${_unitPrice.toStringAsFixed(0)} / $pricingUnit'
+                            : 'Price on request',
+                        style: const TextStyle(
+                          color: AppTheme.primaryGreenDark,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close_rounded),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
           ),
 
-          // Scrollable Body
+          // Scrollable Content
           Expanded(
             child: _loadingComponents
                 ? const Center(
-                    child:
-                        CircularProgressIndicator(color: AppTheme.primaryGreen))
+                    child: CircularProgressIndicator(
+                      color: AppTheme.primaryGreen,
+                    ),
+                  )
                 : SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Quantity & Distance Selector
-                        _buildQuantityAndDistanceRow(pricingUnit, isDesktop),
-                        const SizedBox(height: 20),
-
-                        // Dynamic Components Section
+                        ListingImageGallery(
+                          item: widget.listing,
+                          fallbackTitle: title,
+                          height: isDesktop ? 180 : 145,
+                        ),
+                        const SizedBox(height: 14),
+                        _buildQuantityAndDistanceCard(pricingUnit),
                         if (_availableComponents.isNotEmpty) ...[
+                          const SizedBox(height: 16),
                           Row(
                             children: [
-                              const Icon(Icons.tune,
-                                  size: 20, color: AppTheme.primaryGreen),
-                              const SizedBox(width: 8),
-                              const Text(
-                                'Customize Service Package',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 16),
+                              const Icon(
+                                Icons.tune_rounded,
+                                size: 18,
+                                color: AppTheme.primaryGreen,
                               ),
-                              const Spacer(),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Options & Add-ons',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               Text(
                                 '${_selectedComponentIds.length} selected',
-                                style: TextStyle(
-                                    fontSize: 12, color: Colors.grey.shade600),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Select only the components you need from this vendor (e.g. transport, loading, unloading).',
-                            style: TextStyle(
-                                fontSize: 12, color: Colors.grey.shade600),
-                          ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           ..._availableComponents.map(_buildComponentTile),
-                          const SizedBox(height: 16),
                         ],
-
-                        // Live Quotation Breakdown
+                        const SizedBox(height: 12),
                         _buildQuotationCard(displayTotal, pricingUnit),
                       ],
                     ),
                   ),
           ),
 
-          // Action Buttons Footer
+          // Sticky Footer
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
             decoration: BoxDecoration(
               color: Colors.white,
+              border:
+                  const Border(top: BorderSide(color: AppTheme.borderSubtle)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, -3),
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 8,
+                  offset: const Offset(0, -2),
                 ),
               ],
             ),
             child: SafeArea(
+              top: false,
               child: Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryGreen,
+                        foregroundColor: AppTheme.primaryGreenDark,
                         side: const BorderSide(
-                            color: AppTheme.primaryGreen, width: 1.5),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                          color: AppTheme.primaryGreen,
+                          width: 1.5,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      icon: const Icon(Icons.add_shopping_cart, size: 20),
-                      label: const Text('Add to Cart',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _addToCart,
+                      child: const Text(
+                        'Add to Cart',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: ElevatedButton.icon(
+                    child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryGreen,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      icon: const Icon(Icons.flash_on, size: 20),
-                      label: const Text('Buy Now',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _buyNow,
+                      child: Text(
+                        displayTotal > 0
+                            ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
+                            : 'Buy Now',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 ],
@@ -508,20 +544,27 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
-  Widget _buildQuantityAndDistanceRow(String pricingUnit, bool isDesktop) {
+  Widget _buildQuantityAndDistanceCard(String pricingUnit) {
     final hasVendorTransport = _availableComponents.any((c) {
+      final id = _componentId(c);
       final code =
           (c['code'] ?? c['component_key'] ?? '').toString().toLowerCase();
+      final mode = _offeringMode(c);
       final provMode = c['provision_mode']?.toString() ?? 'VENDOR_PROVIDED';
-      return code.contains('transport') && provMode == 'VENDOR_PROVIDED';
+      final isSelected =
+          mode == 'INCLUDED_IN_BASE' || _selectedComponentIds.contains(id);
+      return code.contains('transport') &&
+          provMode != 'CUSTOMER_ARRANGED' &&
+          mode != 'CUSTOMER_ARRANGED' &&
+          isSelected;
     });
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: AppTheme.backgroundLight,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,19 +575,30 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Order Quantity ($pricingUnit)',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    Text(
+                      'Quantity ($pricingUnit)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
                     if (_moq > 1)
-                      Text('Minimum: ${_moq.toInt()} $pricingUnit',
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.orange.shade800)),
+                      Text(
+                        'Min ${_moq.toInt()} $pricingUnit',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
                   ],
                 ),
               ),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.remove, size: 18),
                     onPressed: _quantity > _moq
                         ? () {
@@ -554,14 +608,17 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         : null,
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
                       '${_quantity.toInt()}',
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                   IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.add, size: 18),
                     onPressed: () {
                       setState(() => _quantity += 1.0);
@@ -572,111 +629,53 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               ),
             ],
           ),
-          const Divider(height: 24),
-          if (hasVendorTransport)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isNarrow = constraints.maxWidth < 360;
-                if (isNarrow) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Delivery Distance (km)',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 13)),
-                      const Text('Used for accurate transport quote',
-                          style: TextStyle(fontSize: 11, color: Colors.grey)),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Slider(
-                              value: _distanceKm,
-                              min: 1.0,
-                              max: 100.0,
-                              divisions: 99,
-                              activeColor: AppTheme.primaryGreen,
-                              label: '${_distanceKm.toInt()} km',
-                              onChanged: (val) {
-                                setState(() => _distanceKm = val);
-                                _scheduleQuoteCalculation();
-                              },
-                            ),
-                          ),
-                          Text(
-                            '${_distanceKm.toInt()} km',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Delivery Distance (km)',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text('Used for accurate transport quote',
-                              style:
-                                  TextStyle(fontSize: 11, color: Colors.grey)),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 140,
-                      child: Slider(
-                        value: _distanceKm,
-                        min: 1.0,
-                        max: 100.0,
-                        divisions: 99,
-                        activeColor: AppTheme.primaryGreen,
-                        label: '${_distanceKm.toInt()} km',
-                        onChanged: (val) {
-                          setState(() => _distanceKm = val);
-                          _scheduleQuoteCalculation();
-                        },
-                      ),
-                    ),
-                    Text(
-                      '${_distanceKm.toInt()} km',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                  ],
-                );
-              },
-            )
-          else
+          if (hasVendorTransport) ...[
+            const Divider(height: 20, color: AppTheme.borderSubtle),
             Row(
               children: [
-                const Icon(Icons.storefront_outlined,
-                    size: 18, color: AppTheme.primaryGreen),
-                const SizedBox(width: 8),
-                Expanded(
+                const Expanded(
                   child: Text(
-                    'Vendor Logistics: Materials only or Customer-Arranged Pickup (₹0 transport fee)',
+                    'Delivery Distance',
                     style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade700,
-                        fontWeight: FontWeight.w500),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${_distanceKm.toInt()} km',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                    color: AppTheme.primaryGreenDark,
                   ),
                 ),
               ],
             ),
+            Slider(
+              value: _distanceKm,
+              min: 1.0,
+              max: 100.0,
+              divisions: 99,
+              activeColor: AppTheme.primaryGreen,
+              label: '${_distanceKm.toInt()} km',
+              onChanged: (val) {
+                setState(() => _distanceKm = val);
+                _scheduleQuoteCalculation();
+              },
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildComponentTile(Map<String, dynamic> comp) {
-    final compId =
-        comp['component_id']?.toString() ?? (comp['id']?.toString() ?? '');
-    final innerComp = comp['component'] as Map<String, dynamic>? ?? {};
+    final compId = _componentId(comp);
+    final innerComp = comp['component'] is Map
+        ? Map<String, dynamic>.from(comp['component'] as Map)
+        : const <String, dynamic>{};
     final code = (comp['code'] ??
             comp['component_key'] ??
             innerComp['component_key'] ??
@@ -690,10 +689,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final desc =
         (comp['description'] ?? innerComp['description'] ?? '').toString();
     final isMandatory = comp['is_mandatory'] == true;
-    final offeringMode = comp['offering_mode']?.toString() ??
-        (comp['provision_mode'] == 'CUSTOMER_ARRANGED'
-            ? 'CUSTOMER_ARRANGED'
-            : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
+    final offeringMode = _offeringMode(comp);
     if (offeringMode == 'NOT_OFFERED' || comp['is_offered'] == false) {
       return const SizedBox.shrink();
     }
@@ -708,7 +704,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final pType = comp['pricing_type']?.toString() ??
         innerComp['pricing_type']?.toString() ??
         'fixed_flat';
-    final pricingConfig = comp['pricing_config'] as Map<String, dynamic>? ?? {};
+    final pricingConfig = comp['pricing_config'] is Map
+        ? Map<String, dynamic>.from(comp['pricing_config'] as Map)
+        : const <String, dynamic>{};
     final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ??
         ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ??
         0.0;
@@ -720,25 +718,26 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         (comp['service_radius_km'] as num?)?.toDouble() ?? 25.0;
 
     final allFields = (comp['requirement_fields'] as List? ?? [])
-        .cast<Map<String, dynamic>>();
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e));
     final fields = allFields.where((f) {
       final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
       if (isCustomerArranged) {
         return appliesTo == 'WHEN_CUSTOMER_ARRANGES' || appliesTo == 'ALWAYS';
-      } else {
-        return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
       }
+      return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
     }).toList();
 
-    // 1. INCLUDED IN BASE Component Card
+    // 1. INCLUDED IN BASE
     if (isIncluded) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: Colors.green.shade50.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(10),
+          color: AppTheme.primaryGreenLight.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: AppTheme.primaryGreen.withValues(alpha: 0.5), width: 1.5),
+            color: AppTheme.primaryGreen.withValues(alpha: 0.4),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -748,89 +747,72 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.green.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      code.contains('transport')
-                          ? Icons.local_shipping_outlined
-                          : code.contains('load')
-                              ? Icons.unarchive_outlined
-                              : Icons.check_circle_outline,
-                      size: 20,
-                      color: AppTheme.primaryGreenDark,
-                    ),
+                  Icon(
+                    code.contains('transport')
+                        ? Icons.local_shipping_outlined
+                        : Icons.check_circle_outline_rounded,
+                    size: 20,
+                    color: AppTheme.primaryGreenDark,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 14)),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.green.shade100,
-                                borderRadius: BorderRadius.circular(4),
+                            Text(
+                              name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: AppTheme.textPrimary,
                               ),
-                              child: const Text('INCLUDED IN BASE PRICE',
-                                  style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryGreenDark)),
+                            ),
+                            _statusPill(
+                              'Included',
+                              AppTheme.primaryGreenLight,
+                              AppTheme.primaryGreenDark,
                             ),
                           ],
                         ),
                         const SizedBox(height: 3),
                         Text(
                           code.contains('transport')
-                              ? 'Delivery up to ${serviceRadius.toInt()} km is fully included in the listing price. Customer pays ₹0 extra at checkout.'
-                              : 'Included in your base product price. ₹0 extra charge.',
+                              ? 'Included up to ${serviceRadius.toInt()} km (₹0 extra).'
+                              : 'Included in base price (₹0 extra).',
                           style: const TextStyle(
-                              fontSize: 11, color: AppTheme.primaryGreenDark),
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                        color: Colors.green.shade100,
-                        borderRadius: BorderRadius.circular(6)),
-                    child: const Text('₹0 Extra',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryGreenDark)),
+                  const SizedBox(width: 8),
+                  const Text(
+                    '₹0',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.primaryGreenDark,
+                    ),
                   ),
                 ],
               ),
             ),
             if (fields.isNotEmpty) ...[
-              const Divider(height: 1),
+              const Divider(height: 1, color: AppTheme.borderSubtle),
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Delivery / Details for $name:',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryGreenDark)),
-                    const SizedBox(height: 8),
-                    ...fields.map((f) => _buildRequirementField(compId, f)),
-                  ],
+                  children: fields
+                      .map((f) => _buildRequirementField(compId, f))
+                      .toList(),
                 ),
               ),
             ],
@@ -839,14 +821,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       );
     }
 
-    // 2. CUSTOMER ARRANGED Component Card
+    // 2. CUSTOMER ARRANGED
     if (isCustomerArranged) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: Colors.blue.shade50.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.blue.shade300, width: 1.5),
+          color: Colors.blue.shade50.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.blue.shade200),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -856,94 +838,70 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      code.contains('transport')
-                          ? Icons.local_shipping_outlined
-                          : code.contains('load')
-                              ? Icons.group_outlined
-                              : Icons.person_pin_circle_outlined,
-                      size: 20,
-                      color: Colors.blue.shade800,
-                    ),
+                  Icon(
+                    code.contains('transport')
+                        ? Icons.local_shipping_outlined
+                        : Icons.person_outline_rounded,
+                    size: 20,
+                    color: Colors.blue.shade800,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                    color: Colors.black87)),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: Colors.blue.shade100,
-                                borderRadius: BorderRadius.circular(4),
+                            Text(
+                              name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: AppTheme.textPrimary,
                               ),
-                              child: Text(
-                                'CUSTOMER RESPONSIBILITY / SELF-ARRANGED',
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.amber.shade900),
-                              ),
+                            ),
+                            _statusPill(
+                              'Self-arranged',
+                              Colors.blue.shade100,
+                              Colors.blue.shade900,
                             ),
                           ],
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Service without vendor $name: The vendor does not provide $name for this service. You are responsible for sending your own transport to pick up materials from the vendor premises.',
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.blue.shade900),
+                          'You arrange $name directly (₹0 vendor fee).',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade100,
-                      borderRadius: BorderRadius.circular(6),
+                  const SizedBox(width: 8),
+                  Text(
+                    '₹0',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.blue.shade900,
                     ),
-                    child: const Text('₹0 Vendor Fee',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blue)),
                   ),
                 ],
               ),
             ),
             if (fields.isNotEmpty) ...[
-              const Divider(height: 1),
+              const Divider(height: 1, color: AppTheme.borderSubtle),
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$name Details:',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade900),
-                    ),
-                    const SizedBox(height: 8),
-                    ...fields.map((f) => _buildRequirementField(compId, f)),
-                  ],
+                  children: fields
+                      .map((f) => _buildRequirementField(compId, f))
+                      .toList(),
                 ),
               ),
             ],
@@ -952,14 +910,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       );
     }
 
-    // 3. OPTIONAL ADD-ON Component Card
-    String priceTag = 'Free';
+    // 3. OPTIONAL ADD-ON (Never compulsory)
+    String priceTag = 'Optional';
     final compCosts =
         (_liveQuote?['component_costs'] as Map<String, dynamic>?) ?? {};
     final quotedCost = (compCosts[code] as num?)?.toDouble();
 
     if (quotedCost != null && quotedCost > 0) {
-      priceTag = '+₹${quotedCost.toStringAsFixed(2)}';
+      priceTag = '+₹${quotedCost.toStringAsFixed(0)}';
     } else if (rate.toDouble() > 0) {
       if (pType == 'distance_matrix' || pType == 'per_km') {
         priceTag = '+₹$rate/km';
@@ -969,7 +927,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         priceTag = '+₹$rate';
       }
     } else if (baseFee > 0) {
-      priceTag = '+₹$baseFee';
+      priceTag = '+₹${baseFee.toStringAsFixed(0)}';
     }
 
     return Container(
@@ -978,85 +936,97 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         color: isSelected
             ? AppTheme.primaryGreen.withValues(alpha: 0.04)
             : Colors.white,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade300,
+          color: isSelected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
           width: isSelected ? 1.5 : 1,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CheckboxListTile(
-            value: isSelected,
-            activeColor: AppTheme.primaryGreen,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            title: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color:
-                          isSelected ? AppTheme.primaryGreen : Colors.black87,
+          Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+              value: isSelected,
+              activeColor: AppTheme.primaryGreen,
+              controlAffinity: ListTileControlAffinity.leading,
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: isSelected
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.textPrimary,
+                      ),
                     ),
                   ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? AppTheme.primaryGreen.withValues(alpha: 0.1)
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
+                  const SizedBox(width: 8),
+                  _statusPill(
                     priceTag,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isSelected
-                          ? AppTheme.primaryGreenDark
-                          : Colors.black87,
-                    ),
+                    isSelected
+                        ? AppTheme.primaryGreenLight
+                        : AppTheme.backgroundLight,
+                    isSelected
+                        ? AppTheme.primaryGreenDark
+                        : AppTheme.textPrimary,
                   ),
-                ),
-              ],
+                ],
+              ),
+              subtitle: desc.isNotEmpty
+                  ? Text(
+                      desc,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    )
+                  : null,
+              onChanged: (val) =>
+                  _onComponentToggled(compId, val, isMandatory, offeringMode),
             ),
-            subtitle: desc.isNotEmpty
-                ? Text(desc,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600))
-                : null,
-            onChanged: (val) =>
-                _onComponentToggled(compId, val, isMandatory, offeringMode),
           ),
-
-          // Dynamic requirements inputs if component selected
           if (isSelected && fields.isNotEmpty) ...[
-            const Divider(height: 1),
+            const Divider(height: 1, color: AppTheme.borderSubtle),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Details for $name:',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.grey.shade700),
-                  ),
-                  const SizedBox(height: 8),
-                  ...fields.map((f) => _buildRequirementField(compId, f)),
-                ],
+                children: fields
+                    .map((f) => _buildRequirementField(compId, f))
+                    .toList(),
               ),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _statusPill(String text, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: fg,
+        ),
       ),
     );
   }
@@ -1087,16 +1057,20 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
     if (fType == 'boolean') {
       final currentVal = _customerInputs[inputKey] == true;
-      return SwitchListTile(
-        title: Text('$label${isReq ? ' *' : ''}',
-            style: const TextStyle(fontSize: 13)),
-        subtitle: helpText.isNotEmpty
-            ? Text(helpText, style: const TextStyle(fontSize: 11))
-            : null,
-        value: currentVal,
-        dense: true,
-        activeThumbColor: AppTheme.primaryGreen,
-        onChanged: (val) => _updateCustomerInput(compId, key, val),
+      return Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('$label${isReq ? ' *' : ''}',
+              style: const TextStyle(fontSize: 13)),
+          subtitle: helpText.isNotEmpty
+              ? Text(helpText, style: const TextStyle(fontSize: 11))
+              : null,
+          value: currentVal,
+          dense: true,
+          activeThumbColor: AppTheme.primaryGreen,
+          onChanged: (val) => _updateCustomerInput(compId, key, val),
+        ),
       );
     }
 
@@ -1107,11 +1081,14 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         padding: const EdgeInsets.only(bottom: 8),
         child: DropdownButtonFormField<String>(
           initialValue: val,
+          isExpanded: true,
           decoration: decoration,
           items: options
               .map((opt) => DropdownMenuItem(
                   value: opt,
-                  child: Text(opt, style: const TextStyle(fontSize: 13))))
+                  child: Text(opt,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13))))
               .toList(),
           onChanged: (v) {
             if (v != null) _updateCustomerInput(compId, key, v);
@@ -1140,16 +1117,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           },
           child: InputDecorator(
             decoration: decoration.copyWith(
-                suffixIcon: const Icon(Icons.calendar_today, size: 16)),
+              suffixIcon: const Icon(Icons.calendar_today, size: 16),
+            ),
             child: Text(
               curStr.isNotEmpty
                   ? curStr
                   : (placeholder.isNotEmpty ? placeholder : 'Select date'),
               style: TextStyle(
-                  fontSize: 13,
-                  color: curStr.isNotEmpty
-                      ? Colors.black87
-                      : Colors.grey.shade600),
+                fontSize: 13,
+                color: curStr.isNotEmpty
+                    ? AppTheme.textPrimary
+                    : AppTheme.textSecondary,
+              ),
             ),
           ),
         ),
@@ -1172,16 +1151,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           },
           child: InputDecorator(
             decoration: decoration.copyWith(
-                suffixIcon: const Icon(Icons.access_time, size: 16)),
+              suffixIcon: const Icon(Icons.access_time, size: 16),
+            ),
             child: Text(
               curStr.isNotEmpty
                   ? curStr
                   : (placeholder.isNotEmpty ? placeholder : 'Select time'),
               style: TextStyle(
-                  fontSize: 13,
-                  color: curStr.isNotEmpty
-                      ? Colors.black87
-                      : Colors.grey.shade600),
+                fontSize: 13,
+                color: curStr.isNotEmpty
+                    ? AppTheme.textPrimary
+                    : AppTheme.textSecondary,
+              ),
             ),
           ),
         ),
@@ -1217,8 +1198,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   Widget _buildQuotationCard(double displayTotal, String pricingUnit) {
     final lineItems =
-        (_liveQuote?['line_items'] as List?)?.cast<Map<String, dynamic>>() ??
-            [];
+        (_liveQuote?['line_items'] as List?)?.whereType<Map>().toList() ?? [];
     final compCosts =
         _liveQuote?['component_costs'] as Map<String, dynamic>? ?? {};
     final surcharges = _liveQuote?['surcharges'] as Map<String, dynamic>? ?? {};
@@ -1230,150 +1210,128 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             (_quantity * _unitPrice);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppTheme.backgroundLight,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Verified Price Breakdown',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              const Expanded(
+                child: Text(
+                  'Price Summary',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
               ),
               if (_quoting)
                 const SizedBox(
-                  width: 16,
-                  height: 16,
+                  width: 15,
+                  height: 15,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: AppTheme.primaryGreen),
+                    strokeWidth: 2,
+                    color: AppTheme.primaryGreen,
+                  ),
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           if (lineItems.isNotEmpty) ...[
             ...lineItems.map((item) {
               final title = item['title']?.toString() ?? '';
               final sub = (item['subtotal'] as num?)?.toDouble() ?? 0.0;
-              final desc = item['description']?.toString() ?? '';
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(title, style: const TextStyle(fontSize: 13)),
-                          if (desc.isNotEmpty)
-                            Text(desc,
-                                style: TextStyle(
-                                    fontSize: 11, color: Colors.grey.shade600)),
-                        ],
-                      ),
-                    ),
-                    Text('₹${sub.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w500)),
-                  ],
-                ),
-              );
+              return _summaryRow(title, '₹${sub.toStringAsFixed(2)}');
             }),
           ] else ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Base Material (${_quantity.toInt()} $pricingUnit):',
-                      style: const TextStyle(fontSize: 13)),
-                  Text('₹${basePrice.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 13)),
-                ],
-              ),
+            _summaryRow(
+              'Item (${_quantity.toInt()} $pricingUnit)',
+              '₹${basePrice.toStringAsFixed(2)}',
             ),
-            ...compCosts.entries.where((e) => (e.value as num) > 0).map((e) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Service: ${e.key.replaceAll('_', ' ').toUpperCase()}',
-                        style: const TextStyle(fontSize: 13)),
-                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              );
-            }),
-            ...surcharges.entries.where((e) => (e.value as num) > 0).map((e) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Surcharge: ${e.key.replaceAll('_', ' ')}',
-                        style: const TextStyle(fontSize: 13)),
-                    Text('+ ₹${(e.value as num).toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              );
-            }),
+            ...compCosts.entries
+                .where((e) => (e.value as num? ?? 0) > 0)
+                .map((e) => _summaryRow(
+                      e.key.replaceAll('_', ' '),
+                      '+₹${(e.value as num).toStringAsFixed(2)}',
+                    )),
+            ...surcharges.entries
+                .where((e) => (e.value as num? ?? 0) > 0)
+                .map((e) => _summaryRow(
+                      e.key.replaceAll('_', ' '),
+                      '+₹${(e.value as num).toStringAsFixed(2)}',
+                    )),
             if (platformFee > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Platform Fee (5%):',
-                        style: TextStyle(fontSize: 13)),
-                    Text('₹${platformFee.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              ),
+              _summaryRow('Platform Fee', '₹${platformFee.toStringAsFixed(2)}'),
             if (taxAmount > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Estimated Taxes & GST (5%):',
-                        style: TextStyle(fontSize: 13)),
-                    Text('₹${taxAmount.toStringAsFixed(2)}',
-                        style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              ),
+              _summaryRow('Taxes & GST', '₹${taxAmount.toStringAsFixed(2)}'),
           ],
           if (_quoteError != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              'Quote note: $_quoteError',
-              style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+              _quoteError!,
+              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade900),
             ),
           ],
-          const Divider(height: 20),
+          const Divider(height: 18, color: AppTheme.borderSubtle),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Estimated Total:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const Expanded(
+                child: Text(
+                  'Estimated Total',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
               Text(
-                '₹${displayTotal.toStringAsFixed(2)}',
+                displayTotal > 0
+                    ? '₹${displayTotal.toStringAsFixed(2)}'
+                    : 'Price on request',
                 style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: AppTheme.primaryGreen),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16.5,
+                  color: AppTheme.primaryGreenDark,
+                ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textPrimary,
+            ),
           ),
         ],
       ),

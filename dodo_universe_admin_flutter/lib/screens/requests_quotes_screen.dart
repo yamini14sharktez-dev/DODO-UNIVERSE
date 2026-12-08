@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -12,7 +14,8 @@ class RequestsQuotesScreen extends StatefulWidget {
   State<RequestsQuotesScreen> createState() => _RequestsQuotesScreenState();
 }
 
-class _RequestsQuotesScreenState extends State<RequestsQuotesScreen> {
+class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   String _statusFilter = '';
   List<QuotationRequestItem> _requests = [];
@@ -20,29 +23,44 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen> {
   String? _error;
 
   @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.requestsQuotes};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 20);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadRequests(silent: silent);
+
+  @override
   void initState() {
     super.initState();
     _loadRequests();
   }
 
-  Future<void> _loadRequests() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadRequests({bool silent = false}) async {
+    if (!silent && _requests.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getQuotationRequests(status: _statusFilter);
       if (mounted) {
         setState(() {
           _requests = list;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_requests.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }

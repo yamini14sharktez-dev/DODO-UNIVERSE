@@ -1,33 +1,42 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/notifications/notification_navigation.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'service_selection_screen.dart';
 import 'vendor_listings_screen.dart';
 import 'vendor_orders_screen.dart';
+import 'vendor_wallet_screen.dart';
 
 class VendorHubScreen extends StatefulWidget {
   final Map<String, dynamic> globalRegistration;
   final VoidCallback onStatusChanged;
   final ApiClient? apiClient;
+  final int initialTab;
 
   const VendorHubScreen({
     super.key,
     required this.globalRegistration,
     required this.onStatusChanged,
     this.apiClient,
+    this.initialTab = 0,
   });
 
   @override
   State<VendorHubScreen> createState() => _VendorHubScreenState();
 }
 
-class _VendorHubScreenState extends State<VendorHubScreen> {
+class _VendorHubScreenState extends State<VendorHubScreen>
+    with AutoRefreshMixin<VendorHubScreen> {
   ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   int _selectedIndex = 0; // 0: Overview, 1: Trade Access, 2: My Offerings
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
+  bool _isFetchingOverview = false;
   String? _error;
 
   List<Map<String, dynamic>> _applications = [];
@@ -35,16 +44,38 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
   List<Map<String, dynamic>> _notifications = [];
 
   @override
+  Set<SyncTopic> get syncTopics => const {
+        SyncTopic.vendorOverview,
+        SyncTopic.vendorListings,
+        SyncTopic.vendorOrders,
+        SyncTopic.vendorServices,
+        SyncTopic.notifications,
+      };
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 30);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadOverview(silent: true);
+
+  @override
   void initState() {
     super.initState();
+    _selectedIndex = widget.initialTab.clamp(0, 2);
     _loadOverview();
   }
 
-  Future<void> _loadOverview() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadOverview({bool silent = false}) async {
+    if (_isFetchingOverview) return;
+    _isFetchingOverview = true;
+    final shouldSilent = silent || _hasLoadedOnce;
+    if (!shouldSilent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
       final results = await Future.wait([
         _api.listServiceApplications(),
@@ -74,15 +105,31 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                     .map((e) => Map<String, dynamic>.from(e)),
               )
             : [];
+        _hasLoadedOnce = true;
         _isLoading = false;
+        _error = null;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && !shouldSilent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
         });
       }
+    } finally {
+      _isFetchingOverview = false;
+    }
+  }
+
+  void _refreshActiveTab() {
+    _loadOverview(silent: true);
+    if (_selectedIndex == 1) {
+      DataSyncService.instance.invalidate(const [SyncTopic.vendorServices]);
+    } else if (_selectedIndex == 2) {
+      DataSyncService.instance.invalidate(const [
+        SyncTopic.vendorListings,
+        SyncTopic.vendorCategories,
+      ]);
     }
   }
 
@@ -139,6 +186,19 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
         ),
         actions: [
           TextButton.icon(
+            icon: const Icon(Icons.account_balance_wallet_outlined,
+                color: Colors.white, size: 18),
+            label: const Text('Earnings',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) =>
+                      VendorWalletScreen(apiClient: widget.apiClient)),
+            ),
+          ),
+          TextButton.icon(
             icon: const Icon(Icons.receipt_long, color: Colors.white, size: 18),
             label: const Text('Orders Received',
                 style: TextStyle(
@@ -151,7 +211,7 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             tooltip: 'Refresh',
-            onPressed: _loadOverview,
+            onPressed: _refreshActiveTab,
           ),
         ],
       ),
@@ -221,7 +281,7 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: _loadOverview,
+            onPressed: _refreshActiveTab,
           ),
         ],
       ),
@@ -330,16 +390,58 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
       ctaTab = 2;
     }
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isMobile = screenWidth < 600;
+    final isDesktop = screenWidth >= 1024;
+
+    final kpiSpecs = [
+      (
+        label: 'Approved Trades',
+        value: '$_approvedTradesCount',
+        icon: Icons.verified_outlined,
+        color: AppTheme.primaryGreen,
+        onTap: () => setState(() => _selectedIndex = 1),
+      ),
+      (
+        label: 'Live Offerings',
+        value: '$_liveListingsCount',
+        icon: Icons.check_circle_outline,
+        color: Colors.green.shade700,
+        onTap: () => setState(() => _selectedIndex = 2),
+      ),
+      (
+        label: 'Pending Review',
+        value: '$_pendingListingsCount',
+        icon: Icons.hourglass_top,
+        color: Colors.amber.shade800,
+        onTap: () => setState(() => _selectedIndex = 2),
+      ),
+      (
+        label: 'Needs Action',
+        value: '$_needsActionListingsCount',
+        icon: Icons.edit_note,
+        color: Colors.orange.shade800,
+        onTap: () => setState(() => _selectedIndex = 2),
+      ),
+      (
+        label: 'Drafts',
+        value: '$_draftListingsCount',
+        icon: Icons.drafts_outlined,
+        color: Colors.blueGrey,
+        onTap: () => setState(() => _selectedIndex = 2),
+      ),
+    ];
+
     return ResponsiveContainer(
       maxWidth: 1050,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(isMobile ? 14 : 20),
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(18),
+              padding: EdgeInsets.all(isMobile ? 14 : 18),
               decoration: BoxDecoration(
                 color: bannerColor,
                 borderRadius: BorderRadius.circular(12),
@@ -347,7 +449,7 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
               ),
               child: Wrap(
                 spacing: 16,
-                runSpacing: 12,
+                runSpacing: isMobile ? 10 : 12,
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
@@ -357,64 +459,76 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                       Text(bannerTitle,
                           style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 16,
+                              fontSize: isMobile ? 15 : 16,
                               color: bannerAccent)),
                       const SizedBox(height: 4),
                       Text(bannerSubtitle,
-                          style: const TextStyle(
-                              fontSize: 13, color: AppTheme.textSecondary)),
+                          style: TextStyle(
+                              fontSize: isMobile ? 12.5 : 13,
+                              color: AppTheme.textSecondary)),
                     ],
                   ),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        foregroundColor: Colors.white),
+                      backgroundColor: AppTheme.primaryGreen,
+                      foregroundColor: Colors.white,
+                      padding: isMobile
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 10)
+                          : null,
+                      tapTargetSize: isMobile
+                          ? MaterialTapTargetSize.shrinkWrap
+                          : MaterialTapTargetSize.padded,
+                    ),
                     onPressed: () => setState(() => _selectedIndex = ctaTab),
                     child: Text(ctaLabel),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: isMobile ? 14 : 20),
 
-            // KPI Summary Cards
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _kpiCard(
-                    'Approved Trades',
-                    '$_approvedTradesCount',
-                    Icons.verified_outlined,
-                    AppTheme.primaryGreen,
-                    () => setState(() => _selectedIndex = 1)),
-                _kpiCard(
-                    'Live Offerings',
-                    '$_liveListingsCount',
-                    Icons.check_circle_outline,
-                    Colors.green.shade700,
-                    () => setState(() => _selectedIndex = 2)),
-                _kpiCard(
-                    'Pending Review',
-                    '$_pendingListingsCount',
-                    Icons.hourglass_top,
-                    Colors.amber.shade800,
-                    () => setState(() => _selectedIndex = 2)),
-                _kpiCard(
-                    'Needs Action',
-                    '$_needsActionListingsCount',
-                    Icons.edit_note,
-                    Colors.orange.shade800,
-                    () => setState(() => _selectedIndex = 2)),
-                _kpiCard(
-                    'Drafts',
-                    '$_draftListingsCount',
-                    Icons.drafts_outlined,
-                    Colors.blueGrey,
-                    () => setState(() => _selectedIndex = 2)),
-              ],
-            ),
-            const SizedBox(height: 24),
+            // KPI Summary Cards (Mobile: 2-col equal grid, Tablet: 3-col equal grid, Desktop: existing Wrap)
+            if (isDesktop)
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: kpiSpecs
+                    .map((k) => _kpiCard(
+                          k.label,
+                          k.value,
+                          k.icon,
+                          k.color,
+                          k.onTap,
+                          width: 185,
+                        ))
+                    .toList(),
+              )
+            else
+              GridView.builder(
+                key: const Key('vendor_hub_kpi_grid'),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: isMobile ? 2 : 3,
+                  crossAxisSpacing: isMobile ? 10 : 12,
+                  mainAxisSpacing: isMobile ? 10 : 12,
+                  mainAxisExtent: isMobile ? 78 : 82,
+                ),
+                itemCount: kpiSpecs.length,
+                itemBuilder: (_, idx) {
+                  final k = kpiSpecs[idx];
+                  return _kpiCard(
+                    k.label,
+                    k.value,
+                    k.icon,
+                    k.color,
+                    k.onTap,
+                    compact: isMobile,
+                  );
+                },
+              ),
+            SizedBox(height: isMobile ? 18 : 24),
 
             const Text('Recent Updates & Notifications',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
@@ -464,6 +578,13 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
                           _loadOverview();
                         } catch (_) {}
                       }
+                      if (!mounted) return;
+                      await NotificationNavigationHelper.openNotificationTarget(
+                        context,
+                        n,
+                        apiClient: _api,
+                        forceVendor: true,
+                      );
                     },
                   ),
                 );
@@ -474,14 +595,23 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
     );
   }
 
-  Widget _kpiCard(String label, String value, IconData icon, Color color,
-      VoidCallback onTap) {
+  Widget _kpiCard(
+    String label,
+    String value,
+    IconData icon,
+    Color color,
+    VoidCallback onTap, {
+    double? width,
+    bool compact = false,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        width: 185,
-        padding: const EdgeInsets.all(14),
+        width: width,
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 11, vertical: 10)
+            : const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -490,24 +620,37 @@ class _VendorHubScreenState extends State<VendorHubScreen> {
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(compact ? 7 : 8),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, color: color, size: 20),
+              child: Icon(icon, color: color, size: compact ? 19 : 20),
             ),
-            const SizedBox(width: 10),
+            SizedBox(width: compact ? 9 : 10),
             Expanded(
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(value,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 18)),
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textSecondary)),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: compact ? 17 : 18,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -200,5 +200,137 @@ void main() {
       expect(find.text('Draft Cement Listing'), findsOneWidget);
       expect(find.text('Fly Ash Bricks Needs Fix'), findsNothing);
     });
+
+    testWidgets(
+        'VendorHubScreen Overview renders equal-width 2-col mobile, 3-col tablet, and preserved desktop KPI layout without overflow',
+        (tester) async {
+      final api = buildMockApi();
+
+      // Mobile widths: 360, 375, 400, 430
+      for (final width in const [360.0, 375.0, 400.0, 430.0]) {
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VendorHubScreen(
+              key: ValueKey('vh-mobile-$width'),
+              globalRegistration: const {
+                'business_name': 'Yamini Traders',
+                'status': 'approved',
+              },
+              onStatusChanged: () {},
+              apiClient: api,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final gridFinder = find.byKey(const Key('vendor_hub_kpi_grid'));
+        expect(gridFinder, findsOneWidget);
+        final grid = tester.widget<GridView>(gridFinder);
+        final delegate =
+            grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+        expect(delegate.crossAxisCount, 2);
+        expect(delegate.mainAxisExtent, inInclusiveRange(76, 82));
+
+        // All 5 KPI cards present
+        expect(find.text('Approved Trades'), findsOneWidget);
+        expect(find.text('Live Offerings'), findsOneWidget);
+        expect(find.text('Pending Review'), findsOneWidget);
+        expect(find.text('Needs Action'), findsOneWidget);
+        expect(find.text('Drafts'), findsOneWidget);
+
+        // Card 1 and Card 2 are side by side with equal widths; Drafts aligns with column 1
+        final card1 = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('Approved Trades'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        final card2 = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('Live Offerings'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        final card5 = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('Drafts'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        );
+        expect((card1.top - card2.top).abs(), lessThan(1));
+        expect((card1.width - card2.width).abs(), lessThan(1));
+        expect((card1.left - card5.left).abs(), lessThan(1));
+        // Grid uses full inner width (width - 28px horizontal padding)
+        expect(card2.right, closeTo(width - 14.0, 1.5));
+      }
+
+      // Tablet width: 768px -> 3-column equal-width grid
+      tester.view.physicalSize = const Size(768, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VendorHubScreen(
+            key: const ValueKey('vh-tablet-768'),
+            globalRegistration: const {
+              'business_name': 'Yamini Traders',
+              'status': 'approved',
+            },
+            onStatusChanged: () {},
+            apiClient: api,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final tabletGrid = tester.widget<GridView>(
+        find.byKey(const Key('vendor_hub_kpi_grid')),
+      );
+      final tabletDelegate =
+          tabletGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(tabletDelegate.crossAxisCount, 3);
+      expect(tabletDelegate.mainAxisExtent, inInclusiveRange(76, 84));
+
+      // Desktop widths: 1280px and 1440px -> preserved Wrap layout + NavigationRail
+      for (final width in const [1280.0, 1440.0]) {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VendorHubScreen(
+              key: ValueKey('vh-desktop-$width'),
+              globalRegistration: const {
+                'business_name': 'Yamini Traders',
+                'status': 'approved',
+              },
+              onStatusChanged: () {},
+              apiClient: api,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byKey(const Key('vendor_hub_kpi_grid')), findsNothing);
+        expect(find.text('Approved Trades'), findsOneWidget);
+        expect(find.text('Drafts'), findsOneWidget);
+      }
+    });
   });
 }

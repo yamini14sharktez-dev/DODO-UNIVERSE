@@ -37,7 +37,15 @@ class AdminAuthState extends ChangeNotifier {
       return true;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      final raw = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+      if (raw.contains('Failed to fetch') ||
+          raw.contains('Connection refused') ||
+          raw.contains('SocketException')) {
+        _errorMessage =
+            'Cannot reach backend server at ${_api.baseUrl.replaceFirst(RegExp(r'/api/v1/admin$'), '')}. Please ensure the Go backend server is running.';
+      } else {
+        _errorMessage = raw;
+      }
       notifyListeners();
       return false;
     }

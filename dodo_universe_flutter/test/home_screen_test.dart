@@ -9,10 +9,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:dodo_universe/core/api/api_client.dart';
 import 'package:dodo_universe/core/auth/auth_service.dart';
 import 'package:dodo_universe/core/auth/go_auth_service.dart';
+import 'package:dodo_universe/core/sync/data_sync_service.dart';
 import 'package:dodo_universe/core/theme/app_theme.dart';
 import 'package:dodo_universe/screens/auth/auth_gate.dart';
 import 'package:dodo_universe/screens/auth/welcome_screen.dart';
+import 'package:dodo_universe/screens/catalog/catalog_browse_screen.dart';
 import 'package:dodo_universe/screens/home_screen.dart';
+import 'package:dodo_universe/screens/provider/global_registration_screen.dart';
+import 'package:dodo_universe/screens/provider/provider_gate_screen.dart';
+import 'package:dodo_universe/screens/provider/vendor_hub_screen.dart';
 
 class MockHomeScreenAuth implements IAuthService {
   User? _user;
@@ -102,6 +107,7 @@ User createTestUser({
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    DataSyncService.instance = DataSyncService();
     GoAuthService.instance = GoAuthService(
       apiClient: ApiClient(
         baseUrl: 'http://localhost:8080',
@@ -146,7 +152,10 @@ void main() {
 
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -180,7 +189,10 @@ void main() {
 
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -212,7 +224,12 @@ void main() {
 
       expect(find.byType(HomeScreen), findsOneWidget);
 
-      // Tap AppBar logout button
+      // Open Profile dropdown then tap Logout
+      final profileMenu = find.byKey(const Key('header_profile_menu_button'));
+      expect(profileMenu, findsOneWidget);
+      await tester.tap(profileMenu);
+      await tester.pumpAndSettle();
+
       final logoutBtn = find.byKey(const Key('home_logout_button'));
       expect(logoutBtn, findsOneWidget);
       await tester.tap(logoutBtn);
@@ -255,6 +272,245 @@ void main() {
       expect(auth.signOutCalled, isTrue);
       expect(find.byType(HomeScreen), findsNothing);
       expect(find.byType(WelcomeScreen), findsOneWidget);
+    });
+  });
+
+  group('HomeScreen - Mobile Provide Navigation & Desktop Preservation', () {
+    Future<void> configureMockVendorStatus(String status) async {
+      final storage = InMemoryTokenStorage();
+      await storage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
+      GoAuthService.instance = GoAuthService(
+        apiClient: ApiClient(
+          baseUrl: 'http://localhost:8080',
+          tokenStorage: storage,
+          httpClient: MockClient((request) async {
+            final path = request.url.path;
+            if (path == '/api/v1/notifications/summary') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {'total_unread': 0},
+                }),
+                200,
+              );
+            }
+            if (path == '/api/v1/vendor/global-status') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {
+                    'id': 'reg-1',
+                    'status': status,
+                    'business_name': 'Yamini Traders',
+                    'legal_name': 'Yamini Building Materials',
+                    'business_type': 'proprietorship',
+                    'contact_phone': '+919876543210',
+                    'contact_email': 'yamini@example.com',
+                    'business_address': {'city': 'Hyderabad'},
+                  },
+                }),
+                200,
+              );
+            }
+            if (path == '/api/v1/vendor/global-form') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {'fields': []},
+                }),
+                200,
+              );
+            }
+            if (path.contains('/catalog/listings')) {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {'items': []},
+                }),
+                200,
+              );
+            }
+            return http.Response(
+              jsonEncode({'success': true, 'data': []}),
+              200,
+            );
+          }),
+        ),
+      );
+    }
+
+    testWidgets(
+        '5. Mobile bottom navigation shows Home, Provide, Orders, Account; tapping Provide opens full-screen approved VendorHub with single bottom nav and Back restores previous tab',
+        (tester) async {
+      await configureMockVendorStatus('approved');
+      final auth = MockHomeScreenAuth(user: createTestUser());
+
+      tester.view.physicalSize = const Size(400, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: HomeScreen(authService: auth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Mobile bottom nav displays Home, Provide, Orders, Account (no Explore)
+      final navBar =
+          tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
+      expect(
+        navBar.items.map((i) => i.label).toList(),
+        equals(['Home', 'Provide', 'Orders', 'Account']),
+      );
+      expect(find.text('Explore'), findsNothing);
+
+      // Switch to Orders tab first to verify returning from Provide restores Orders
+      await tester.tap(find.text('Orders'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<BottomNavigationBar>(find.byType(BottomNavigationBar))
+            .currentIndex,
+        2,
+      );
+
+      // 2. Tapping Provide pushes ProviderGateScreen as a full-screen route
+      await tester.tap(find.text('Provide'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProviderGateScreen), findsOneWidget);
+      expect(find.byType(VendorHubScreen), findsOneWidget);
+      // 4. Approved provider sees ONLY one BottomNavigationBar (Vendor Hub's own)
+      expect(find.byType(BottomNavigationBar), findsOneWidget);
+      final vendorNavBar =
+          tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
+      expect(
+        vendorNavBar.items.map((i) => i.label).toList(),
+        equals(['Overview', 'Trade Access', 'My Offerings']),
+      );
+
+      // 3. Returning via Back restores previous Customer App tab (Orders)
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProviderGateScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(
+        tester
+            .widget<BottomNavigationBar>(find.byType(BottomNavigationBar))
+            .currentIndex,
+        2,
+      );
+    });
+
+    testWidgets(
+        '6. Mobile Provide opens GlobalRegistrationScreen for unregistered user and Submitted status for pending user with back button',
+        (tester) async {
+      final auth = MockHomeScreenAuth(user: createTestUser());
+      tester.view.physicalSize = const Size(720, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      // Unregistered (not_started)
+      await configureMockVendorStatus('not_started');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: HomeScreen(authService: auth),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Provide'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlobalRegistrationScreen), findsOneWidget);
+      expect(find.text('Provider Registration'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(GlobalRegistrationScreen), findsNothing);
+
+      // Pending (submitted)
+      await configureMockVendorStatus('submitted');
+      await tester.tap(find.text('Provide'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Stage 1 Global Registration Submitted'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Stage 1 Global Registration Submitted'),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        '7. Account -> Explore Catalog still works on mobile and Desktop Provider Portal remains unchanged',
+        (tester) async {
+      await configureMockVendorStatus('approved');
+      final auth = MockHomeScreenAuth(user: createTestUser());
+
+      // Mobile: Account -> Explore Catalog pushes CatalogBrowseScreen
+      tester.view.physicalSize = const Size(720, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: HomeScreen(authService: auth, initialIndex: 3),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final exploreChip = find.text('Explore Catalog');
+      await tester.ensureVisible(exploreChip);
+      await tester.tap(exploreChip);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CatalogBrowseScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(CatalogBrowseScreen), findsNothing);
+
+      // Desktop (1280px): Provider Portal button in top header remains unchanged
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: HomeScreen(
+            key: const ValueKey('desktop-home'),
+            authService: auth,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.text('Provider Portal'), findsOneWidget);
+
+      await tester.tap(find.text('Provider Portal'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProviderGateScreen), findsOneWidget);
+      expect(find.byType(VendorHubScreen), findsOneWidget);
+      expect(find.byType(NavigationRail), findsOneWidget);
     });
   });
 }

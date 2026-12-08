@@ -1,0 +1,1029 @@
+import 'package:flutter/material.dart';
+import '../../core/api/api_client.dart';
+import '../../core/auth/go_auth_service.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/category_visuals.dart';
+import '../../core/widgets/header_location_and_search.dart';
+import 'vendor_listings_screen.dart';
+
+/// Filtered Business Catalog screen:
+/// - Sub-header with back button, breadcrumb, address switcher, and real vendor count
+/// - Left Filter sidebar (Services checkboxes with real counts, Price Range chips)
+/// - Responsive grid of globally approved businesses filtered by selected address radius
+class VendorCatalogScreen extends StatefulWidget {
+  final Map<String, dynamic>? initialCategory;
+  final String? initialQuery;
+  final Map<String, dynamic>? selectedAddress;
+  final List<Map<String, dynamic>> savedAddresses;
+  final ValueChanged<List<Map<String, dynamic>>>? onAddressesUpdated;
+  final VoidCallback onOrderPlaced;
+
+  const VendorCatalogScreen({
+    super.key,
+    this.initialCategory,
+    this.initialQuery,
+    this.selectedAddress,
+    this.savedAddresses = const [],
+    this.onAddressesUpdated,
+    required this.onOrderPlaced,
+  });
+
+  @override
+  State<VendorCatalogScreen> createState() => _VendorCatalogScreenState();
+}
+
+class _VendorCatalogScreenState extends State<VendorCatalogScreen>
+    with AutoRefreshMixin<VendorCatalogScreen> {
+  ApiClient get _api => GoAuthService.instance.apiClient;
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  bool _loading = true;
+  bool _hasLoadedOnce = false;
+  String? _error;
+
+  @override
+  Set<SyncTopic> get syncTopics =>
+      const {SyncTopic.catalog, SyncTopic.addresses};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadData(silent: silent, reloadCategories: false);
+
+  List<Map<String, dynamic>> _categories = [];
+  List<Map<String, dynamic>> _vendors = [];
+  Map<String, int> _categoryVendorCounts = {};
+  final Set<String> _expandedCategoryIds = {};
+  bool _locationVerified = false;
+
+  Map<String, dynamic>? _activeAddress;
+  late List<Map<String, dynamic>> _savedAddresses;
+
+  String? _selectedCategoryId;
+  String _selectedCategoryName = 'All Services';
+  String _searchQuery = '';
+  String _pricePreset = 'all'; // 'all', 'under300', '300to600', 'over600'
+  double? _minPrice;
+  double? _maxPrice;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCategoryId = widget.initialCategory?['id']?.toString();
+    _selectedCategoryName =
+        widget.initialCategory?['name']?.toString() ?? 'All Services';
+    _searchQuery = widget.initialQuery?.trim() ?? '';
+    _searchCtrl.text = _searchQuery;
+    _activeAddress = widget.selectedAddress;
+    _savedAddresses = List<Map<String, dynamic>>.from(widget.savedAddresses);
+    _loadData();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData({
+    bool silent = false,
+    bool reloadCategories = true,
+  }) async {
+    final shouldFetchCats = reloadCategories || _categories.isEmpty;
+    if (!silent && !_hasLoadedOnce) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+
+    try {
+      final (lat, lng) = ApiClient.extractAddressCoordinates(_activeAddress);
+      final futures = <Future<dynamic>>[
+        _api.getCatalogVendors(
+          categoryId: _selectedCategoryId,
+          query: _searchQuery.isNotEmpty ? _searchQuery : null,
+          minPrice: _minPrice,
+          maxPrice: _maxPrice,
+          lat: lat,
+          lng: lng,
+        ),
+        if (shouldFetchCats) _api.getPublicCatalogCategories(),
+      ];
+      final results = await Future.wait(futures);
+
+      if (!mounted) return;
+
+      final vendorRes = results[0] is Map<String, dynamic>
+          ? results[0] as Map<String, dynamic>
+          : <String, dynamic>{};
+      final vendors = (vendorRes['vendors'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+      final counts = <String, int>{};
+      if (vendorRes['category_vendor_counts'] is Map) {
+        for (final e in (vendorRes['category_vendor_counts'] as Map).entries) {
+          final v = (e.value as num?)?.toInt();
+          if (v != null) counts[e.key.toString()] = v;
+        }
+      }
+
+      List<Map<String, dynamic>> cats = _categories;
+      if (shouldFetchCats && results.length > 1) {
+        cats = (results[1] is List ? results[1] as List : [])
+            .whereType<Map<String, dynamic>>()
+            .where((c) => c['is_active'] != false)
+            .toList();
+      }
+
+      setState(() {
+        _categories = cats;
+        _vendors = vendors;
+        _categoryVendorCounts = counts;
+        _locationVerified = vendorRes['location_verified'] == true;
+        _hasLoadedOnce = true;
+        _loading = false;
+        _error = null;
+        if (_selectedCategoryId != null) {
+          for (final ancestor in _ancestorTrail(_selectedCategoryId)) {
+            final aid = ancestor['id']?.toString() ?? '';
+            if (aid.isNotEmpty) _expandedCategoryIds.add(aid);
+          }
+          _expandedCategoryIds.add(_selectedCategoryId!);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (!silent || !_hasLoadedOnce) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openAddressPicker() async {
+    final isWide = MediaQuery.sizeOf(context).width >= 700;
+    final sheet = SavedAddressSelectorSheet(
+      apiClient: _api,
+      initialAddresses: _savedAddresses,
+      selectedAddressId: _activeAddress?['id']?.toString(),
+      onAddressesUpdated: (updated) {
+        final def = updated.cast<Map<String, dynamic>?>().firstWhere(
+              (a) => a?['is_default'] == true,
+              orElse: () => updated.isNotEmpty ? updated.first : null,
+            );
+        if (mounted) {
+          setState(() {
+            _savedAddresses = updated;
+            _activeAddress = def;
+          });
+        }
+        widget.onAddressesUpdated?.call(updated);
+        _loadData();
+      },
+    );
+    if (isWide) {
+      await showDialog(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: Colors.transparent,
+          child: sheet,
+        ),
+      );
+    } else {
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: sheet,
+        ),
+      );
+    }
+  }
+
+  void _applyPricePreset(String preset) {
+    setState(() {
+      _pricePreset = preset;
+      switch (preset) {
+        case 'under300':
+          _minPrice = null;
+          _maxPrice = 300;
+          break;
+        case '300to600':
+          _minPrice = 300;
+          _maxPrice = 600;
+          break;
+        case 'over600':
+          _minPrice = 600;
+          _maxPrice = null;
+          break;
+        default:
+          _minPrice = null;
+          _maxPrice = null;
+      }
+    });
+    _loadData(silent: true, reloadCategories: false);
+  }
+
+  void _clearAllFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _selectedCategoryId = null;
+      _selectedCategoryName = 'All Services';
+      _searchQuery = '';
+      _pricePreset = 'all';
+      _minPrice = null;
+      _maxPrice = null;
+    });
+    _loadData(silent: true, reloadCategories: false);
+  }
+
+  List<Map<String, dynamic>> _childCategoriesOf(String? parentId) {
+    final target = (parentId ?? '').trim();
+    return _categories.where((c) {
+      final pid = (c['parent_id']?.toString() ?? '').trim();
+      return pid == target;
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> _ancestorTrail(String? categoryId) {
+    if (categoryId == null || categoryId.isEmpty) return const [];
+    final byId = <String, Map<String, dynamic>>{
+      for (final c in _categories)
+        if ((c['id']?.toString() ?? '').isNotEmpty) c['id'].toString(): c,
+    };
+    final trail = <Map<String, dynamic>>[];
+    final visited = <String>{};
+    String? cur = categoryId;
+    while (cur != null && cur.isNotEmpty && !visited.contains(cur)) {
+      visited.add(cur);
+      final node = byId[cur];
+      if (node == null) break;
+      trail.add(node);
+      final pid = (node['parent_id']?.toString() ?? '').trim();
+      cur = pid.isNotEmpty ? pid : null;
+    }
+    return trail.reversed.toList();
+  }
+
+  void _selectCategory(Map<String, dynamic>? cat) {
+    setState(() {
+      if (cat == null) {
+        _selectedCategoryId = null;
+        _selectedCategoryName = 'All Services';
+      } else {
+        final id = cat['id']?.toString() ?? '';
+        _selectedCategoryId = id.isEmpty ? null : id;
+        _selectedCategoryName = cat['name']?.toString() ?? 'All Services';
+        if (id.isNotEmpty) {
+          _expandedCategoryIds.add(id);
+          for (final ancestor in _ancestorTrail(id)) {
+            final aid = ancestor['id']?.toString() ?? '';
+            if (aid.isNotEmpty) _expandedCategoryIds.add(aid);
+          }
+        }
+      }
+    });
+    _loadData(silent: true, reloadCategories: false);
+  }
+
+  void _openVendorOfferings(Map<String, dynamic> vendor) {
+    final vendorId = vendor['vendor_id']?.toString() ?? '';
+    if (vendorId.isEmpty) return;
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => VendorListingsScreen(
+          apiClient: _api,
+          vendorId: vendorId,
+          initialVendor: vendor,
+          initialCategoryId: _selectedCategoryId,
+          initialCategoryName:
+              _selectedCategoryId != null ? _selectedCategoryName : null,
+          initialQuery: _searchQuery.isNotEmpty ? _searchQuery : null,
+          selectedAddress: _activeAddress,
+          savedAddresses: _savedAddresses,
+          onAddressesUpdated: (updated) {
+            final def = updated.cast<Map<String, dynamic>?>().firstWhere(
+                  (a) => a?['is_default'] == true,
+                  orElse: () => updated.isNotEmpty ? updated.first : null,
+                );
+            if (mounted) {
+              setState(() {
+                _savedAddresses = updated;
+                _activeAddress = def;
+              });
+            }
+            widget.onAddressesUpdated?.call(updated);
+            _loadData();
+          },
+          onOrderPlaced: widget.onOrderPlaced,
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildCategoryTreeNodes({
+    required String? parentId,
+    required int depth,
+    void Function(void Function())? modalSetState,
+    bool closeModalOnSelect = false,
+  }) {
+    final nodes = _childCategoriesOf(parentId);
+    final widgets = <Widget>[];
+    for (final cat in nodes) {
+      final id = cat['id']?.toString() ?? '';
+      final name = cat['name']?.toString() ?? 'Category';
+      final count = _categoryVendorCounts[id];
+      final checked = _selectedCategoryId == id;
+      final children = _childCategoriesOf(id);
+      final hasChildren = children.isNotEmpty;
+      final expanded = _expandedCategoryIds.contains(id);
+
+      widgets.add(
+        InkWell(
+          onTap: () {
+            if (checked) {
+              _selectCategory(null);
+            } else {
+              _selectCategory(cat);
+            }
+            modalSetState?.call(() {});
+            if (closeModalOnSelect && Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
+          },
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: depth * 14.0,
+              top: 5,
+              bottom: 5,
+              right: 2,
+            ),
+            child: Row(
+              children: [
+                if (hasChildren)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      setState(() {
+                        if (expanded) {
+                          _expandedCategoryIds.remove(id);
+                        } else {
+                          _expandedCategoryIds.add(id);
+                        }
+                      });
+                      modalSetState?.call(() {});
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 2),
+                      child: Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.keyboard_arrow_right_rounded,
+                        size: 16,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 18),
+                Icon(
+                  checked
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: 18,
+                  color: checked ? AppTheme.primaryGreen : AppTheme.textMuted,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: depth == 0 ? 13 : 12.5,
+                      fontWeight: checked
+                          ? FontWeight.w700
+                          : (depth == 0 ? FontWeight.w600 : FontWeight.w500),
+                      color: checked
+                          ? AppTheme.primaryGreenDark
+                          : AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                if (count != null)
+                  Text(
+                    '$count',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      if (hasChildren && expanded) {
+        widgets.addAll(
+          _buildCategoryTreeNodes(
+            parentId: id,
+            depth: depth + 1,
+            modalSetState: modalSetState,
+            closeModalOnSelect: closeModalOnSelect,
+          ),
+        );
+      }
+    }
+    return widgets;
+  }
+
+  Widget _buildFilterPanel({
+    void Function(void Function())? modalSetState,
+    bool closeModalOnSelect = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Filter',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  _clearAllFilters();
+                  modalSetState?.call(() {});
+                  if (closeModalOnSelect && Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  }
+                },
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Clear All',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryGreen,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(color: AppTheme.borderSubtle),
+          const SizedBox(height: 8),
+          const Text(
+            'Services',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ..._buildCategoryTreeNodes(
+            parentId: null,
+            depth: 0,
+            modalSetState: modalSetState,
+            closeModalOnSelect: closeModalOnSelect,
+          ),
+          const SizedBox(height: 14),
+          const Divider(color: AppTheme.borderSubtle),
+          const SizedBox(height: 8),
+          const Text(
+            'Price Range',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _priceChip('All', 'all'),
+              _priceChip('< ₹300', 'under300'),
+              _priceChip('₹300 – ₹600', '300to600'),
+              _priceChip('> ₹600', 'over600'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priceChip(String label, String value) {
+    final selected = _pricePreset == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: AppTheme.primaryGreen,
+      backgroundColor: AppTheme.surfaceWhite,
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : AppTheme.textPrimary,
+        fontWeight: FontWeight.w600,
+        fontSize: 12,
+      ),
+      side: BorderSide(
+        color: selected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
+      ),
+      onSelected: (_) => _applyPricePreset(value),
+    );
+  }
+
+  Widget _buildCategoryDrilldownBar() {
+    final trail = _ancestorTrail(_selectedCategoryId);
+    final children = _selectedCategoryId != null
+        ? _childCategoriesOf(_selectedCategoryId)
+        : const <Map<String, dynamic>>[];
+
+    if (trail.length <= 1 && children.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (trail.length > 1) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ActionChip(
+                    label: const Text('All Services'),
+                    onPressed: () => _selectCategory(null),
+                    backgroundColor: AppTheme.surfaceWhite,
+                    side: const BorderSide(color: AppTheme.borderSubtle),
+                    labelStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                  for (final node in trail) ...[
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.chevron_right_rounded,
+                          size: 16, color: AppTheme.textMuted),
+                    ),
+                    ActionChip(
+                      label: Text(node['name']?.toString() ?? 'Category'),
+                      onPressed: () => _selectCategory(node),
+                      backgroundColor:
+                          node['id']?.toString() == _selectedCategoryId
+                              ? AppTheme.primaryGreenLight
+                              : AppTheme.surfaceWhite,
+                      side: BorderSide(
+                        color: node['id']?.toString() == _selectedCategoryId
+                            ? AppTheme.primaryGreen
+                            : AppTheme.borderSubtle,
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: node['id']?.toString() == _selectedCategoryId
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (children.isNotEmpty) const SizedBox(height: 10),
+          ],
+          if (children.isNotEmpty) ...[
+            const Text(
+              'Subcategories',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: children.map((sub) {
+                final subName = sub['name']?.toString() ?? 'Subcategory';
+                return ActionChip(
+                  avatar: const Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: 15,
+                    color: AppTheme.primaryGreenDark,
+                  ),
+                  label: Text(subName),
+                  onPressed: () => _selectCategory(sub),
+                  backgroundColor: AppTheme.surfaceWhite,
+                  side: const BorderSide(color: AppTheme.borderSubtle),
+                  labelStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVendorGrid(double width) {
+    if (_vendors.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(32),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceWhite,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppTheme.borderSubtle),
+        ),
+        child: const Center(
+          child: Text(
+            'No approved vendors match the current filters.',
+            style: TextStyle(color: AppTheme.textSecondary),
+          ),
+        ),
+      );
+    }
+
+    final cols = width >= 1100 ? 3 : (width >= 600 ? 2 : 1);
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: _vendors.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: cols,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+        mainAxisExtent: 236,
+      ),
+      itemBuilder: (context, index) {
+        final v = _vendors[index];
+        final name = v['business_name']?.toString() ?? 'Approved Vendor';
+        final city = v['city']?.toString().trim() ?? '';
+        final count = (v['listing_count'] as num?)?.toInt() ?? 0;
+        final dist = (v['distance_km'] as num?)?.toDouble();
+        final logoUrl = v['logo_url']?.toString().trim() ?? '';
+
+        return Material(
+          color: AppTheme.surfaceWhite,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: () => _openVendorOfferings(v),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Align(
+                    alignment: Alignment.topRight,
+                    child: Icon(Icons.chevron_right_rounded,
+                        size: 18, color: AppTheme.textMuted),
+                  ),
+                  logoUrl.startsWith('http')
+                      ? ClipOval(
+                          child: Image.network(
+                            logoUrl,
+                            width: 58,
+                            height: 58,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              width: 58,
+                              height: 58,
+                              decoration: const BoxDecoration(
+                                color: AppTheme.primaryGreenLight,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.storefront_rounded,
+                                color: AppTheme.primaryGreenDark,
+                                size: 28,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Container(
+                          width: 58,
+                          height: 58,
+                          decoration: const BoxDecoration(
+                            color: AppTheme.primaryGreenLight,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.storefront_rounded,
+                            color: AppTheme.primaryGreenDark,
+                            size: 28,
+                          ),
+                        ),
+                  const SizedBox(height: 10),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  if (city.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      city,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '$count ${count == 1 ? 'service' : 'services'}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.primaryGreenDark,
+                    ),
+                  ),
+                  if (_locationVerified && dist != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '${dist.toStringAsFixed(1)} km away • Delivers',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Open Store',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryGreen,
+                        ),
+                      ),
+                      SizedBox(width: 2),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: AppTheme.primaryGreen,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 1024;
+
+    return Scaffold(
+      backgroundColor: AppTheme.backgroundLight,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Sub-header breadcrumb bar
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: const BoxDecoration(
+                color: AppTheme.surfaceWhite,
+                border: Border(
+                  bottom: BorderSide(color: AppTheme.borderSubtle),
+                ),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded,
+                        color: AppTheme.textPrimary),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                  if (_selectedCategoryId != null) ...[
+                    const SizedBox(width: 4),
+                    CategoryVisuals.buildThumbnail(
+                      item: _categories.firstWhere(
+                        (c) => c['id']?.toString() == _selectedCategoryId,
+                        orElse: () => widget.initialCategory ?? const {},
+                      ),
+                      fallbackTitle: _selectedCategoryName,
+                      size: 36,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    const SizedBox(width: 10),
+                  ] else
+                    const SizedBox(width: 6),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _searchQuery.isNotEmpty
+                              ? 'Vendor Catalog  ›  "$_searchQuery"'
+                              : 'Vendor Catalog  ›  $_selectedCategoryName',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_vendors.length} ${_vendors.length == 1 ? 'vendor' : 'vendors'} available',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    icon: Icon(
+                      _locationVerified
+                          ? Icons.location_on_rounded
+                          : Icons.location_searching_rounded,
+                      size: 16,
+                      color: AppTheme.primaryGreenDark,
+                    ),
+                    label: Text(
+                      _activeAddress?['label']?.toString().trim().isNotEmpty ==
+                              true
+                          ? _activeAddress!['label'].toString()
+                          : (isDesktop
+                              ? (_locationVerified
+                                  ? 'Address Set'
+                                  : 'Verify Address')
+                              : 'Address'),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    onPressed: _openAddressPicker,
+                  ),
+                  if (!isDesktop) ...[
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.filter_list_rounded, size: 16),
+                      label:
+                          const Text('Filter', style: TextStyle(fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                      ),
+                      onPressed: () {
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: AppTheme.surfaceWhite,
+                          builder: (_) => StatefulBuilder(
+                            builder: (ctx, modalSetState) => SafeArea(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: SingleChildScrollView(
+                                  child: _buildFilterPanel(
+                                    modalSetState: modalSetState,
+                                    closeModalOnSelect: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppTheme.primaryGreen,
+                      ),
+                    )
+                  : _error != null
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_error!,
+                                  style: const TextStyle(
+                                      color: AppTheme.errorRed)),
+                              const SizedBox(height: 12),
+                              ElevatedButton(
+                                onPressed: _loadData,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : RefreshIndicator(
+                          color: AppTheme.primaryGreen,
+                          onRefresh: () => _loadData(silent: true),
+                          child: SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(20),
+                            child: isDesktop
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        width: 250,
+                                        child: _buildFilterPanel(),
+                                      ),
+                                      const SizedBox(width: 24),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _buildCategoryDrilldownBar(),
+                                            _buildVendorGrid(width),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _buildCategoryDrilldownBar(),
+                                      _buildVendorGrid(width),
+                                    ],
+                                  ),
+                          ),
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

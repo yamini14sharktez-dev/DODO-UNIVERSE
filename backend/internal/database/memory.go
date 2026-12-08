@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -274,6 +275,12 @@ func (r *memoryUserRepo) ListCustomerAddresses(ctx context.Context, customerID u
 			list = append(list, cloneAddress(a))
 		}
 	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].IsDefault != list[j].IsDefault {
+			return list[i].IsDefault
+		}
+		return list[i].CreatedAt.After(list[j].CreatedAt)
+	})
 	return list, nil
 }
 

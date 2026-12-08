@@ -2,63 +2,69 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../catalog/product_order_sheet.dart';
-import '../catalog/service_booking_sheet.dart';
+import '../../core/widgets/category_visuals.dart';
+import '../../widgets/promotional_banner_carousel.dart';
 
-/// MarketplaceHomeScreen: The primary discovery and catalog landing screen for DODO Universe.
-/// Displays dynamic sector categories, direct products, services, trust badges, and how-it-works workflow.
+/// MarketplaceHomeScreen: DODO Green & White customer landing screen with
+/// Promotional Banner Carousel, Admin-configured Our Services carousel,
+/// Admin-configured Popular Services carousel (filtered by vendor/address eligibility),
+/// and desktop-only footer.
 class MarketplaceHomeScreen extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>>? onSelectCategory;
+  final ValueChanged<Map<String, dynamic>>? onSelectPopularService;
   final VoidCallback onNavigateToExplore;
   final VoidCallback onOrderPlaced;
+  final Map<String, dynamic>? selectedAddress;
+  final VoidCallback? onOpenLocationSelector;
+  final Widget? footer;
+  final bool isTabActive;
 
   const MarketplaceHomeScreen({
     super.key,
     this.onSelectCategory,
+    this.onSelectPopularService,
     required this.onNavigateToExplore,
     required this.onOrderPlaced,
+    this.selectedAddress,
+    this.onOpenLocationSelector,
+    this.footer,
+    this.isTabActive = true,
   });
 
   @override
   State<MarketplaceHomeScreen> createState() => _MarketplaceHomeScreenState();
 }
 
-class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
+class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
+    with AutoRefreshMixin<MarketplaceHomeScreen> {
   ApiClient get _api => GoAuthService.instance.apiClient;
 
-  static final List<Map<String, dynamic>> defaultSectors = [
-    {
-      'id': 'cat-materials',
-      'name': 'Building Materials',
-      'description': 'Cement, Sand, Aggregates, Bricks & Steel',
-    },
-    {
-      'id': 'cat-construction',
-      'name': 'Construction & Civil Works',
-      'description': 'Masonry, Foundation, RCC Casting & Site Work',
-    },
-    {
-      'id': 'cat-trade',
-      'name': 'Trade & Maintenance',
-      'description': 'Plumbing, Electrical, Carpentry & Painting',
-    },
-    {
-      'id': 'cat-logistics',
-      'name': 'Logistics & Transportation',
-      'description': 'Tippers, Flatbed Trucks & Material Moving',
-    },
-    {
-      'id': 'cat-rentals',
-      'name': 'Equipment Rentals',
-      'description': 'Concrete Mixers, Vibrators, Scaffolding',
-    },
-  ];
+  final ScrollController _ourServicesCtrl = ScrollController();
+  final ScrollController _popularServicesCtrl = ScrollController();
 
-  List<dynamic> _categories = List.from(defaultSectors);
-  List<dynamic> _listings = [];
+  List<Map<String, dynamic>> _ourServices = [];
+  List<Map<String, dynamic>> _popularServices = [];
+  List<PromotionalBannerModel> _banners = [];
+  BannerCarouselConfigModel _carouselConfig = const BannerCarouselConfigModel();
+  bool _bannersLoaded = false;
   bool _isLoading = false;
   String? _error;
+
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.home, SyncTopic.addresses};
+
+  @override
+  Duration get passiveRefreshCooldown => const Duration(seconds: 60);
+
+  @override
+  bool get initialTabVisible => widget.isTabActive;
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadMarketplaceData(silent: silent);
 
   @override
   void initState() {
@@ -66,30 +72,100 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
     _loadMarketplaceData();
   }
 
-  Future<void> _loadMarketplaceData() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  @override
+  void didUpdateWidget(covariant MarketplaceHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isTabActive != oldWidget.isTabActive) {
+      setTabVisible(widget.isTabActive);
+    }
+    final oldCoords =
+        ApiClient.extractAddressCoordinates(oldWidget.selectedAddress);
+    final newCoords =
+        ApiClient.extractAddressCoordinates(widget.selectedAddress);
+    if (oldCoords != newCoords ||
+        oldWidget.selectedAddress?['id'] != widget.selectedAddress?['id']) {
+      _loadMarketplaceData(silent: true, reloadBanners: !_bannersLoaded);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ourServicesCtrl.dispose();
+    _popularServicesCtrl.dispose();
+    super.dispose();
+  }
+
+  Map<String, dynamic> _normalizeHomeServiceNode(Map<String, dynamic> raw) {
+    return {
+      ...raw,
+      'id': raw['category_id']?.toString() ?? raw['id']?.toString() ?? '',
+    };
+  }
+
+  Future<void> _loadMarketplaceData({
+    bool silent = false,
+    bool reloadBanners = true,
+  }) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
-      final results = await Future.wait([
-        _api.getCatalogCategories(),
-        _api.getCatalogListings(),
-      ]);
+      final (lat, lng) =
+          ApiClient.extractAddressCoordinates(widget.selectedAddress);
+      final futures = <Future<dynamic>>[
+        _api.getCatalogHomeSections(lat: lat, lng: lng),
+        if (reloadBanners) _api.getCatalogBanners().catchError((_) => null),
+      ];
+      final results = await Future.wait(futures);
 
       if (!mounted) return;
 
-      final cats = results[0] is List ? results[0] as List : [];
-      final list = (results[1] is Map && results[1]['items'] is List)
-          ? results[1]['items'] as List
-          : (results[1] is List ? results[1] as List : []);
+      final sectionsRes =
+          results[0] is Map ? Map<String, dynamic>.from(results[0] as Map) : {};
+      final rawOur = (sectionsRes['our_services'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => _normalizeHomeServiceNode(Map<String, dynamic>.from(e)))
+          .where((e) => (e['id']?.toString() ?? '').isNotEmpty)
+          .toList();
+      final rawPop = (sectionsRes['popular_services'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => _normalizeHomeServiceNode(Map<String, dynamic>.from(e)))
+          .where((e) => (e['id']?.toString() ?? '').isNotEmpty)
+          .toList();
+
+      List<PromotionalBannerModel> parsedBanners = _banners;
+      var parsedCfg = _carouselConfig;
+      if (reloadBanners && results.length > 1) {
+        final bannerRes = results[1];
+        if (bannerRes is Map) {
+          parsedBanners = <PromotionalBannerModel>[];
+          final rawList = bannerRes['banners'];
+          if (rawList is List) {
+            for (final item in rawList) {
+              if (item is Map) {
+                parsedBanners.add(PromotionalBannerModel.fromJson(
+                    Map<String, dynamic>.from(item)));
+              }
+            }
+          }
+          final rawCfg = bannerRes['carousel_config'];
+          if (rawCfg is Map) {
+            parsedCfg = BannerCarouselConfigModel.fromJson(
+                Map<String, dynamic>.from(rawCfg));
+          }
+          _bannersLoaded = true;
+        }
+      }
 
       setState(() {
-        if (cats.isNotEmpty) {
-          _categories = cats;
-        }
-        _listings = list;
+        _ourServices = rawOur;
+        _popularServices = rawPop;
+        _banners = parsedBanners;
+        _carouselConfig = parsedCfg;
         _isLoading = false;
       });
     } catch (e) {
@@ -101,62 +177,258 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
     }
   }
 
-  void _openOrderSheet(Map<String, dynamic> listing) {
-    final type = listing['listing_type']?.toString().toLowerCase() ?? 'service';
-    final isService = type.contains('service') || type == 'bookable_service';
-    final isWide = MediaQuery.sizeOf(context).width >= 700;
+  void _handleBannerTap(PromotionalBannerModel banner) {
+    final destId = banner.destinationCategoryId;
+    if (!banner.hasDestination || destId == null || destId.isEmpty) return;
 
-    final sheetContent = isService
-        ? ServiceBookingSheet(
-            listing: listing,
-            onBooked: () {
-              Navigator.pop(context);
-              widget.onOrderPlaced();
-            },
-          )
-        : ProductOrderSheet(
-            listing: listing,
-            onOrderPlaced: () {
-              Navigator.pop(context);
-              widget.onOrderPlaced();
-            },
-          );
+    Map<String, dynamic>? matched;
+    for (final item in [..._ourServices, ..._popularServices]) {
+      if (item['id']?.toString() == destId) {
+        matched = item;
+        break;
+      }
+    }
+    final target = matched ??
+        <String, dynamic>{
+          'id': destId,
+          'name': banner.destinationCategoryName ?? '',
+        };
+    widget.onSelectCategory?.call(target);
+  }
 
-    if (isWide) {
-      showDialog(
-        context: context,
-        builder: (ctx) => Dialog(
-          backgroundColor: Colors.transparent,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Material(
-                color: Colors.white,
-                child: sheetContent,
+  void _scrollCarouselRight(ScrollController ctrl) {
+    if (!ctrl.hasClients) return;
+    final max = ctrl.position.maxScrollExtent;
+    final target = (ctrl.offset + 320).clamp(0.0, max);
+    ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _buildCategoryPhoto(
+    Map<String, dynamic> cat, {
+    required double height,
+    BorderRadius borderRadius = const BorderRadius.vertical(
+      top: Radius.circular(16),
+    ),
+  }) {
+    final title = cat['name']?.toString() ?? 'Service';
+    final url = CategoryVisuals.extractImageUrl(cat);
+    final fallback = Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F5F7),
+        borderRadius: borderRadius,
+      ),
+      child: Center(
+        child: Icon(
+          CategoryVisuals.iconForName(title),
+          size: 40,
+          color: const Color(0xFF9AA3AF),
+        ),
+      ),
+    );
+
+    if (url == null || !url.startsWith('http')) {
+      return fallback;
+    }
+
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: Image.network(
+          url,
+          height: height,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServiceSection({
+    required String title,
+    required List<Map<String, dynamic>> items,
+    required ScrollController scrollController,
+    required Key scrollButtonKey,
+    required bool isDesktop,
+    required bool isTablet,
+    required ValueChanged<Map<String, dynamic>> onTapItem,
+    Widget? headerTrailing,
+    String? subtitleBanner,
+    String emptyMessage = 'No services configured for this section yet.',
+  }) {
+    final cardWidth = isDesktop ? 226.0 : (isTablet ? 192.0 : 162.0);
+    final imageHeight = isDesktop ? 150.0 : (isTablet ? 128.0 : 108.0);
+    final cardHeight = isDesktop ? 262.0 : (isTablet ? 236.0 : 214.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 6,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 21,
+                letterSpacing: -0.3,
+                color: AppTheme.textPrimary,
               ),
             ),
-          ),
+            if (headerTrailing != null) headerTrailing,
+          ],
         ),
-      );
-    } else {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) => sheetContent,
-      );
-    }
+        if (subtitleBanner != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFFD54F)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.location_searching_rounded,
+                    size: 16, color: Color(0xFF92400E)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    subtitleBanner,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+                if (widget.onOpenLocationSelector != null)
+                  TextButton(
+                    onPressed: widget.onOpenLocationSelector,
+                    style: TextButton.styleFrom(
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text(
+                      'Verify Address',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryGreenDark,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (items.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceWhite,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.borderSubtle),
+            ),
+            child: Text(
+              emptyMessage,
+              style: const TextStyle(
+                color: AppTheme.textSecondary,
+                fontSize: 13.5,
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: cardHeight,
+            child: Stack(
+              children: [
+                ListView.separated(
+                  controller: scrollController,
+                  scrollDirection: Axis.horizontal,
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final cat = items[index];
+                    final name = cat['name']?.toString() ?? 'Service';
+                    final options = (cat['option_count'] as num?)?.toInt() ?? 0;
+
+                    return SizedBox(
+                      width: cardWidth,
+                      height: cardHeight,
+                      child: _HomeServiceCard(
+                        name: name,
+                        options: options,
+                        imageHeight: imageHeight,
+                        photo: _buildCategoryPhoto(
+                          cat,
+                          height: imageHeight,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(16),
+                          ),
+                        ),
+                        onTap: () => onTapItem(cat),
+                      ),
+                    );
+                  },
+                ),
+                if (isDesktop && items.length > 3)
+                  Positioned(
+                    right: 8,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(
+                      child: Material(
+                        color: AppTheme.surfaceWhite,
+                        shape: const CircleBorder(),
+                        elevation: 4,
+                        child: InkWell(
+                          key: scrollButtonKey,
+                          onTap: () => _scrollCarouselRight(scrollController),
+                          customBorder: const CircleBorder(),
+                          child: const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: Icon(
+                              Icons.chevron_right_rounded,
+                              color: AppTheme.primaryGreenDark,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading && _categories.isEmpty) {
+    if (_isLoading && _ourServices.isEmpty && _popularServices.isEmpty) {
       return const Center(
-          child: CircularProgressIndicator(color: AppTheme.primaryGreen));
+        child: CircularProgressIndicator(color: AppTheme.primaryGreen),
+      );
     }
 
-    if (_error != null && _categories.isEmpty && _listings.isEmpty) {
+    if (_error != null && _ourServices.isEmpty && _popularServices.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -164,21 +436,31 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.wifi_off_rounded,
-                  size: 48, color: Colors.orange),
+                  size: 48, color: AppTheme.primaryGreen),
               const SizedBox(height: 12),
-              const Text('Could not load marketplace',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const Text(
+                'Could not load marketplace',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(_error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey, fontSize: 12)),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: AppTheme.textSecondary, fontSize: 12),
+              ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryGreen),
-                icon: const Icon(Icons.refresh, color: Colors.white),
-                label:
-                    const Text('Retry', style: TextStyle(color: Colors.white)),
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
                 onPressed: _loadMarketplaceData,
               ),
             ],
@@ -187,823 +469,192 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen> {
       );
     }
 
-    // Filter root / top-level categories
-    final rootCategories = _categories.where((c) {
-      if (c is! Map) return false;
-      final parentId = c['parent_id']?.toString();
-      return parentId == null || parentId.isEmpty;
-    }).toList();
-
-    // Active listings
-    final activeListings =
-        _listings.where((l) => l is Map && l['is_active'] == true).toList();
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 1024;
+    final isTablet = width >= 768 && width < 1024;
+    final hPad = isDesktop ? 28.0 : (isTablet ? 20.0 : 14.0);
 
     return RefreshIndicator(
       color: AppTheme.primaryGreen,
       onRefresh: _loadMarketplaceData,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        child: ResponsiveContainer(
-          maxWidth: 1240,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Quick Location & Search Header Bar
-              _buildTopLocationAndSearchBar(),
-              const SizedBox(height: 20),
-
-              // 2. Main Sectors Grid (Categories from Database)
-              _buildSectorsHeader(),
-              const SizedBox(height: 12),
-              _buildSectorsGrid(rootCategories),
-              const SizedBox(height: 28),
-
-              // 3. Featured Products & Supplies (Direct Order)
-              _buildProductsSection(activeListings),
-              const SizedBox(height: 28),
-
-              // 4. Contractor & Trade Services (Enquiry & Bookings)
-              _buildServicesSection(activeListings),
-              const SizedBox(height: 32),
-
-              // 5. Why DODO Universe Trust Badges
-              _buildTrustBadgesSection(),
-              const SizedBox(height: 28),
-
-              // 6. How DODO Universe Works (4-Step Indicator)
-              _buildHowItWorksSection(),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopLocationAndSearchBar() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderSubtle),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x08000000), blurRadius: 8, offset: Offset(0, 2)),
-        ],
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 650;
-          final locationBadge = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryGreen.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(Icons.location_on,
-                    color: AppTheme.primaryGreen, size: 18),
-              ),
-              const SizedBox(width: 8),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('DELIVERING TO',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textSecondary)),
-                  Text('Gachibowli & Surrounding Hubs',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textPrimary)),
-                ],
-              ),
-            ],
-          );
-
-          final searchTrigger = InkWell(
-            onTap: widget.onNavigateToExplore,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppTheme.backgroundLight,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.borderSubtle),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.search, size: 18, color: AppTheme.textSecondary),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Search building materials (bricks, cement), services, or rentals...',
-                      style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-
-          if (isNarrow) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                locationBadge,
-                const SizedBox(height: 10),
-                searchTrigger,
-              ],
-            );
-          }
-
-          return Row(
-            children: [
-              locationBadge,
-              const SizedBox(width: 14),
-              Expanded(child: searchTrigger),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildSectorsHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Browse Marketplace Sectors',
-                style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary),
-              ),
-              Text(
-                'Physical materials, contractor quotes, and verified trade services',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        TextButton.icon(
-          onPressed: widget.onNavigateToExplore,
-          icon: const Icon(Icons.arrow_forward,
-              size: 16, color: AppTheme.primaryGreen),
-          label: const Text('View All',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryGreen)),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSectorsGrid(List<dynamic> rootCategories) {
-    if (rootCategories.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppTheme.borderSubtle),
-        ),
-        child: const Center(
-          child: Text('Categories will appear here once published by admin.',
-              style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
-        ),
-      );
-    }
-
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    int crossAxisCount = 2;
-    if (screenWidth >= 1024) {
-      crossAxisCount = 5;
-    } else if (screenWidth >= 650) {
-      crossAxisCount = 3;
-    }
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: rootCategories.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: 110,
-      ),
-      itemBuilder: (context, idx) {
-        final cat = rootCategories[idx] as Map<String, dynamic>;
-        final name = cat['name']?.toString() ?? 'Category';
-        final type = cat['type']?.toString().toUpperCase() ?? 'PRODUCT';
-        final iconData = _getSectorIcon(name, type);
-
-        return Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            onTap: () {
-              if (widget.onSelectCategory != null) {
-                widget.onSelectCategory!(cat);
-              } else {
-                widget.onNavigateToExplore();
-              }
-            },
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.borderSubtle),
-              ),
+        child: Column(
+          children: [
+            ResponsiveContainer(
+              maxWidth: 1380,
+              padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryGreen.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(iconData,
-                            color: AppTheme.primaryGreen, size: 20),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppTheme.backgroundLight,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: AppTheme.borderSubtle),
-                        ),
-                        child: Text(
-                          type == 'BOOKABLE_SERVICE' ? 'BOOKABLE' : type,
-                          style: const TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.textSecondary),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildProductsSection(List<dynamic> activeListings) {
-    final products = activeListings.where((l) {
-      final type = l['listing_type']?.toString().toLowerCase() ?? '';
-      return type == 'direct_order_product' || type == 'product';
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Row(
-                children: [
-                  Icon(Icons.inventory_2_outlined,
-                      color: AppTheme.primaryGreen, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Building Materials & Supplies (Direct Order)',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textPrimary),
-                      overflow: TextOverflow.ellipsis,
+                  if (_banners.isNotEmpty) ...[
+                    PromotionalBannerCarousel(
+                      banners: _banners,
+                      config: _carouselConfig,
+                      onBannerTap: _handleBannerTap,
                     ),
+                    const SizedBox(height: 22),
+                  ],
+                  _buildServiceSection(
+                    title: 'Our Services',
+                    items: _ourServices,
+                    scrollController: _ourServicesCtrl,
+                    scrollButtonKey: const Key('our_services_scroll_right'),
+                    isDesktop: isDesktop,
+                    isTablet: isTablet,
+                    onTapItem: (cat) {
+                      if (widget.onSelectCategory != null) {
+                        widget.onSelectCategory!(cat);
+                      } else {
+                        widget.onNavigateToExplore();
+                      }
+                    },
+                    emptyMessage: 'No Our Services configured yet.',
+                  ),
+                  const SizedBox(height: 28),
+                  _buildServiceSection(
+                    title: 'Popular Services',
+                    items: _popularServices,
+                    scrollController: _popularServicesCtrl,
+                    scrollButtonKey: const Key('popular_services_scroll_right'),
+                    isDesktop: isDesktop,
+                    isTablet: isTablet,
+                    onTapItem: (cat) {
+                      if (widget.onSelectPopularService != null) {
+                        widget.onSelectPopularService!(cat);
+                      } else if (widget.onSelectCategory != null) {
+                        widget.onSelectCategory!(cat);
+                      } else {
+                        widget.onNavigateToExplore();
+                      }
+                    },
+                    emptyMessage: 'No Popular Services configured yet.',
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: widget.onNavigateToExplore,
-              child: const Text('Explore Supplies',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryGreen)),
-            ),
+            if (widget.footer != null) widget.footer!,
           ],
         ),
-        const SizedBox(height: 10),
-        if (products.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.borderSubtle),
-            ),
-            child: const Center(
-              child: Text(
-                'Direct-order products will appear here as approved vendors publish inventory.',
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-              ),
-            ),
-          )
-        else
-          _buildListingsGrid(products, isProduct: true),
-      ],
-    );
-  }
-
-  Widget _buildServicesSection(List<dynamic> activeListings) {
-    final services = activeListings.where((l) {
-      final type = l['listing_type']?.toString().toLowerCase() ?? '';
-      return type != 'direct_order_product' && type != 'product';
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Row(
-                children: [
-                  Icon(Icons.handyman_outlined,
-                      color: AppTheme.primaryGreen, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Contractor Quotes & Appointment Services',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textPrimary),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: widget.onNavigateToExplore,
-              child: const Text('Explore Services',
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryGreen)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (services.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.borderSubtle),
-            ),
-            child: const Center(
-              child: Text(
-                'Services will appear here as approved contractors and technicians publish availability.',
-                style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-              ),
-            ),
-          )
-        else
-          _buildListingsGrid(services, isProduct: false),
-      ],
-    );
-  }
-
-  Widget _buildListingsGrid(List<dynamic> items, {required bool isProduct}) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    int crossAxisCount = 1;
-    if (screenWidth >= 1024) {
-      crossAxisCount = 3;
-    } else if (screenWidth >= 650) {
-      crossAxisCount = 2;
-    }
-
-    final displayItems = items.take(6).toList();
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: displayItems.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: 175,
       ),
-      itemBuilder: (context, idx) {
-        final item = displayItems[idx] as Map<String, dynamic>;
-        final title = item['title']?.toString() ?? 'Listing';
-        final desc = item['description']?.toString() ?? '';
-        final price = (item['final_price'] as num?)?.toDouble() ??
-            (item['regular_price'] as num?)?.toDouble() ??
-            (item['unit_price'] as num?)?.toDouble() ??
-            0.0;
-        final unit =
-            item['pricing_unit']?.toString() ?? (isProduct ? 'piece' : 'job');
-        final moq = (item['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
-        final lType = item['listing_type']?.toString().toLowerCase() ?? '';
-        final isEnquiry =
-            lType == 'enquiry' || lType == 'direct_enquiry_service';
+    );
+  }
+}
 
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppTheme.borderSubtle),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x06000000),
-                  blurRadius: 6,
-                  offset: Offset(0, 2)),
-            ],
+/// Clean, neutral Home service card: white surface, subtle border,
+/// Main Service photo on top, name + option count below, subtle green accent.
+class _HomeServiceCard extends StatefulWidget {
+  final String name;
+  final int options;
+  final double imageHeight;
+  final Widget photo;
+  final VoidCallback onTap;
+
+  const _HomeServiceCard({
+    required this.name,
+    required this.options,
+    required this.imageHeight,
+    required this.photo,
+    required this.onTap,
+  });
+
+  @override
+  State<_HomeServiceCard> createState() => _HomeServiceCardState();
+}
+
+class _HomeServiceCardState extends State<_HomeServiceCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final options = widget.options;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        transform: Matrix4.translationValues(0, _hovered ? -3 : 0, 0),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceWhite,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _hovered
+                ? AppTheme.primaryGreen.withValues(alpha: 0.35)
+                : AppTheme.borderSubtle,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A)
+                  .withValues(alpha: _hovered ? 0.08 : 0.04),
+              blurRadius: _hovered ? 14 : 8,
+              offset: Offset(0, _hovered ? 6 : 3),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: widget.imageHeight, child: widget.photo),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: AppTheme.textPrimary),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isProduct
-                              ? Colors.blue.shade50
-                              : (isEnquiry
-                                  ? Colors.orange.shade50
-                                  : AppTheme.primaryGreenLight),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          isProduct
-                              ? 'PRODUCT'
-                              : (isEnquiry ? 'ENQUIRY' : 'BOOKABLE'),
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: isProduct
-                                ? Colors.blue.shade800
-                                : (isEnquiry
-                                    ? Colors.orange.shade800
-                                    : AppTheme.primaryGreenDark),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            height: 1.25,
+                            color: AppTheme.textPrimary,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  if (desc.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      desc,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isEnquiry && price <= 0
-                            ? 'Custom Quote'
-                            : '₹${price.toStringAsFixed(0)} / $unit',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: AppTheme.primaryGreen),
-                      ),
-                      if (isProduct && moq > 1)
+                        const SizedBox(height: 3),
                         Text(
-                          'MOQ: ${moq.toInt()} $unit',
+                          '$options ${options == 1 ? 'option' : 'options'}',
                           style: const TextStyle(
-                              fontSize: 10, color: AppTheme.textMuted),
+                            fontSize: 12.5,
+                            color: AppTheme.textSecondary,
+                          ),
                         ),
-                    ],
-                  ),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryGreen,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      minimumSize: const Size(0, 32),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6)),
+                        const Spacer(),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View',
+                              style: TextStyle(
+                                color: AppTheme.primaryGreen,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 15,
+                              color: AppTheme.primaryGreen,
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    onPressed: () => _openOrderSheet(item),
-                    child: Text(
-                      isProduct
-                          ? 'Order Now'
-                          : (isEnquiry ? 'Request Quote' : 'Book'),
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white),
-                    ),
                   ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildTrustBadgesSection() {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isDesktop = screenWidth >= 900;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Why Source & Book on DODO Universe?',
-            style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                color: AppTheme.textPrimary),
-          ),
-          const SizedBox(height: 14),
-          GridView.count(
-            crossAxisCount: isDesktop ? 4 : (screenWidth >= 550 ? 2 : 1),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 14,
-            childAspectRatio: isDesktop ? 2.8 : 3.2,
-            children: const [
-              _TrustBadgeItem(
-                icon: Icons.verified_user_outlined,
-                title: 'Verified Local Vendors',
-                subtitle: 'Stage 1 KYC, GST & business registration confirmed.',
-              ),
-              _TrustBadgeItem(
-                icon: Icons.price_check_outlined,
-                title: 'Transparent Pricing',
-                subtitle:
-                    'Fair wholesale unit rates and itemized service bills.',
-              ),
-              _TrustBadgeItem(
-                icon: Icons.map_outlined,
-                title: 'Radius-Verified Delivery',
-                subtitle:
-                    'OpenStreetMap service boundaries confirm direct delivery.',
-              ),
-              _TrustBadgeItem(
-                icon: Icons.handshake_outlined,
-                title: 'Direct Contractor Access',
-                subtitle: 'Direct quotes without middlemen commissions.',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHowItWorksSection() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.backgroundLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'How DODO Universe Works',
-            style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                color: AppTheme.textPrimary),
-          ),
-          SizedBox(height: 14),
-          ResponsiveRowColumn(
-            breakpoint: 850,
-            spacing: 12,
-            children: [
-              Expanded(
-                child: _StepCard(
-                  number: '01',
-                  title: 'Select Category',
-                  description:
-                      'Choose building supplies, contracting works, or maintenance.',
                 ),
-              ),
-              Expanded(
-                child: _StepCard(
-                  number: '02',
-                  title: 'Check Delivery Zone',
-                  description:
-                      'Confirm vendor coverage to your construction site or home.',
-                ),
-              ),
-              Expanded(
-                child: _StepCard(
-                  number: '03',
-                  title: 'Order or Request Quote',
-                  description:
-                      'Order physical units or book instant service slots.',
-                ),
-              ),
-              Expanded(
-                child: _StepCard(
-                  number: '04',
-                  title: 'Direct Fulfillment',
-                  description:
-                      'Receive verified delivery, materials, and skilled services.',
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  IconData _getSectorIcon(String name, String type) {
-    final lower = name.toLowerCase();
-    if (lower.contains('brick')) return Icons.foundation;
-    if (lower.contains('cement') ||
-        lower.contains('sand') ||
-        lower.contains('material')) {
-      return Icons.architecture;
-    }
-    if (lower.contains('construct') || lower.contains('civil')) {
-      return Icons.home_work_outlined;
-    }
-    if (lower.contains('plumb')) return Icons.plumbing;
-    if (lower.contains('electr')) return Icons.electrical_services;
-    if (lower.contains('paint')) return Icons.format_paint_outlined;
-    if (lower.contains('clean')) return Icons.cleaning_services_outlined;
-    if (lower.contains('transport') || lower.contains('logistics')) {
-      return Icons.local_shipping_outlined;
-    }
-    if (lower.contains('rent')) return Icons.car_rental;
-    return type == 'PRODUCT' ? Icons.category : Icons.handyman;
-  }
-}
-
-class _TrustBadgeItem extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _TrustBadgeItem(
-      {required this.icon, required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppTheme.primaryGreen.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 20, color: AppTheme.primaryGreen),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: AppTheme.textPrimary)),
-              const SizedBox(height: 2),
-              Text(subtitle,
-                  style: const TextStyle(
-                      fontSize: 10,
-                      color: AppTheme.textSecondary,
-                      height: 1.3)),
-            ],
+              ],
+            ),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _StepCard extends StatelessWidget {
-  final String number;
-  final String title;
-  final String description;
-
-  const _StepCard(
-      {required this.number, required this.title, required this.description});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(number,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                  color: AppTheme.primaryGreen)),
-          const SizedBox(height: 6),
-          Text(title,
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: AppTheme.textPrimary)),
-          const SizedBox(height: 4),
-          Text(description,
-              style: const TextStyle(
-                  fontSize: 11, color: AppTheme.textSecondary, height: 1.3)),
-        ],
       ),
     );
   }

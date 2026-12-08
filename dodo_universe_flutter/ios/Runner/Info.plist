@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>DODO Universe needs camera access so vendors can take photos of products and services.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DODO Universe needs photo library access so vendors can select product and service images.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

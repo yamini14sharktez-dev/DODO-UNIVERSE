@@ -21,6 +21,7 @@ import (
 	"dodo-universe-backend/internal/payment"
 	"dodo-universe-backend/internal/provider"
 	"dodo-universe-backend/internal/requestquote"
+	"dodo-universe-backend/internal/review"
 	"dodo-universe-backend/internal/servicemgmt"
 	"dodo-universe-backend/internal/storage"
 	"dodo-universe-backend/internal/user"
@@ -67,37 +68,74 @@ func main() {
 	// Auth token manager and OTP provider
 	tokenManager := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
 	devRecorder := auth.NewInMemDeliveryRecorder()
-	otpProvider := auth.NewOTPProvider(cfg.IsDevelopment(), cfg.DevOTP, store.DevTestNumbers(), nil, nil, devRecorder)
+
+	var smsProv auth.SMSProvider
+	if cfg.SMSProvider == "msg91" && cfg.MSG91AuthKey != "" && cfg.MSG91TemplateID != "" {
+		smsProv = auth.NewMSG91SMSProvider(cfg.MSG91AuthKey, cfg.MSG91TemplateID, cfg.MSG91SenderID, "", nil)
+		log.Println("MSG91 SMS OTP provider initialized.")
+	} else if cfg.IsProduction() {
+		log.Println("WARNING: SMS_PROVIDER/MSG91 credentials are not configured in production; SMS OTP dispatch will fail.")
+	}
+
+	var emailProv auth.EmailProvider
+	if cfg.EmailProvider == "resend" && cfg.ResendAPIKey != "" && cfg.EmailFrom != "" {
+		emailProv = auth.NewResendEmailProvider(cfg.ResendAPIKey, cfg.EmailFrom, "", nil)
+		log.Println("Resend Email OTP provider initialized.")
+	} else if cfg.IsProduction() {
+		log.Println("WARNING: EMAIL_PROVIDER/RESEND_API_KEY/EMAIL_FROM are not configured in production; Email OTP dispatch will fail.")
+	}
+
+	otpProvider := auth.NewOTPProvider(cfg.IsDevelopment(), cfg.DevOTP, store.DevTestNumbers(), smsProv, emailProv, devRecorder)
 	authMiddleware := middleware.Authenticate(cfg.JWTSecret)
 
 	// Private Document Storage (Supabase Storage in production/postgres; memory store only when USE_MEMORY_STORE)
 	var docStorage storage.DocumentStorage
+	var imgStorage storage.ImageStorage
 	if cfg.SupabaseURL != "" && cfg.SupabaseServiceRoleKey != "" {
 		docStorage, err = storage.NewSupabaseDocumentStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, cfg.SupabaseStorageBucket, nil)
 		if err != nil {
 			log.Fatalf("FATAL: Failed to initialize Supabase Storage client: %v", err)
 		}
 		log.Printf("Supabase private document storage initialized (bucket: %s).", cfg.SupabaseStorageBucket)
+
+		imgStorage, err = storage.NewSupabaseImageStorage(cfg.SupabaseURL, cfg.SupabaseServiceRoleKey, storage.DefaultMarketplaceImagesBucket, nil)
+		if err != nil {
+			log.Fatalf("FATAL: Failed to initialize Supabase public image storage client: %v", err)
+		}
+		log.Printf("Supabase public image storage initialized (bucket: %s).", storage.DefaultMarketplaceImagesBucket)
 	} else if cfg.IsProduction() {
 		log.Fatalf("FATAL: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production for document storage.")
 	} else if cfg.UseMemoryStore || cfg.StorageType == "memory" {
-		log.Println("Using in-memory document storage (explicit memory store mode).")
+		log.Println("Using in-memory document and image storage (explicit memory store mode).")
 		docStorage = storage.NewMemoryDocumentStorage()
+		imgStorage = storage.NewMemoryImageStorage()
 	} else {
-		log.Println("WARNING: SUPABASE_SERVICE_ROLE_KEY is not set; document uploads will return storage-not-configured error.")
+		log.Println("WARNING: SUPABASE_SERVICE_ROLE_KEY is not set; document and image uploads will return storage-not-configured error.")
 		docStorage = storage.UnconfiguredDocumentStorage{}
 	}
 
 	// Core domain services
 	authSvc := auth.NewService(store, tokenManager, otpProvider, cfg.IsDevelopment())
 	userSvc := user.NewService(store)
-	providerSvc := provider.NewServiceWithStorage(store, docStorage)
+	providerSvc := provider.NewServiceWithStorages(store, docStorage, imgStorage)
 	serviceMgmtSvc := servicemgmt.NewService(store)
 	orderSvc := order.NewService(store)
-	requestQuoteSvc := requestquote.NewService()
+	var requestQuoteRepo requestquote.Repository = requestquote.NewMemoryRepository()
+	var reviewRepo review.Repository = review.NewMemoryRepository()
+	if pgStore, ok := store.(*database.PostgresStore); ok {
+		requestQuoteRepo = requestquote.NewPostgresRepository(pgStore.DB())
+		reviewRepo = review.NewPostgresRepository(pgStore.DB())
+	}
+	requestQuoteSvc := requestquote.NewServiceWithRepo(requestQuoteRepo)
+	reviewSvc := review.NewService(reviewRepo)
 	notificationSvc := notification.NewService(store)
-	paymentSvc := payment.NewService()
-	adminSvc := admin.NewServiceWithStorage(store, docStorage, cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
+	var paymentRepo payment.Repository = payment.NewMemoryRepository()
+	if pgStore, ok := store.(*database.PostgresStore); ok {
+		paymentRepo = payment.NewPostgresRepository(pgStore.DB())
+	}
+	rzpClient := payment.NewRazorpayClient(cfg.RazorpayKeyID, cfg.RazorpayKeySecret, cfg.RazorpayWebhookSecret, "", nil)
+	paymentSvc := payment.NewServiceWithDeps(paymentRepo, rzpClient)
+	adminSvc := admin.NewServiceWithStorages(store, docStorage, imgStorage, cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
 	adminAuthMiddleware := admin.Authenticate(cfg.JWTSecret)
 
 	// HTTP Multiplexer
@@ -133,7 +171,12 @@ func main() {
 	order.NewHandler(orderSvc, store).RegisterRoutes(mux, authMiddleware)
 	requestquote.NewHandler(requestQuoteSvc).RegisterRoutes(mux, authMiddleware)
 	notification.NewHandler(notificationSvc).RegisterRoutes(mux, authMiddleware)
-	payment.NewHandler(paymentSvc).RegisterRoutes(mux, authMiddleware)
+	paymentHandler := payment.NewHandler(paymentSvc)
+	paymentHandler.RegisterRoutes(mux, authMiddleware)
+	paymentHandler.RegisterAdminRoutes(mux, adminAuthMiddleware)
+	reviewHandler := review.NewHandler(reviewSvc)
+	reviewHandler.RegisterRoutes(mux, authMiddleware)
+	reviewHandler.RegisterAdminRoutes(mux, adminAuthMiddleware)
 	admin.NewHandler(adminSvc).RegisterRoutes(mux, adminAuthMiddleware)
 	location.NewHandler(location.NewService()).RegisterRoutes(mux)
 

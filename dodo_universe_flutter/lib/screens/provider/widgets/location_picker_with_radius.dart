@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
-import '../../../core/auth/go_auth_service.dart';
+import '../../../core/location/location_geocoding_service.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// Geocoding search result from real OpenStreetMap Nominatim service
@@ -74,12 +72,6 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
   Timer? _searchDebounceTimer;
   Timer? _reverseGeocodeDebounceTimer;
 
-  // Custom User-Agent per Nominatim usage policy fallback
-  static const Map<String, String> _nominatimHeaders = {
-    'User-Agent': 'DodoUniverseApp/1.0 (vendor-onboarding@dodouniverse.com)',
-    'Accept-Language': 'en-IN,en;q=0.9',
-  };
-
   @override
   void initState() {
     super.initState();
@@ -147,7 +139,7 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
     });
   }
 
-  /// Geocoding Search using Go Backend Proxy with OpenStreetMap Nominatim Fallback
+  /// Geocoding Search using shared LocationGeocodingService
   Future<void> _performGeocodingSearch(String query) async {
     setState(() {
       _isSearching = true;
@@ -155,191 +147,57 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
     });
 
     try {
-      // 1. Try Go Backend Proxy first (prevents CORS, enforces rate limiting & caching)
-      final res = await GoAuthService.instance.apiClient
-          .searchLocations(query, limit: 6);
+      final results =
+          await LocationGeocodingService.instance.search(query, limit: 6);
       if (!mounted) return;
 
-      if (res is List) {
-        final results = res.map<LocationSearchResult>((item) {
-          final m =
-              item is Map ? item as Map<String, dynamic> : <String, dynamic>{};
-          return LocationSearchResult(
-            title: m['title']?.toString() ?? query,
-            subtitle: m['subtitle']?.toString() ?? '',
-            city: m['city']?.toString() ?? '',
-            state: m['state']?.toString() ?? '',
-            pinCode: m['pin_code']?.toString() ?? '',
-            lat: (m['latitude'] as num?)?.toDouble() ?? _lat,
-            lng: (m['longitude'] as num?)?.toDouble() ?? _lng,
-          );
-        }).toList();
-
-        setState(() {
-          _searchResults = results;
-          _isSearching = false;
-          _hasSearched = true;
-        });
-        return;
-      }
+      setState(() {
+        _searchResults = results
+            .map((loc) => LocationSearchResult(
+                  title: loc.title,
+                  subtitle: loc.subtitle,
+                  city: loc.city,
+                  state: loc.state,
+                  pinCode: loc.pinCode,
+                  lat: loc.lat,
+                  lng: loc.lng,
+                ))
+            .toList();
+        _isSearching = false;
+        _hasSearched = true;
+      });
     } catch (_) {
-      // Fallback to direct HTTP if Go backend proxy is temporarily unreachable
-      try {
-        final uri = Uri.parse(
-          'https://nominatim.openstreetmap.org/search?'
-          'q=${Uri.encodeComponent(query)}&'
-          'format=json&'
-          'addressdetails=1&'
-          'limit=6&'
-          'countrycodes=in',
-        );
-
-        final response =
-            await http.get(uri, headers: _nominatimHeaders).timeout(
-                  const Duration(seconds: 5),
-                );
-
-        if (!mounted) return;
-
-        if (response.statusCode == 200) {
-          final List<dynamic> jsonList = jsonDecode(response.body);
-          final results = jsonList.map<LocationSearchResult>((item) {
-            final addr = item['address'] as Map<String, dynamic>? ?? {};
-            final title = item['name']?.toString().isNotEmpty == true
-                ? item['name'].toString()
-                : (item['display_name']?.toString().split(',').first.trim() ??
-                    query);
-
-            final city = addr['city'] ??
-                addr['town'] ??
-                addr['village'] ??
-                addr['county'] ??
-                addr['suburb'] ??
-                '';
-            final state = addr['state'] ?? '';
-            final pinCode = addr['postcode'] ?? '';
-            final subtitle = item['display_name'] ?? '';
-
-            return LocationSearchResult(
-              title: title,
-              subtitle: subtitle,
-              city: city.toString(),
-              state: state.toString(),
-              pinCode: pinCode.toString(),
-              lat: double.tryParse(item['lat']?.toString() ?? '') ?? _lat,
-              lng: double.tryParse(item['lon']?.toString() ?? '') ?? _lng,
-            );
-          }).toList();
-
-          setState(() {
-            _searchResults = results;
-            _isSearching = false;
-            _hasSearched = true;
-          });
-          return;
-        }
-      } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _isSearching = false;
-          _hasSearched = true;
-          _networkErrorMessage =
-              'Could not reach address search service. You can enter details manually and place the pin on the map.';
-        });
-        return;
-      }
-    }
-
-    if (mounted) {
+      if (!mounted) return;
       setState(() {
         _isSearching = false;
         _hasSearched = true;
+        _networkErrorMessage =
+            'Could not reach address search service. You can enter details manually and place the pin on the map.';
       });
     }
   }
 
-  /// Reverse Geocoding for Marker Position using Go Backend Proxy
+  /// Reverse Geocoding for Marker Position using shared LocationGeocodingService
   Future<void> _performRealReverseGeocode(double lat, double lng) async {
     setState(() => _isReverseGeocoding = true);
 
     try {
-      final data =
-          await GoAuthService.instance.apiClient.reverseGeocode(lat, lng);
+      final addr = await LocationGeocodingService.instance.reverse(lat, lng);
       if (!mounted) return;
 
-      if (data is Map) {
-        final road = data['street']?.toString() ?? '';
-        final city = data['city']?.toString() ?? '';
-        final state = data['state']?.toString() ?? '';
-        final pinCode = data['pin_code']?.toString() ?? '';
-        final country = data['country']?.toString() ?? 'India';
-
+      if (addr != null) {
         setState(() {
-          if (road.isNotEmpty) _streetAreaCtrl.text = road;
-          if (city.isNotEmpty) _cityCtrl.text = city;
-          if (state.isNotEmpty) _stateCtrl.text = state;
-          if (pinCode.isNotEmpty) _pinCodeCtrl.text = pinCode;
-          if (country.isNotEmpty) _countryCtrl.text = country;
+          if (addr.street.isNotEmpty) _streetAreaCtrl.text = addr.street;
+          if (addr.city.isNotEmpty) _cityCtrl.text = addr.city;
+          if (addr.state.isNotEmpty) _stateCtrl.text = addr.state;
+          if (addr.pinCode.isNotEmpty) _pinCodeCtrl.text = addr.pinCode;
+          if (addr.country.isNotEmpty) _countryCtrl.text = addr.country;
           _isReverseGeocoding = false;
         });
         _notifyParent();
         return;
       }
-    } catch (_) {
-      // Direct fallback
-      try {
-        final uri = Uri.parse(
-          'https://nominatim.openstreetmap.org/reverse?'
-          'lat=$lat&'
-          'lon=$lng&'
-          'format=json&'
-          'addressdetails=1',
-        );
-
-        final response =
-            await http.get(uri, headers: _nominatimHeaders).timeout(
-                  const Duration(seconds: 5),
-                );
-
-        if (!mounted) return;
-
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body) as Map<String, dynamic>;
-          final addr = data['address'] as Map<String, dynamic>? ?? {};
-
-          final road = addr['road'] ??
-              addr['suburb'] ??
-              addr['neighbourhood'] ??
-              addr['residential'] ??
-              '';
-          final city = addr['city'] ??
-              addr['town'] ??
-              addr['village'] ??
-              addr['county'] ??
-              '';
-          final state = addr['state'] ?? '';
-          final pinCode = addr['postcode'] ?? '';
-          final country = addr['country'] ?? 'India';
-
-          setState(() {
-            if (road.toString().isNotEmpty) {
-              _streetAreaCtrl.text = road.toString();
-            }
-            if (city.toString().isNotEmpty) _cityCtrl.text = city.toString();
-            if (state.toString().isNotEmpty) _stateCtrl.text = state.toString();
-            if (pinCode.toString().isNotEmpty) {
-              _pinCodeCtrl.text = pinCode.toString();
-            }
-            if (country.toString().isNotEmpty) {
-              _countryCtrl.text = country.toString();
-            }
-            _isReverseGeocoding = false;
-          });
-          _notifyParent();
-          return;
-        }
-      } catch (_) {}
-    }
+    } catch (_) {}
 
     if (mounted) setState(() => _isReverseGeocoding = false);
   }

@@ -1,7 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/notifications/notification_navigation.dart';
+import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 
 /// NotificationsScreen: Unified tri-category notification center for DODO Universe.
@@ -15,14 +18,14 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin, AutoRefreshMixin<NotificationsScreen> {
   late TabController _tabController;
   ApiClient get _api => GoAuthService.instance.apiClient;
 
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   String? _error;
   List<dynamic> _allNotifications = [];
-  Timer? _pollingTimer;
   Map<String, dynamic> _summary = {
     'total_unread': 0,
     'customer_unread': 0,
@@ -31,9 +34,18 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   };
 
   @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.notifications};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 15);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadData(isBackground: true);
+
+  @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (_tabController.indexIsChanging) {
@@ -41,39 +53,17 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       }
     });
     _loadData();
-    _startPolling();
-  }
-
-  void _startPolling() {
-    _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && !_isLoading) {
-        _loadData(isBackground: true);
-      }
-    });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadData(isBackground: true);
-      _startPolling();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pollingTimer?.cancel();
-    }
   }
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _loadData({bool isBackground = false}) async {
-    if (!isBackground) {
+    final silent = isBackground || _hasLoadedOnce;
+    if (!silent) {
       setState(() {
         _isLoading = true;
         _error = null;
@@ -81,20 +71,24 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
 
     try {
-      final summaryRes = await _api.getNotificationSummary();
-      final listRes = await _api.getNotifications();
+      final results = await Future.wait([
+        DataSyncService.instance.fetchNotificationSummary(_api, force: true),
+        _api.getNotifications(),
+      ]);
 
       if (mounted) {
         setState(() {
-          if (summaryRes is Map<String, dynamic>) {
-            _summary = summaryRes;
+          if (results[0] is Map<String, dynamic>) {
+            _summary = results[0] as Map<String, dynamic>;
           }
-          _allNotifications = listRes is List ? listRes : [];
+          _allNotifications = results[1] is List ? results[1] as List : [];
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
     } catch (e) {
-      if (mounted && !isBackground) {
+      if (mounted && !silent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
@@ -115,12 +109,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             _allNotifications[index] = item;
           }
         });
-        // Refresh summary in background
-        _api.getNotificationSummary().then((sum) {
-          if (mounted && sum is Map<String, dynamic>) {
-            setState(() => _summary = sum);
-          }
-        });
+        DataSyncService.instance.invalidate(const [SyncTopic.notifications]);
       }
     } catch (_) {}
   }
@@ -145,6 +134,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             'account_unread': 0,
           };
         });
+        DataSyncService.instance.invalidate(const [SyncTopic.notifications]);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('All notifications marked as read')),
         );
@@ -221,16 +211,20 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? _buildErrorView()
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildNotificationList(
-                        'customer', 'No customer updates at this time.'),
-                    _buildNotificationList(
-                        'vendor', 'No vendor updates at this time.'),
-                    _buildNotificationList('account',
-                        'No account & general notices at this time.'),
-                  ],
+              : ResponsiveContainer(
+                  maxWidth: 900,
+                  padding: EdgeInsets.zero,
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildNotificationList(
+                          'customer', 'No customer updates at this time.'),
+                      _buildNotificationList(
+                          'vendor', 'No vendor updates at this time.'),
+                      _buildNotificationList('account',
+                          'No account & general notices at this time.'),
+                    ],
+                  ),
                 ),
     );
   }
@@ -320,11 +314,16 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               final timeStr = (n['created_at'] ?? '').toString();
 
               return InkWell(
-                onTap: () {
+                onTap: () async {
                   if (!isRead && id.isNotEmpty) {
                     final origIdx = _allNotifications.indexOf(n);
                     _markRead(id, origIdx);
                   }
+                  await NotificationNavigationHelper.openNotificationTarget(
+                    context,
+                    Map<String, dynamic>.from(n),
+                    apiClient: _api,
+                  );
                 },
                 borderRadius: BorderRadius.circular(12),
                 child: Container(
@@ -481,15 +480,14 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     switch (type.toLowerCase()) {
       case 'order_accepted':
       case 'registration_approved':
-        return Colors.green.shade800;
+        return AppTheme.primaryGreenDark;
       case 'order_rejected':
       case 'registration_suspended':
       case 'registration_rejected':
-        return Colors.red.shade800;
+        return AppTheme.errorRed;
       case 'incoming_order':
-        return Colors.blue.shade800;
       default:
-        return Colors.teal.shade800;
+        return AppTheme.primaryGreenDark;
     }
   }
 
@@ -497,15 +495,14 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     switch (type.toLowerCase()) {
       case 'order_accepted':
       case 'registration_approved':
-        return Colors.green.shade50;
+        return AppTheme.primaryGreenLight;
       case 'order_rejected':
       case 'registration_suspended':
       case 'registration_rejected':
-        return Colors.red.shade50;
+        return const Color(0xFFFFEBE6);
       case 'incoming_order':
-        return Colors.blue.shade50;
       default:
-        return Colors.teal.shade50;
+        return AppTheme.primaryGreenLight;
     }
   }
 

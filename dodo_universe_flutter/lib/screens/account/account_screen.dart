@@ -2,17 +2,24 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_service.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/shared_location_picker.dart';
+import '../orders/custom_requests_screen.dart';
 
 /// AccountScreen: Displays customer profile, saved delivery address,
 /// shortcuts to Orders/Explore/Provider, support, and logout.
-class AccountScreen extends StatelessWidget {
+class AccountScreen extends StatefulWidget {
   final IAuthService? authService;
   final VoidCallback onNavigateToExplore;
   final VoidCallback onNavigateToOrders;
   final VoidCallback onNavigateToProvider;
   final VoidCallback onLogout;
   final bool isLoggingOut;
+  final ValueChanged<List<Map<String, dynamic>>>? onAddressesUpdated;
+  final int addressSyncVersion;
+  final bool isTabActive;
 
   const AccountScreen({
     super.key,
@@ -22,26 +29,208 @@ class AccountScreen extends StatelessWidget {
     required this.onNavigateToProvider,
     required this.onLogout,
     this.isLoggingOut = false,
+    this.onAddressesUpdated,
+    this.addressSyncVersion = 0,
+    this.isTabActive = true,
   });
 
-  IAuthService get _auth => authService ?? AuthService.instance;
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen>
+    with AutoRefreshMixin<AccountScreen> {
+  IAuthService get _auth => widget.authService ?? AuthService.instance;
+  ApiClient get _api => GoAuthService.instance.apiClient;
+
+  String? _profileFullName;
+  String? _profilePhone;
+  String? _profileEmail;
+
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.profile};
+
+  @override
+  bool get initialTabVisible => widget.isTabActive;
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) => _loadProfile();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant AccountScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isTabActive != oldWidget.isTabActive) {
+      setTabVisible(widget.isTabActive);
+    }
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      final res = await _api.getUserProfile();
+      if (!mounted) return;
+      if (res is Map) {
+        setState(() {
+          final fn = res['full_name']?.toString().trim();
+          final ph = res['phone']?.toString().trim();
+          final em = res['email']?.toString().trim();
+          if (fn != null && fn.isNotEmpty) _profileFullName = fn;
+          if (ph != null && ph.isNotEmpty) _profilePhone = ph;
+          if (em != null && em.isNotEmpty) _profileEmail = em;
+        });
+      }
+    } catch (_) {
+      // Fallback gracefully to currentUser metadata when offline or in widget tests
+    }
+  }
+
+  Future<void> _showEditProfileDialog(String currentName) async {
+    final nameCtrl = TextEditingController(
+      text: currentName == 'University Member' ? '' : currentName,
+    );
+    bool isSaving = false;
+    String? dialogError;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          backgroundColor: AppTheme.surfaceWhite,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text(
+            'Edit Profile',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogError != null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFEBE6),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      dialogError!,
+                      style: const TextStyle(
+                          color: AppTheme.errorRed, fontSize: 12),
+                    ),
+                  ),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Full Name *',
+                    hintText: 'Enter your full name',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel',
+                  style: TextStyle(color: AppTheme.textSecondary)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+                elevation: 0,
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final trimmed = nameCtrl.text.trim();
+                      if (trimmed.isEmpty) {
+                        setDialogState(
+                            () => dialogError = 'Full name is required.');
+                        return;
+                      }
+                      setDialogState(() {
+                        isSaving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        final res = await _api
+                            .updateUserProfile({'full_name': trimmed});
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          setState(() {
+                            _profileFullName = (res is Map &&
+                                    res['full_name'] != null &&
+                                    res['full_name']
+                                        .toString()
+                                        .trim()
+                                        .isNotEmpty)
+                                ? res['full_name'].toString().trim()
+                                : trimmed;
+                          });
+                          DataSyncService.instance
+                              .invalidate(const [SyncTopic.profile]);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Profile updated'),
+                              backgroundColor: AppTheme.primaryGreen,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          isSaving = false;
+                          dialogError =
+                              e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final user = _auth.currentUser;
 
-    final fullName = (user?.userMetadata?['full_name'] as String?)?.trim();
+    final fullName = _profileFullName ??
+        (user?.userMetadata?['full_name'] as String?)?.trim();
     final displayName = (fullName != null && fullName.isNotEmpty)
         ? fullName
         : 'University Member';
 
-    final mobileNumber = user?.phone?.trim();
+    final mobileNumber = _profilePhone ?? user?.phone?.trim();
     final displayPhone = (mobileNumber != null && mobileNumber.isNotEmpty)
         ? mobileNumber
         : 'Not provided';
 
-    final rawEmail = user?.newEmail ??
+    final rawEmail = _profileEmail ??
+        user?.newEmail ??
         user?.email ??
         (user?.userMetadata?['email'] as String?);
     final email = rawEmail?.trim();
@@ -165,12 +354,31 @@ class AccountScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Account Details',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          'Account Details',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppTheme.primaryGreen,
+                          ),
+                          onPressed: () => _showEditProfileDialog(displayName),
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text(
+                            'Edit Profile',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 20),
                     _buildInfoTile(
@@ -195,7 +403,10 @@ class AccountScreen extends StatelessWidget {
               ),
             );
 
-            const deliveryAddressCard = SavedAddressesCard();
+            final deliveryAddressCard = SavedAddressesCard(
+              onAddressesUpdated: widget.onAddressesUpdated,
+              addressSyncVersion: widget.addressSyncVersion,
+            );
 
             final portalCard = Card(
               elevation: 0,
@@ -234,29 +445,42 @@ class AccountScreen extends StatelessWidget {
                               size: 16, color: AppTheme.primaryGreen),
                           label: const Text('Explore Catalog',
                               style: TextStyle(fontSize: 12)),
-                          onPressed: onNavigateToExplore,
+                          onPressed: widget.onNavigateToExplore,
                         ),
                         ActionChip(
                           avatar: const Icon(Icons.receipt_long_outlined,
                               size: 16, color: AppTheme.primaryGreen),
                           label: const Text('My Orders',
                               style: TextStyle(fontSize: 12)),
-                          onPressed: onNavigateToOrders,
+                          onPressed: widget.onNavigateToOrders,
                         ),
                         ActionChip(
                           avatar: const Icon(Icons.storefront_outlined,
                               size: 16, color: AppTheme.primaryGreen),
                           label: const Text('Provider Portal',
                               style: TextStyle(fontSize: 12)),
-                          onPressed: onNavigateToProvider,
+                          onPressed: widget.onNavigateToProvider,
+                        ),
+                        ActionChip(
+                          avatar: const Icon(Icons.request_quote_outlined,
+                              size: 16, color: AppTheme.primaryGreen),
+                          label: const Text('Custom Requests',
+                              style: TextStyle(fontSize: 12)),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const CustomRequestsScreen(),
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),
                     const SizedBox(height: 24),
                     OutlinedButton.icon(
                       key: const Key('home_logout_outlined_button'),
-                      onPressed: isLoggingOut ? null : onLogout,
-                      icon: isLoggingOut
+                      onPressed: widget.isLoggingOut ? null : widget.onLogout,
+                      icon: widget.isLoggingOut
                           ? const SizedBox(
                               width: 18,
                               height: 18,
@@ -374,18 +598,38 @@ class AccountScreen extends StatelessWidget {
 }
 
 class SavedAddressesCard extends StatefulWidget {
-  const SavedAddressesCard({super.key});
+  final ValueChanged<List<Map<String, dynamic>>>? onAddressesUpdated;
+  final int addressSyncVersion;
+  final ApiClient? apiClient;
+
+  const SavedAddressesCard({
+    super.key,
+    this.onAddressesUpdated,
+    this.addressSyncVersion = 0,
+    this.apiClient,
+  });
 
   @override
   State<SavedAddressesCard> createState() => _SavedAddressesCardState();
 }
 
-class _SavedAddressesCardState extends State<SavedAddressesCard> {
-  ApiClient get _api => GoAuthService.instance.apiClient;
+class _SavedAddressesCardState extends State<SavedAddressesCard>
+    with AutoRefreshMixin<SavedAddressesCard> {
+  static const List<String> _presetLabels = ['Home', 'Work', 'Other'];
 
-  List<dynamic> _addresses = [];
+  ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
+
+  List<Map<String, dynamic>> _addresses = [];
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   String? _error;
+
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.addresses};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadAddresses(silent: true, force: false);
 
   @override
   void initState() {
@@ -393,21 +637,36 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
     _loadAddresses();
   }
 
-  Future<void> _loadAddresses() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  @override
+  void didUpdateWidget(covariant SavedAddressesCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.addressSyncVersion != oldWidget.addressSyncVersion) {
+      _loadAddresses(silent: true, force: false);
+    }
+  }
+
+  Future<void> _loadAddresses({bool silent = false, bool force = false}) async {
+    final shouldSilent = silent || _hasLoadedOnce;
+    if (!shouldSilent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
-      final res = await _api.getCustomerAddresses();
+      final parsed =
+          await DataSyncService.instance.fetchAddresses(_api, force: force);
       if (mounted) {
         setState(() {
-          _addresses = res is List ? res : [];
+          _addresses = parsed;
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
+      widget.onAddressesUpdated?.call(parsed);
     } catch (e) {
-      if (mounted) {
+      if (mounted && !shouldSilent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
@@ -418,20 +677,27 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
 
   Future<void> _showAddressFormDialog(
       {Map<String, dynamic>? existingAddress}) async {
+    final messenger = ScaffoldMessenger.of(context);
     final isEditing = existingAddress != null;
     final id = existingAddress?['id']?.toString() ?? '';
     final labelCtrl = TextEditingController(
         text: existingAddress?['label']?.toString() ?? 'Home');
     final line1Ctrl = TextEditingController(
-        text: existingAddress?['address_line1']?.toString() ?? '');
+        text: existingAddress?['address_line1']?.toString() ??
+            existingAddress?['full_address']?.toString() ??
+            '');
     final line2Ctrl = TextEditingController(
-        text: existingAddress?['address_line2']?.toString() ?? '');
-    final cityCtrl = TextEditingController(
-        text: existingAddress?['city']?.toString() ?? 'Hyderabad');
+        text: existingAddress?['address_line2']?.toString() ??
+            existingAddress?['landmark']?.toString() ??
+            '');
+    final cityCtrl =
+        TextEditingController(text: existingAddress?['city']?.toString() ?? '');
     final stateCtrl = TextEditingController(
-        text: existingAddress?['state']?.toString() ?? 'Telangana');
+        text: existingAddress?['state']?.toString() ?? '');
     final postalCtrl = TextEditingController(
-        text: existingAddress?['postal_code']?.toString() ?? '500081');
+        text: existingAddress?['postal_code']?.toString() ?? '');
+    double? selectedLat = (existingAddress?['latitude'] as num?)?.toDouble();
+    double? selectedLng = (existingAddress?['longitude'] as num?)?.toDouble();
     bool isDefault =
         existingAddress?['is_default'] == true || _addresses.isEmpty;
     bool isSaving = false;
@@ -440,11 +706,11 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
           title: Text(
               isEditing ? 'Edit Delivery Address' : 'Add Delivery Address'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+          content: SizedBox(
+            width: 520,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -460,11 +726,65 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                           style:
                               const TextStyle(color: Colors.red, fontSize: 12)),
                     ),
+                  SharedLocationPicker(
+                    initialLat: selectedLat,
+                    initialLng: selectedLng,
+                    showRadiusControl: false,
+                    onLocationChanged: (loc) {
+                      setDialogState(() {
+                        selectedLat = loc.latitude;
+                        selectedLng = loc.longitude;
+                        if (loc.addressLine1.isNotEmpty) {
+                          line1Ctrl.text = loc.addressLine1;
+                        }
+                        if (loc.addressLine2.isNotEmpty) {
+                          line2Ctrl.text = loc.addressLine2;
+                        }
+                        if (loc.city.isNotEmpty) {
+                          cityCtrl.text = loc.city;
+                        }
+                        if (loc.state.isNotEmpty) {
+                          stateCtrl.text = loc.state;
+                        }
+                        if (loc.postalCode.isNotEmpty) {
+                          postalCtrl.text = loc.postalCode;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _presetLabels.map((preset) {
+                      final selected = labelCtrl.text.trim().toLowerCase() ==
+                          preset.toLowerCase();
+                      return ChoiceChip(
+                        label: Text(preset),
+                        selected: selected,
+                        onSelected: isSaving
+                            ? null
+                            : (_) => setDialogState(() {
+                                  labelCtrl.text = preset;
+                                }),
+                        selectedColor: AppTheme.primaryGreenLight,
+                        labelStyle: TextStyle(
+                          color: selected
+                              ? AppTheme.primaryGreenDark
+                              : AppTheme.textSecondary,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          fontSize: 12,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: labelCtrl,
+                    onChanged: (_) => setDialogState(() {}),
                     decoration: const InputDecoration(
-                        labelText:
-                            'Label (e.g. Home, Office, Project Site A) *',
+                        labelText: 'Label (e.g. Home, Work, Other) *',
                         isDense: true),
                   ),
                   const SizedBox(height: 10),
@@ -494,19 +814,28 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
-                          controller: postalCtrl,
+                          controller: stateCtrl,
                           decoration: const InputDecoration(
-                              labelText: 'Postal Code *', isDense: true),
+                              labelText: 'State (Optional)', isDense: true),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: postalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Postal Code *', isDense: true),
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
                     title: const Text('Set as Default Address',
                         style: TextStyle(fontSize: 13)),
                     value: isDefault,
-                    onChanged: (val) => setDialogState(() => isDefault = val),
+                    onChanged: isSaving
+                        ? null
+                        : (val) => setDialogState(() => isDefault = val),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ],
@@ -515,7 +844,7 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx),
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
                 child: const Text('Cancel')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -524,10 +853,24 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (labelCtrl.text.trim().isEmpty ||
-                          line1Ctrl.text.trim().isEmpty) {
-                        setDialogState(() => dialogError =
-                            'Label and Address Line 1 are required.');
+                      if (isSaving) return;
+                      final Map<String, dynamic> body;
+                      try {
+                        body = ApiClient.buildCustomerAddressPayload(
+                          label: labelCtrl.text,
+                          line1: line1Ctrl.text,
+                          line2: line2Ctrl.text,
+                          city: cityCtrl.text,
+                          state: stateCtrl.text,
+                          postalCode: postalCtrl.text,
+                          latitude: selectedLat,
+                          longitude: selectedLng,
+                          isDefault: isDefault,
+                          existingFullAddress:
+                              existingAddress?['full_address']?.toString(),
+                        );
+                      } on FormatException catch (e) {
+                        setDialogState(() => dialogError = e.message);
                         return;
                       }
                       setDialogState(() {
@@ -535,37 +878,35 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                         dialogError = null;
                       });
                       try {
-                        final body = {
-                          'label': labelCtrl.text.trim(),
-                          'address_line1': line1Ctrl.text.trim(),
-                          'address_line2': line2Ctrl.text.trim(),
-                          'city': cityCtrl.text.trim(),
-                          'state': stateCtrl.text.trim(),
-                          'postal_code': postalCtrl.text.trim(),
-                          'is_default': isDefault,
-                        };
-                        if (isEditing) {
-                          await _api.updateCustomerAddress(id, body);
-                        } else {
-                          await _api.createCustomerAddress(body);
+                        final saved = isEditing
+                            ? await _api.updateCustomerAddress(id, body)
+                            : await _api.createCustomerAddress(body);
+                        if (saved is! Map ||
+                            (saved['id']?.toString().trim().isEmpty ?? true)) {
+                          throw Exception(
+                              'Server returned an incomplete address response.');
                         }
+                        await _loadAddresses(silent: true, force: true);
+                        DataSyncService.instance
+                            .updateAddressesCache(_addresses);
                         if (ctx.mounted) Navigator.pop(ctx);
-                        _loadAddresses();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                        if (mounted) {
+                          messenger.showSnackBar(
                             SnackBar(
                                 content: Text(isEditing
                                     ? 'Address updated!'
                                     : 'Address added!'),
-                                backgroundColor: Colors.green),
+                                backgroundColor: AppTheme.primaryGreen),
                           );
                         }
                       } catch (e) {
-                        setDialogState(() {
-                          isSaving = false;
-                          dialogError =
-                              e.toString().replaceAll('Exception: ', '');
-                        });
+                        if (dialogCtx.mounted) {
+                          setDialogState(() {
+                            isSaving = false;
+                            dialogError =
+                                e.toString().replaceAll('Exception: ', '');
+                          });
+                        }
                       }
                     },
               child: isSaving
@@ -608,12 +949,13 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
     if (confirmed == true) {
       try {
         await _api.deleteCustomerAddress(id);
-        _loadAddresses();
+        await _loadAddresses(silent: true, force: true);
+        DataSyncService.instance.updateAddressesCache(_addresses);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
                 content: Text('Address deleted'),
-                backgroundColor: Colors.orange),
+                backgroundColor: AppTheme.primaryGreenDark),
           );
         }
       } catch (e) {
@@ -630,7 +972,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
     final id = addr['id']?.toString() ?? '';
     try {
       await _api.setDefaultCustomerAddress(id);
-      _loadAddresses();
+      await _loadAddresses(silent: true, force: true);
+      DataSyncService.instance.updateAddressesCache(_addresses);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -753,20 +1096,30 @@ class _SavedAddressesCardState extends State<SavedAddressesCard> {
                 itemCount: _addresses.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (ctx, i) {
-                  final addr = _addresses[i] as Map<String, dynamic>;
+                  final addr = _addresses[i];
                   final label = addr['label']?.toString() ?? 'Address';
+                  final fullAddr =
+                      addr['full_address']?.toString().trim() ?? '';
                   final line1 = addr['address_line1']?.toString() ?? '';
-                  final line2 = addr['address_line2']?.toString() ?? '';
+                  final line2 = addr['address_line2']?.toString() ??
+                      addr['landmark']?.toString() ??
+                      '';
                   final city = addr['city']?.toString() ?? '';
                   final state = addr['state']?.toString() ?? '';
                   final postal = addr['postal_code']?.toString() ?? '';
                   final isDefault = addr['is_default'] == true;
 
-                  final fullLines = [
-                    line1,
-                    line2,
-                    '$city, $state $postal'.trim()
-                  ].where((s) => s.trim().isNotEmpty).join('\n');
+                  final fullLines = fullAddr.isNotEmpty
+                      ? [
+                          fullAddr,
+                          if (line2.isNotEmpty && !fullAddr.contains(line2))
+                            line2
+                        ].join('\n')
+                      : [
+                          line1,
+                          line2,
+                          '$city, $state $postal'.trim(),
+                        ].where((s) => s.trim().isNotEmpty).join('\n');
 
                   return Container(
                     padding: const EdgeInsets.all(14),

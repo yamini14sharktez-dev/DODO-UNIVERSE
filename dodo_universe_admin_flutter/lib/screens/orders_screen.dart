@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -12,7 +14,8 @@ class OrdersScreen extends StatefulWidget {
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
 
-class _OrdersScreenState extends State<OrdersScreen> {
+class _OrdersScreenState extends State<OrdersScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   final _searchController = TextEditingController();
   String _statusFilter = '';
@@ -20,6 +23,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
   List<AdminOrderItem> _orders = [];
   bool _isLoading = true;
   String? _error;
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {AdminSyncTopic.orders};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 20);
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadOrders(silent: silent);
 
   @override
   void initState() {
@@ -33,11 +46,13 @@ class _OrdersScreenState extends State<OrdersScreen> {
     super.dispose();
   }
 
-  Future<void> _loadOrders() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadOrders({bool silent = false}) async {
+    if (!silent && _orders.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getOrders(
@@ -47,13 +62,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
       if (mounted) {
         setState(() {
           _orders = list;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_orders.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
@@ -344,7 +362,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
             SnackBar(content: Text('Dispute on Order #${order.id} resolved.')),
           );
         }
-        _loadOrders();
+        AdminSyncService.instance.invalidate(const [
+          AdminSyncTopic.orders,
+          AdminSyncTopic.dashboardMetrics,
+        ]);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

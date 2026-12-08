@@ -1,34 +1,63 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/category_visuals.dart';
 import '../provider/vendor_orders_screen.dart';
 import 'order_details_screen.dart';
 import 'order_dynamic_tracking_screen.dart';
+import 'order_view_helpers.dart';
 
 class OrdersBookingsScreen extends StatefulWidget {
   final int initialPerspective; // 0 = My Orders, 1 = My Service Orders
-  const OrdersBookingsScreen({super.key, this.initialPerspective = 0});
+  final bool isTabActive;
+  const OrdersBookingsScreen({
+    super.key,
+    this.initialPerspective = 0,
+    this.isTabActive = true,
+  });
 
   @override
   State<OrdersBookingsScreen> createState() => _OrdersBookingsScreenState();
 }
 
 class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with
+        SingleTickerProviderStateMixin,
+        AutoRefreshMixin<OrdersBookingsScreen> {
   late TabController _tabController;
   ApiClient get _api => GoAuthService.instance.apiClient;
 
-  int _selectedOrderPerspective = 0; // 0: My Orders, 1: My Service Orders
+  int _selectedOrderPerspective = 0; // 0: Customer My Orders, 1: Vendor Orders
   List<dynamic> _allOrders = [];
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
   String? _error;
   String _selectedStatusFilter = 'all';
-  Timer? _pollingTimer;
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
 
-  final List<Map<String, String>> _statusFilters = [
+  @override
+  Set<SyncTopic> get syncTopics => const {SyncTopic.orders};
+
+  @override
+  Duration? get autoRefreshInterval => const Duration(seconds: 15);
+
+  @override
+  bool get initialTabVisible => widget.isTabActive;
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) async {
+    if (_selectedOrderPerspective == 0) {
+      await _loadOrders(isBackground: true);
+    }
+  }
+
+  static const List<Map<String, String>> _productFilters = [
     {'key': 'all', 'label': 'All Orders'},
     {'key': 'pending', 'label': 'Pending Confirmation'},
     {'key': 'confirmed', 'label': 'Confirmed'},
@@ -36,49 +65,53 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     {'key': 'ready_for_delivery', 'label': 'Ready for Delivery'},
     {'key': 'out_for_delivery', 'label': 'Out for Delivery'},
     {'key': 'completed', 'label': 'Completed'},
-    {'key': 'cancelled', 'label': 'Cancelled'},
+    {'key': 'cancelled', 'label': 'Cancelled / Declined'},
+  ];
+
+  static const List<Map<String, String>> _bookingFilters = [
+    {'key': 'all', 'label': 'All Bookings'},
+    {'key': 'pending', 'label': 'Requested'},
+    {'key': 'confirmed', 'label': 'Confirmed'},
+    {'key': 'rescheduled', 'label': 'Rescheduled'},
+    {'key': 'processing', 'label': 'In Service'},
+    {'key': 'completed', 'label': 'Completed'},
+    {'key': 'cancelled', 'label': 'Cancelled / Declined'},
+    {'key': 'no_show', 'label': 'No Show'},
   ];
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _selectedOrderPerspective = widget.initialPerspective;
     _tabController = TabController(length: 2, vsync: this);
-    _loadOrders();
-    _startPolling();
-  }
-
-  void _startPolling() {
-    _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (mounted && !_isLoading && _selectedOrderPerspective == 0) {
-        _loadOrders(isBackground: true);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {
+          _selectedStatusFilter = 'all';
+        });
       }
     });
+    _loadOrders();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadOrders(isBackground: true);
-      _startPolling();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pollingTimer?.cancel();
+  void didUpdateWidget(covariant OrdersBookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isTabActive != oldWidget.isTabActive) {
+      setTabVisible(widget.isTabActive);
     }
   }
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
+    _searchCtrl.dispose();
     _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _loadOrders({bool isBackground = false}) async {
-    if (!isBackground) {
+    final silent = isBackground || _hasLoadedOnce;
+    if (!silent) {
       setState(() {
         _isLoading = true;
         _error = null;
@@ -90,11 +123,13 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
       if (mounted) {
         setState(() {
           _allOrders = res is List ? res : [];
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
     } catch (e) {
-      if (mounted && !isBackground) {
+      if (mounted && !silent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
@@ -103,39 +138,186 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     }
   }
 
-  List<dynamic> get _productOrders => _allOrders.where((o) {
-        if (o is! Map) return false;
+  List<Map<String, dynamic>> get _productOrders => _allOrders
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((o) {
         final type = (o['order_type'] ?? 'product_order').toString();
-        return type == 'product_order' || o['booking'] == null;
+        return type != 'service_booking' && o['booking'] == null;
       }).toList();
 
-  List<dynamic> get _filteredProductOrders {
-    final list = _productOrders;
-    if (_selectedStatusFilter == 'all') return list;
-    return list.where((o) {
-      if (o is! Map) return false;
-      final st = (o['status'] ?? '').toString().toLowerCase();
-      if (_selectedStatusFilter == 'processing') {
-        return st == 'processing' || st == 'in_service';
-      }
-      if (_selectedStatusFilter == 'ready_for_delivery') {
-        return st == 'ready_for_delivery';
-      }
-      if (_selectedStatusFilter == 'out_for_delivery') {
-        return st == 'out_for_delivery' || st == 'shipped';
-      }
-      if (_selectedStatusFilter == 'cancelled') {
-        return st == 'cancelled' || st == 'rejected';
-      }
-      return st == _selectedStatusFilter;
-    }).toList();
-  }
-
-  List<dynamic> get _serviceBookings => _allOrders.where((o) {
-        if (o is! Map) return false;
+  List<Map<String, dynamic>> get _serviceBookings => _allOrders
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((o) {
         final type = (o['order_type'] ?? '').toString();
         return type == 'service_booking' || o['booking'] != null;
       }).toList();
+
+  bool _matchesFilterAndSearch(
+    Map<String, dynamic> order, {
+    required bool isBooking,
+  }) {
+    final booking = asJsonMap(order['booking']);
+    final orderStatus = (order['status'] ?? '').toString().toLowerCase();
+    final bookingStatus =
+        (booking['booking_status'] ?? '').toString().toLowerCase();
+    final effectiveStatus = isBooking
+        ? ((orderStatus == 'rejected' || orderStatus == 'cancelled')
+            ? orderStatus
+            : (bookingStatus.isNotEmpty ? bookingStatus : orderStatus))
+        : orderStatus;
+
+    if (_selectedStatusFilter != 'all') {
+      switch (_selectedStatusFilter) {
+        case 'pending':
+          if (effectiveStatus != 'pending' && effectiveStatus != 'requested') {
+            return false;
+          }
+          break;
+        case 'processing':
+          if (effectiveStatus != 'processing' &&
+              effectiveStatus != 'in_service') {
+            return false;
+          }
+          break;
+        case 'out_for_delivery':
+          if (effectiveStatus != 'out_for_delivery' &&
+              effectiveStatus != 'shipped') {
+            return false;
+          }
+          break;
+        case 'cancelled':
+          if (effectiveStatus != 'cancelled' && effectiveStatus != 'rejected') {
+            return false;
+          }
+          break;
+        default:
+          if (effectiveStatus != _selectedStatusFilter) return false;
+      }
+    }
+
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+
+    final id = (order['id']?.toString() ?? '').toLowerCase();
+    final shortRef = id.length >= 8 ? id.substring(0, 8) : id;
+    final vendor = extractVendorBusinessName(order).toLowerCase();
+    final title = (order['listing_title']?.toString() ?? '').toLowerCase();
+    final items = extractOrderItems(order);
+    final anyItemMatch = items.any((it) => it.title.toLowerCase().contains(q));
+
+    return id.contains(q) ||
+        shortRef.contains(q) ||
+        vendor.contains(q) ||
+        title.contains(q) ||
+        anyItemMatch;
+  }
+
+  List<Map<String, dynamic>> get _filteredProductOrders => _productOrders
+      .where((o) => _matchesFilterAndSearch(o, isBooking: false))
+      .toList();
+
+  List<Map<String, dynamic>> get _filteredServiceBookings => _serviceBookings
+      .where((o) => _matchesFilterAndSearch(o, isBooking: true))
+      .toList();
+
+  Future<void> _showFiltersSheet({required bool isBooking}) async {
+    final filters = isBooking ? _bookingFilters : _productFilters;
+    final isWide = MediaQuery.sizeOf(context).width >= 600;
+
+    Widget buildBody(BuildContext ctx) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.tune_rounded,
+                  size: 18, color: AppTheme.primaryGreen),
+              const SizedBox(width: 8),
+              Text(
+                isBooking ? 'Filter Service Bookings' : 'Filter Product Orders',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              if (_selectedStatusFilter != 'all')
+                TextButton(
+                  onPressed: () {
+                    setState(() => _selectedStatusFilter = 'all');
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Reset'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: filters.map((f) {
+              final selected = _selectedStatusFilter == f['key'];
+              return ChoiceChip(
+                label: Text(f['label']!),
+                selected: selected,
+                selectedColor: AppTheme.primaryGreenLight,
+                labelStyle: TextStyle(
+                  color: selected
+                      ? AppTheme.primaryGreenDark
+                      : AppTheme.textPrimary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: 13,
+                ),
+                side: BorderSide(
+                  color:
+                      selected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
+                ),
+                backgroundColor: AppTheme.surfaceWhite,
+                onSelected: (_) {
+                  setState(() => _selectedStatusFilter = f['key']!);
+                  Navigator.pop(ctx);
+                },
+              );
+            }).toList(),
+          ),
+        ],
+      );
+    }
+
+    if (isWide) {
+      await showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: buildBody(ctx),
+            ),
+          ),
+        ),
+      );
+    } else {
+      await showModalBottomSheet(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        ),
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
+            child: buildBody(ctx),
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _showStatusHistory(String orderId) async {
     List<dynamic> history = [];
@@ -173,8 +355,10 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                 child: loading
                     ? const Center(
                         child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: CircularProgressIndicator()))
+                          padding: EdgeInsets.all(24),
+                          child: CircularProgressIndicator(),
+                        ),
+                      )
                     : history.isEmpty
                         ? const Text('No historical transitions recorded.')
                         : ListView.separated(
@@ -191,7 +375,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                               final actor =
                                   h['actor_type']?.toString() ?? 'system';
                               final date = (h['created_at']?.toString() ?? '')
-                                  .replaceAll('T', ' ');
+                                  .replaceAll('T', ' ')
+                                  .split('.')
+                                  .first;
 
                               return ListTile(
                                 dense: true,
@@ -199,12 +385,14 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                                 title: Text(
                                   '${prev.isEmpty ? "NEW" : prev.toUpperCase()} ➔ ${current.toUpperCase()}',
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
                                 ),
                                 subtitle: Text(
-                                    'By: $actor | Reason: $reason\n$date',
-                                    style: const TextStyle(fontSize: 11)),
+                                  'By: $actor | Reason: $reason\n$date',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
                               );
                             },
                           ),
@@ -212,8 +400,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
             ),
             actions: [
               TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Close')),
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
             ],
           );
         },
@@ -221,16 +410,26 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     );
   }
 
-  Future<void> _cancelOrder(String orderId, String currentStatus) async {
+  Future<void> _cancelOrder(
+    String orderId,
+    String currentStatus, {
+    String? bookingId,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cancel Order'),
-        content: const Text('Are you sure you want to cancel this order?'),
+        title: Text(bookingId != null ? 'Cancel Booking' : 'Cancel Order'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Text(bookingId != null
+              ? 'Are you sure you want to cancel this service booking?'
+              : 'Are you sure you want to cancel this order?'),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('No')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
@@ -244,19 +443,33 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     if (confirmed == true) {
       try {
         await _api.transitionOrderStatus(orderId, {
+          if (bookingId != null && bookingId.isNotEmpty)
+            'booking_id': bookingId,
           'from_status': currentStatus,
           'to_status': 'cancelled',
           'reason': 'Cancelled by customer',
         });
+        DataSyncService.instance.invalidate(const [
+          SyncTopic.orders,
+          SyncTopic.orderDetail,
+          SyncTopic.notifications,
+          SyncTopic.vendorOrders,
+        ]);
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('Order cancelled.')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(bookingId != null
+                  ? 'Booking cancelled.'
+                  : 'Order cancelled.'),
+            ),
+          );
           _loadOrders();
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('Error: $e'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          );
         }
       }
     }
@@ -268,9 +481,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     if (count >= 3) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content:
-                Text('Maximum 3 reschedules allowed for this appointment.'),
-            backgroundColor: Colors.red),
+          content: Text('Maximum 3 reschedules allowed for this appointment.'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -298,15 +511,16 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                     title:
                         const Text('New Date', style: TextStyle(fontSize: 12)),
                     subtitle: Text(
-                        '${pickedDate.day}/${pickedDate.month}/${pickedDate.year}',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                      '${pickedDate.day}/${pickedDate.month}/${pickedDate.year}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     trailing: const Icon(Icons.edit_calendar),
                     onTap: () async {
                       final d = await showDatePicker(
                         context: context,
                         initialDate: pickedDate,
                         firstDate: DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 60)),
+                        lastDate: DateTime.now().add(const Duration(days: 90)),
                       );
                       if (d != null) setDialogState(() => pickedDate = d);
                     },
@@ -315,28 +529,22 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   DropdownButtonFormField<int>(
                     initialValue: pickedHour,
                     decoration: const InputDecoration(
-                        labelText: 'New Time Slot',
-                        border: OutlineInputBorder()),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 9, child: Text('09:00 - 11:00 AM')),
-                      DropdownMenuItem(
-                          value: 11, child: Text('11:00 AM - 01:00 PM')),
-                      DropdownMenuItem(
-                          value: 14, child: Text('02:00 - 04:00 PM')),
-                      DropdownMenuItem(
-                          value: 16, child: Text('04:00 - 06:00 PM')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setDialogState(() => pickedHour = val);
+                        labelText: 'Start Hour', isDense: true),
+                    items: List.generate(11, (i) => 8 + i)
+                        .map((h) => DropdownMenuItem(
+                              value: h,
+                              child: Text('${h.toString().padLeft(2, '0')}:00'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => pickedHour = v);
                     },
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: reasonCtrl,
                     decoration: const InputDecoration(
-                        labelText: 'Reason for Reschedule',
-                        border: OutlineInputBorder()),
+                        labelText: 'Reason for Reschedule', isDense: true),
                   ),
                 ],
               ),
@@ -344,8 +552,9 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen),
@@ -373,19 +582,61 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           'timezone': 'Asia/Kolkata',
           'reason': reasonCtrl.text.trim(),
         });
+        DataSyncService.instance.invalidate(const [
+          SyncTopic.orders,
+          SyncTopic.orderDetail,
+          SyncTopic.notifications,
+          SyncTopic.vendorOrders,
+        ]);
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('Appointment successfully rescheduled!')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Appointment successfully rescheduled!')),
+          );
           _loadOrders();
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('Error: $e'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          );
         }
       }
     }
+  }
+
+  void _copyOrderRef(String orderId) {
+    if (orderId.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: orderId));
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Order reference copied'),
+        backgroundColor: AppTheme.primaryGreen,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _openDetails(Map<String, dynamic> order) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OrderDetailScreen(
+          initialOrder: order,
+          onOrderUpdated: _loadOrders,
+        ),
+      ),
+    );
+  }
+
+  void _openTracking(Map<String, dynamic> order) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OrderDynamicTrackingScreen(order: order),
+      ),
+    );
   }
 
   @override
@@ -393,13 +644,16 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
-        title: const Text('Orders & Services',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const Text(
+          'Orders & Services',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
         elevation: 0,
         centerTitle: false,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
             onPressed: () {
               if (_selectedOrderPerspective == 0) {
                 _loadOrders();
@@ -430,16 +684,20 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                       ButtonSegment<int>(
                         value: 0,
                         icon: Icon(Icons.shopping_bag_outlined, size: 16),
-                        label: Text('My Orders',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 12)),
+                        label: Text(
+                          'My Orders',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 12),
+                        ),
                       ),
                       ButtonSegment<int>(
                         value: 1,
                         icon: Icon(Icons.storefront_outlined, size: 16),
-                        label: Text('My Service Orders',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 12)),
+                        label: Text(
+                          'My Service Orders',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 12),
+                        ),
                       ),
                     ],
                     selected: {_selectedOrderPerspective},
@@ -456,12 +714,14 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
                   indicatorColor: AppTheme.primaryGreen,
                   tabs: [
                     Tab(
-                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                        text: 'Products (${_productOrders.length})'),
+                      icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                      text: 'Products (${_productOrders.length})',
+                    ),
                     Tab(
-                        icon: const Icon(Icons.event_available_outlined,
-                            size: 18),
-                        text: 'Appointments (${_serviceBookings.length})'),
+                      icon:
+                          const Icon(Icons.event_available_outlined, size: 18),
+                      text: 'Service Bookings (${_serviceBookings.length})',
+                    ),
                   ],
                 ),
             ],
@@ -473,282 +733,138 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
           : _isLoading
               ? const Center(
                   child:
-                      CircularProgressIndicator(color: AppTheme.primaryGreen))
+                      CircularProgressIndicator(color: AppTheme.primaryGreen),
+                )
               : _error != null
                   ? Center(
-                      child: Text('Error: $_error',
-                          style: const TextStyle(color: Colors.red)))
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildProductOrdersList(),
-                        _buildServiceBookingsList(),
-                      ],
-                    ),
-    );
-  }
-
-  Widget _buildProductOrdersList() {
-    return Column(
-      children: [
-        // Status Filter Chips
-        Container(
-          color: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _statusFilters.map((f) {
-                final isSelected = _selectedStatusFilter == f['key'];
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(f['label']!),
-                    selected: isSelected,
-                    selectedColor:
-                        AppTheme.primaryGreen.withValues(alpha: 0.15),
-                    checkmarkColor: AppTheme.primaryGreen,
-                    labelStyle: TextStyle(
-                      color: isSelected
-                          ? AppTheme.primaryGreen
-                          : AppTheme.textPrimary,
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.normal,
-                      fontSize: 12,
-                    ),
-                    backgroundColor: Colors.grey.shade100,
-                    side: BorderSide(
-                        color: isSelected
-                            ? AppTheme.primaryGreen
-                            : Colors.grey.shade300),
-                    onSelected: (_) {
-                      setState(() => _selectedStatusFilter = f['key']!);
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-        Expanded(
-          child: _filteredProductOrders.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.shopping_bag_outlined,
-                            size: 54, color: Colors.grey.shade400),
-                        const SizedBox(height: 12),
-                        Text(
-                          _selectedStatusFilter == 'all'
-                              ? 'You have not placed any product orders yet.'
-                              : 'No orders found matching "${_statusFilters.firstWhere((f) => f['key'] == _selectedStatusFilter)['label']}".',
-                          style: const TextStyle(
-                              color: AppTheme.textSecondary, fontSize: 14),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ResponsiveContainer(
-                  maxWidth: 1100,
-                  padding: const EdgeInsets.all(16),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 720;
-                      if (isWide) {
-                        return GridView.builder(
-                          itemCount: _filteredProductOrders.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 520,
-                            mainAxisExtent: 255,
-                            crossAxisSpacing: 14,
-                            mainAxisSpacing: 14,
-                          ),
-                          itemBuilder: (ctx, i) => _buildProductOrderCard(
-                              _filteredProductOrders[i]
-                                  as Map<String, dynamic>),
-                        );
-                      }
-                      return ListView.separated(
-                        itemCount: _filteredProductOrders.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (ctx, i) => _buildProductOrderCard(
-                            _filteredProductOrders[i] as Map<String, dynamic>),
-                      );
-                    },
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProductOrderCard(Map<String, dynamic> order) {
-    final orderId = order['id']?.toString() ?? '';
-    final status = order['status']?.toString() ?? 'pending';
-    final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
-    final vendorName = order['vendor_name']?.toString() ?? 'Vendor';
-    final title = order['listing_title']?.toString() ?? 'Product Item';
-    final date = (order['created_at']?.toString() ?? '')
-        .replaceAll('T', ' ')
-        .split('.')
-        .first;
-    final qty = (order['quantity'] as num?)?.toDouble() ?? 1.0;
-    final unit = order['pricing_unit']?.toString() ?? 'piece';
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: Colors.grey.shade300),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => OrderDetailScreen(
-                initialOrder: order,
-                onOrderUpdated: _loadOrders,
-              ),
-            ),
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '#${orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: AppTheme.textPrimary),
-                      ),
-                      _statusBadge(status),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(title,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.storefront_outlined,
-                          size: 14, color: AppTheme.textSecondary),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          'Vendor: $vendorName',
-                          style: const TextStyle(
-                              color: AppTheme.textSecondary, fontSize: 12),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Qty: ${qty.toInt()} $unit • Date: $date',
-                    style: const TextStyle(
-                        color: AppTheme.textSecondary, fontSize: 11),
-                  ),
-                ],
-              ),
-              Column(
-                children: [
-                  const Divider(height: 1),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('₹${total.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                  color: AppTheme.primaryGreen)),
-                          const Text('PAID via UPI',
-                              style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.green,
-                                  fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                      Flexible(
-                        child: Wrap(
-                          alignment: WrapAlignment.end,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryGreen,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                elevation: 0,
-                              ),
-                              icon: const Icon(Icons.alt_route,
-                                  size: 14, color: Colors.white),
-                              label: const Text('Track Stages',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold)),
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => OrderDynamicTrackingScreen(
-                                        order: order),
-                                  ),
-                                );
-                              },
+                            Text(
+                              'Error: $_error',
+                              style: const TextStyle(color: Colors.red),
+                              textAlign: TextAlign.center,
                             ),
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.history, size: 14),
-                              label: const Text('History',
-                                  style: TextStyle(fontSize: 11)),
-                              style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 6)),
-                              onPressed: () => _showStatusHistory(orderId),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: _loadOrders,
+                              child: const Text('Retry'),
                             ),
-                            if (status == 'pending' ||
-                                status == 'confirmed') ...[
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 4)),
-                                child: const Text('Cancel',
-                                    style: TextStyle(
-                                        color: Colors.red, fontSize: 11)),
-                                onPressed: () => _cancelOrder(orderId, status),
-                              ),
-                            ],
                           ],
                         ),
                       ),
-                    ],
+                    )
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildOrdersTab(
+                          items: _filteredProductOrders,
+                          isBooking: false,
+                        ),
+                        _buildOrdersTab(
+                          items: _filteredServiceBookings,
+                          isBooking: true,
+                        ),
+                      ],
+                    ),
+    );
+  }
+
+  Widget _buildSearchAndFiltersBar({required bool isBooking}) {
+    final filters = isBooking ? _bookingFilters : _productFilters;
+    final activeFilterLabel = _selectedStatusFilter == 'all'
+        ? null
+        : filters.firstWhere(
+            (f) => f['key'] == _selectedStatusFilter,
+            orElse: () => {'label': _selectedStatusFilter},
+          )['label'];
+
+    return Container(
+      color: AppTheme.surfaceWhite,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _searchQuery = v),
+                        decoration: InputDecoration(
+                          hintText: isBooking
+                              ? 'Search service, business, or REF...'
+                              : 'Search product, business, or REF...',
+                          hintStyle: const TextStyle(
+                              fontSize: 13, color: AppTheme.textMuted),
+                          prefixIcon: const Icon(Icons.search,
+                              size: 19, color: AppTheme.textSecondary),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 17),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: AppTheme.backgroundLight,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 0),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide:
+                                const BorderSide(color: AppTheme.borderSubtle),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide:
+                                const BorderSide(color: AppTheme.borderSubtle),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide:
+                                const BorderSide(color: AppTheme.primaryGreen),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => _showFiltersSheet(isBooking: isBooking),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _selectedStatusFilter == 'all'
+                          ? AppTheme.textPrimary
+                          : AppTheme.primaryGreenDark,
+                      backgroundColor: _selectedStatusFilter == 'all'
+                          ? AppTheme.surfaceWhite
+                          : AppTheme.primaryGreenLight,
+                      side: BorderSide(
+                        color: _selectedStatusFilter == 'all'
+                            ? AppTheme.borderSubtle
+                            : AppTheme.primaryGreen,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                    ),
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    label: Text(
+                      activeFilterLabel ?? 'Filters',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
                   ),
                 ],
               ),
@@ -759,234 +875,501 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
     );
   }
 
-  Widget _buildServiceBookingsList() {
-    if (_serviceBookings.isEmpty) {
-      return const Center(
-          child: Text('You have no booked service appointments.'));
-    }
+  Widget _buildOrdersTab({
+    required List<Map<String, dynamic>> items,
+    required bool isBooking,
+  }) {
+    return Column(
+      children: [
+        _buildSearchAndFiltersBar(isBooking: isBooking),
+        const Divider(height: 1, color: AppTheme.borderSubtle),
+        Expanded(
+          child: items.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          isBooking
+                              ? Icons.event_note_outlined
+                              : Icons.shopping_bag_outlined,
+                          size: 52,
+                          color: Colors.grey.shade400,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          isBooking
+                              ? (_selectedStatusFilter == 'all' &&
+                                      _searchQuery.trim().isEmpty
+                                  ? 'You have no service bookings yet.'
+                                  : 'No service bookings match your current filter.')
+                              : (_selectedStatusFilter == 'all' &&
+                                      _searchQuery.trim().isEmpty
+                                  ? 'You have not placed any product orders yet.'
+                                  : 'No product orders match your current filter.'),
+                          style: const TextStyle(
+                            color: AppTheme.textSecondary,
+                            fontSize: 14,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  color: AppTheme.primaryGreen,
+                  onRefresh: _loadOrders,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    child: ResponsiveContainer(
+                      maxWidth: 1120,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isWide = constraints.maxWidth >= 720;
+                          if (!isWide) {
+                            return Column(
+                              children: [
+                                for (int i = 0; i < items.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 12),
+                                  _buildUnifiedCard(items[i],
+                                      isBooking: isBooking),
+                                ],
+                              ],
+                            );
+                          }
 
-    return ResponsiveContainer(
-      maxWidth: 1100,
-      padding: const EdgeInsets.all(16),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 720;
-          if (isWide) {
-            return GridView.builder(
-              itemCount: _serviceBookings.length,
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 520,
-                mainAxisExtent: 255,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-              ),
-              itemBuilder: (ctx, i) => _buildServiceBookingCard(
-                  _serviceBookings[i] as Map<String, dynamic>),
-            );
-          }
-          return ListView.separated(
-            itemCount: _serviceBookings.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (ctx, i) => _buildServiceBookingCard(
-                _serviceBookings[i] as Map<String, dynamic>),
-          );
-        },
-      ),
+                          final rows = <Widget>[];
+                          for (int i = 0; i < items.length; i += 2) {
+                            final first = items[i];
+                            final second =
+                                (i + 1 < items.length) ? items[i + 1] : null;
+                            rows.add(
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: _buildUnifiedCard(first,
+                                        isBooking: isBooking),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: second != null
+                                        ? _buildUnifiedCard(second,
+                                            isBooking: isBooking)
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (i + 2 < items.length) {
+                              rows.add(const SizedBox(height: 14));
+                            }
+                          }
+                          return Column(children: rows);
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 
-  Widget _buildServiceBookingCard(Map<String, dynamic> order) {
+  Widget _buildUnifiedCard(
+    Map<String, dynamic> order, {
+    required bool isBooking,
+  }) {
     final orderId = order['id']?.toString() ?? '';
-    final status = order['status']?.toString() ?? 'confirmed';
-    final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
-    final vendorName = order['vendor_name']?.toString() ?? 'Provider';
-    final title = order['listing_title']?.toString() ?? 'Service Appointment';
-    final booking = (order['booking'] is Map)
-        ? order['booking'] as Map<String, dynamic>
-        : <String, dynamic>{};
+    final shortRef =
+        orderId.length >= 8 ? orderId.substring(0, 8).toUpperCase() : orderId;
+    final booking = asJsonMap(order['booking']);
+    final orderStatus =
+        (order['status']?.toString() ?? 'pending').toLowerCase();
+    final bookingStatus =
+        (booking['booking_status']?.toString() ?? '').toLowerCase();
+    final effectiveStatus = isBooking
+        ? ((orderStatus == 'rejected' || orderStatus == 'cancelled')
+            ? orderStatus
+            : (bookingStatus.isNotEmpty ? bookingStatus : orderStatus))
+        : orderStatus;
 
-    final slotDate = booking['service_date']?.toString() ?? 'Scheduled';
-    final startAt = booking['start_at']?.toString() ?? '';
-    final endAt = booking['end_at']?.toString() ?? '';
+    final visuals = orderStatusVisuals(effectiveStatus);
+    final businessName = extractVendorBusinessName(order);
+    final total = (order['total_amount'] as num?)?.toDouble() ?? 0.0;
+    final payment = extractOrderPaymentInfo(order);
+    final items = extractOrderItems(order);
+    final primary = items.first;
+    final extraCount = items.length > 1 ? items.length - 1 : 0;
+    final placedDate = formatOrderDateShort(order['created_at']?.toString());
     final rescheduleCount = (booking['reschedule_count'] as num?)?.toInt() ?? 0;
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: Colors.grey.shade300),
+    final bookingId = booking['id']?.toString() ?? '';
+    final canCancel = orderStatus == 'pending' || orderStatus == 'confirmed';
+    final canReschedule = isBooking &&
+        booking.isNotEmpty &&
+        (bookingStatus == 'requested' || bookingStatus == 'confirmed') &&
+        rescheduleCount < 3;
+
+    final thumbItem = <String, dynamic>{
+      ...order,
+      if (primary.imageUrl != null && primary.imageUrl!.isNotEmpty)
+        'images': [primary.imageUrl],
+    };
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. Status Header Strip
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: const BoxDecoration(
+              color: Color(0xFFFAFAFA),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+              border: Border(
+                bottom: BorderSide(color: AppTheme.borderSubtle),
+              ),
+            ),
+            child: Row(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                        'Appointment #${orderId.length >= 8 ? orderId.substring(0, 8) : orderId}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 13)),
-                    _statusBadge(status),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 15),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                Text('Provider: $vendorName',
-                    style: const TextStyle(
-                        color: AppTheme.textSecondary, fontSize: 12),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 10),
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryGreenLight,
-                    borderRadius: BorderRadius.circular(6),
+                    color: visuals.bg,
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(
+                  child: Icon(
+                    isBooking ? Icons.event_available_rounded : visuals.icon,
+                    size: 16,
+                    color: visuals.fg,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.event,
-                          color: AppTheme.primaryGreen, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Slot: $slotDate (${startAt.length >= 16 ? startAt.substring(11, 16) : ""} - ${endAt.length >= 16 ? endAt.substring(11, 16) : ""})',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: AppTheme.primaryGreenDark),
-                          overflow: TextOverflow.ellipsis,
+                      Text(
+                        formatOrderStatusLabel(effectiveStatus),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: visuals.fg,
                         ),
                       ),
-                      if (rescheduleCount > 0)
-                        Text(' ($rescheduleCount/3)',
-                            style: TextStyle(
-                                fontSize: 10, color: Colors.orange.shade800)),
+                      if (placedDate.isNotEmpty)
+                        Text(
+                          'Ordered $placedDate',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
                     ],
                   ),
                 ),
-              ],
-            ),
-            Column(
-              children: [
-                const Divider(height: 1),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Total: ₹${total.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: AppTheme.primaryGreen)),
-                    Flexible(
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryGreen,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                            ),
-                            icon: const Icon(Icons.alt_route,
-                                size: 14, color: Colors.white),
-                            label: const Text('Track Stages',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      OrderDynamicTrackingScreen(order: order),
-                                ),
-                              );
-                            },
-                          ),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.history, size: 14),
-                            label: const Text('History',
-                                style: TextStyle(fontSize: 12)),
-                            onPressed: () => _showStatusHistory(orderId),
-                          ),
-                          if (booking.isNotEmpty &&
-                              (status == 'confirmed' ||
-                                  status == 'rescheduled')) ...[
-                            ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryGreen,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                              ),
-                              onPressed: () => _rescheduleAppointment(booking),
-                              child: const Text('Reschedule',
-                                  style: TextStyle(
-                                      color: Colors.white, fontSize: 11)),
-                            ),
-                          ],
-                        ],
-                      ),
+                InkWell(
+                  onTap: () => _copyOrderRef(orderId),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceWhite,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppTheme.borderSubtle),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'REF $shortRef',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.copy_rounded,
+                            size: 12, color: AppTheme.primaryGreen),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
-          ],
-        ),
+          ),
+
+          // 2. Main Item Summary Body (Tapping opens View Details)
+          InkWell(
+            onTap: () => _openDetails(order),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  CategoryVisuals.buildThumbnail(
+                    item: thumbItem,
+                    fallbackTitle: primary.title,
+                    size: 66,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          extraCount > 0
+                              ? '${primary.title} + $extraCount more ${extraCount == 1 ? 'item' : 'items'}'
+                              : primary.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          businessName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
+                            color: AppTheme.primaryGreenDark,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        if (isBooking) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryGreenLight,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.schedule_rounded,
+                                    size: 13, color: AppTheme.primaryGreenDark),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    formatBookingScheduleText(order),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryGreenDark,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            extractOrderOrBookingAddress(order, booking),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ] else ...[
+                          Text(
+                            extraCount > 0
+                                ? '${items.length} products in this order'
+                                : [
+                                    'Qty: ${primary.formattedQuantity}',
+                                    if (primary.unitPrice != null &&
+                                        primary.unitPrice! > 0)
+                                      '₹${primary.unitPrice!.toStringAsFixed(2)}${primary.pricingUnit.isNotEmpty ? '/${primary.pricingUnit}' : ''}',
+                                  ].join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '₹${total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: payment.badgeBackground,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${payment.methodLabel} • ${payment.statusLabel}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: payment.badgeForeground,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppTheme.textMuted,
+                    size: 22,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 3. Action Buttons Row
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _buildActionBox(
+                    icon: Icons.visibility_outlined,
+                    label: 'View Details',
+                    onTap: () => _openDetails(order),
+                    isPrimary: true,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildActionBox(
+                    icon: Icons.alt_route_rounded,
+                    label: 'Track',
+                    onTap: () => _openTracking(order),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (canReschedule)
+                  Expanded(
+                    child: _buildActionBox(
+                      icon: Icons.edit_calendar_outlined,
+                      label: 'Reschedule',
+                      onTap: () => _rescheduleAppointment(booking),
+                    ),
+                  )
+                else if (canCancel)
+                  Expanded(
+                    child: _buildActionBox(
+                      icon: Icons.close_rounded,
+                      label: 'Cancel',
+                      isDestructive: true,
+                      onTap: () => _cancelOrder(
+                        orderId,
+                        isBooking && bookingStatus.isNotEmpty
+                            ? bookingStatus
+                            : orderStatus,
+                        bookingId: isBooking && bookingId.isNotEmpty
+                            ? bookingId
+                            : null,
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: _buildActionBox(
+                      icon: Icons.history_rounded,
+                      label: 'History',
+                      onTap: () => _showStatusHistory(orderId),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _statusBadge(String status) {
-    Color bg = Colors.grey.shade200;
-    Color fg = Colors.grey.shade800;
+  Widget _buildActionBox({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool isPrimary = false,
+    bool isDestructive = false,
+  }) {
+    final fg = isDestructive
+        ? AppTheme.errorRed
+        : (isPrimary ? AppTheme.primaryGreenDark : AppTheme.textPrimary);
+    final bg = isPrimary ? AppTheme.primaryGreenLight : AppTheme.surfaceWhite;
+    final border = isDestructive
+        ? AppTheme.errorRed.withValues(alpha: 0.35)
+        : (isPrimary
+            ? AppTheme.primaryGreen.withValues(alpha: 0.35)
+            : AppTheme.borderSubtle);
 
-    switch (status.toLowerCase()) {
-      case 'confirmed':
-        bg = Colors.green.shade100;
-        fg = Colors.green.shade800;
-        break;
-      case 'in_service':
-      case 'shipped':
-        bg = Colors.blue.shade100;
-        fg = Colors.blue.shade800;
-        break;
-      case 'completed':
-        bg = Colors.teal.shade100;
-        fg = Colors.teal.shade800;
-        break;
-      case 'rescheduled':
-        bg = Colors.orange.shade100;
-        fg = Colors.orange.shade800;
-        break;
-      case 'cancelled':
-        bg = Colors.red.shade100;
-        fg = Colors.red.shade800;
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration:
-          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status.toUpperCase(),
-          style:
-              TextStyle(color: fg, fontSize: 10, fontWeight: FontWeight.bold)),
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: fg,
+        backgroundColor: bg,
+        side: BorderSide(color: border),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        minimumSize: const Size(0, 38),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: fg),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

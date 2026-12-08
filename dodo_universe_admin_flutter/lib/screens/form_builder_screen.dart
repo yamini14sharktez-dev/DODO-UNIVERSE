@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
 import '../core/responsive.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/empty_state_view.dart';
 
@@ -12,8 +14,23 @@ class FormBuilderScreen extends StatefulWidget {
   State<FormBuilderScreen> createState() => _FormBuilderScreenState();
 }
 
-class _FormBuilderScreenState extends State<FormBuilderScreen> {
+class _FormBuilderScreenState extends State<FormBuilderScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {
+    AdminSyncTopic.formBuilder,
+    AdminSyncTopic.servicesCategories,
+  };
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) async {
+    await Future.wait([
+      _loadFormsList(silent: silent),
+      _loadMainServices(),
+    ]);
+  }
 
   // Mode: 'list' (Forms Management List) or 'editor' (Visual Form Editor)
   String _currentView = 'list';
@@ -88,24 +105,29 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
     }
   }
 
-  Future<void> _loadFormsList() async {
-    setState(() {
-      _isLoadingList = true;
-      _listError = null;
-    });
+  Future<void> _loadFormsList({bool silent = false}) async {
+    if (!silent && _formsList.isEmpty) {
+      setState(() {
+        _isLoadingList = true;
+        _listError = null;
+      });
+    }
 
     try {
       final items = await _client.listFormDefinitions();
       if (mounted) {
         setState(() {
           _formsList = items;
+          _listError = null;
           _isLoadingList = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _listError = e.toString();
+          if (_formsList.isEmpty) {
+            _listError = e.toString();
+          }
           _isLoadingList = false;
         });
       }
@@ -515,7 +537,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
             content: Text('Form status successfully updated to ${status.toUpperCase()}!'),
           ),
         );
-        _loadFormsList();
+        AdminSyncService.instance.invalidate(const [AdminSyncTopic.formBuilder]);
       }
     } catch (e) {
       if (mounted) {
@@ -594,7 +616,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen> {
                 : 'Form draft saved successfully!'),
           ),
         );
-        _loadFormsList();
+        AdminSyncService.instance.invalidate(const [AdminSyncTopic.formBuilder]);
       }
     } catch (e) {
       if (mounted) {

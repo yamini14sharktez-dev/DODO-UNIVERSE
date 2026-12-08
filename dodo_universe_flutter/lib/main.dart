@@ -5,6 +5,7 @@ import 'core/auth/dev_auth_service.dart';
 import 'core/auth/go_auth_service.dart';
 import 'core/config/app_config.dart';
 import 'core/supabase/supabase_client.dart';
+import 'core/sync/auto_refresh_mixin.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/auth/auth_gate.dart';
 
@@ -44,6 +45,7 @@ class DodoUniverseApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       themeMode: ThemeMode.light,
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [appRouteObserver],
       home: AuthGate(authService: authService),
     );
   }

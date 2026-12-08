@@ -1,27 +1,100 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
 
+enum CatalogSectionMode { all, mainServices, predefinedServices }
+
+enum _NodeCreationIntent { subcategory, nestedSubcategory, predefinedService }
+
+/// Unified Services section containing two separate management tabs:
+/// 1. Main Services (top-level root services only)
+/// 2. Predefined Services (nested hierarchy & component mappings under a selected Main Service)
+class ServicesHubScreen extends StatelessWidget {
+  const ServicesHubScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: AdminTheme.border)),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: AdminTheme.pine700,
+              unselectedLabelColor: AdminTheme.textSecondary,
+              indicatorColor: AdminTheme.pine700,
+              indicatorWeight: 3,
+              labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              tabs: [
+                Tab(
+                  icon: Icon(Icons.category_outlined, size: 18),
+                  text: 'Main Services',
+                ),
+                Tab(
+                  icon: Icon(Icons.layers_outlined, size: 18),
+                  text: 'Predefined Services',
+                ),
+              ],
+            ),
+          ),
+          const Expanded(
+            child: TabBarView(
+              children: [
+                ServicesCategoriesScreen(mode: CatalogSectionMode.mainServices),
+                ServicesCategoriesScreen(mode: CatalogSectionMode.predefinedServices),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ServicesCategoriesScreen extends StatefulWidget {
-  const ServicesCategoriesScreen({super.key});
+  final CatalogSectionMode mode;
+  const ServicesCategoriesScreen({super.key, this.mode = CatalogSectionMode.all});
 
   @override
   State<ServicesCategoriesScreen> createState() => _ServicesCategoriesScreenState();
 }
 
-class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
+class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
   List<ServiceCategoryItem> _categories = [];
   bool _isLoading = true;
   String? _error;
 
-  // Expansion and Search State
+  // Expansion, Main Service selection, and Search State
   final Set<String> _expandedNodeIds = {};
+  String? _selectedMainServiceId;
+  bool _showArchivedMainServices = false;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {
+    AdminSyncTopic.servicesCategories,
+  };
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadCategories(silent: silent);
 
   @override
   void initState() {
@@ -29,32 +102,303 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     _loadCategories();
   }
 
-  Future<void> _loadCategories() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _invalidateCatalogTopics() {
+    AdminSyncService.instance.invalidate(const [
+      AdminSyncTopic.servicesCategories,
+      AdminSyncTopic.dashboardMetrics,
+      AdminSyncTopic.homeSections,
+    ]);
+  }
+
+  Future<void> _loadCategories({bool silent = false}) async {
+    if (!silent && _categories.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final list = await _client.getCategories();
       if (mounted) {
+        final activeMain = list.where((c) => !c.isArchived).toList();
+        final shouldAutoExpand = _expandedNodeIds.isEmpty;
         setState(() {
           _categories = list;
-          // Auto-expand root categories
-          for (final c in list) {
-            _expandedNodeIds.add(c.id);
+          if (_selectedMainServiceId == null ||
+              !activeMain.any((c) => c.id == _selectedMainServiceId)) {
+            _selectedMainServiceId =
+                activeMain.isNotEmpty ? activeMain.first.id : null;
           }
+          // Auto-expand root categories on initial load only (preserve user collapse state on silent refresh)
+          if (shouldAutoExpand) {
+            for (final c in list) {
+              _expandedNodeIds.add(c.id);
+            }
+          }
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceAll('Exception: ', '');
+          if (_categories.isEmpty) {
+            _error = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
     }
+  }
+
+  Future<void> _confirmAndArchiveMainService(ServiceCategoryItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Archive "${item.name}"?'),
+        content: const Text(
+          'Archiving hides this Main Service and its entire hierarchy (subcategories, predefined services, and listings) from active Admin, Vendor, and Customer views. Existing orders and child active/inactive states are preserved, and you can restore it anytime.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.archive_outlined, size: 16),
+            label: const Text('Archive Main Service'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange.shade700,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _client.archiveMainService(item.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Archived "${item.name}"')),
+        );
+      }
+      _invalidateCatalogTopics();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: AdminTheme.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreMainService(ServiceCategoryItem item) async {
+    try {
+      await _client.restoreMainService(item.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Restored "${item.name}" with previous child statuses')),
+        );
+      }
+      _invalidateCatalogTopics();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: AdminTheme.error,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showPermanentDeleteDialog(ServiceCategoryItem item) async {
+    CategoryDeleteImpact? impact;
+    String? loadError;
+    bool isLoading = true;
+    bool isDeleting = false;
+    final reasonCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          if (isLoading && impact == null && loadError == null) {
+            _client.getCategoryDeleteImpact(item.id).then((res) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  impact = res;
+                  isLoading = false;
+                });
+              }
+            }).catchError((e) {
+              if (ctx.mounted) {
+                setDialogState(() {
+                  loadError = e.toString().replaceAll('Exception: ', '');
+                  isLoading = false;
+                });
+              }
+            });
+          }
+
+          final canSubmit = !isLoading &&
+              impact != null &&
+              !isDeleting &&
+              reasonCtrl.text.trim().isNotEmpty &&
+              confirmCtrl.text.trim().toLowerCase() == item.name.trim().toLowerCase();
+
+          Widget countRow(String label, int value) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(label, style: const TextStyle(fontSize: 12.5)),
+                  Text(
+                    '$value',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: value > 0 ? AdminTheme.error : AdminTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: AdminTheme.error),
+                const SizedBox(width: 8),
+                Expanded(child: Text('Permanently Delete "${item.name}"')),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: SingleChildScrollView(
+                child: isLoading
+                    ? const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : loadError != null
+                        ? Text(loadError!, style: const TextStyle(color: AdminTheme.error))
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.red.shade50,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: Colors.red.shade200),
+                                ),
+                                child: Text(
+                                  impact!.hasBusinessRecords
+                                      ? 'Historical or vendor business records exist. This Main Service and its entire hierarchy will be irreversibly removed from Admin, Vendor, and Customer views while preserving all orders, bookings, payments, and audit logs.'
+                                      : 'No vendor listings or historical orders reference this hierarchy. Physical deletion will remove this Main Service and its unused taxonomy permanently, while preserving an audit record.',
+                                  style: TextStyle(fontSize: 12.5, color: Colors.red.shade900),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Dependency Impact Summary',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              const SizedBox(height: 6),
+                              countRow('Subcategories & Nested Levels', impact!.subcategoriesCount),
+                              countRow('Predefined Services', impact!.predefinedServicesCount),
+                              countRow('Component Mappings', impact!.componentMappingsCount),
+                              countRow('Dynamic Forms', impact!.formDefinitionsCount),
+                              countRow('Vendor Listings', impact!.vendorListingsCount),
+                              countRow('Vendor Applications', impact!.vendorApplicationsCount),
+                              countRow('Orders & Bookings', impact!.ordersCount + impact!.bookingsCount),
+                              countRow('Payment Records', impact!.paymentRecordsCount),
+                              const SizedBox(height: 14),
+                              TextField(
+                                controller: reasonCtrl,
+                                maxLines: 2,
+                                onChanged: (_) => setDialogState(() {}),
+                                decoration: const InputDecoration(
+                                  labelText: 'Deletion Reason *',
+                                  hintText: 'Explain why this Main Service is being permanently deleted',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: confirmCtrl,
+                                onChanged: (_) => setDialogState(() {}),
+                                decoration: InputDecoration(
+                                  labelText: 'Type "${item.name}" to confirm *',
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                          ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isDeleting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: !canSubmit
+                    ? null
+                    : () async {
+                        setDialogState(() => isDeleting = true);
+                        try {
+                          await _client.permanentDeleteMainService(
+                            item.id,
+                            reason: reasonCtrl.text.trim(),
+                            confirmName: confirmCtrl.text.trim(),
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Permanently deleted "${item.name}"')),
+                            );
+                          }
+                          _invalidateCatalogTopics();
+                        } catch (e) {
+                          setDialogState(() {
+                            loadError = e.toString().replaceAll('Exception: ', '');
+                            isDeleting = false;
+                          });
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AdminTheme.error,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(isDeleting ? 'Deleting...' : 'Permanently Delete'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _toggleExpanded(String id) {
@@ -128,12 +472,31 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     return current?.id ?? categoryId;
   }
 
-  Future<void> _showCategoryDialog({ServiceCategoryItem? existing, String? parentId, String? parentName}) async {
+  Future<void> _showCategoryDialog({
+    ServiceCategoryItem? existing,
+    String? parentId,
+    String? parentName,
+    _NodeCreationIntent? creationIntent,
+  }) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final slugCtrl = TextEditingController(text: existing?.slug ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
-    String categoryType = existing?.categoryType ?? 'container';
-    bool allowListings = existing?.allowListings ?? (categoryType != 'container');
+    final isMainServiceDialog =
+        widget.mode == CatalogSectionMode.mainServices &&
+            existing?.parentId == null &&
+            parentId == null;
+    String categoryType = isMainServiceDialog
+        ? 'container'
+        : (existing?.categoryType ??
+            (creationIntent == _NodeCreationIntent.predefinedService
+                ? 'product_category'
+                : 'container'));
+    if (categoryType == 'category_only') {
+      categoryType = 'container';
+    }
+    bool allowListings = isMainServiceDialog
+        ? false
+        : (existing?.allowListings ?? (categoryType != 'container'));
     final Set<String> permittedListingTypes = {
       ...(existing?.permittedListingTypes ?? const <String>[]),
     };
@@ -181,7 +544,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     final finalPriceCtrl = TextEditingController(text: (existingRules['final_price'] ?? '').toString());
     final moqCtrl = TextEditingController(text: (existingRules['min_order_quantity'] ?? 1).toString());
     final maxOrderQtyCtrl = TextEditingController(text: (existingRules['max_order_quantity'] ?? '').toString());
-    final imageUrlCtrl = TextEditingController(text: (existingRules['image_url'] ?? '').toString());
+    final imageUrlCtrl = TextEditingController(text: existing?.effectiveImageUrl ?? '');
+    bool isUploadingImage = false;
+    String? imageUploadError;
 
     // Fetch mapped service components from the root Main Service
     List<Map<String, dynamic>> mappedComponents = [];
@@ -252,8 +617,16 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
 
           return AlertDialog(
           title: Text(existing == null
-              ? (parentName != null ? 'Add Subcategory under "$parentName"' : 'Create Root Category')
-              : 'Edit Category "${existing.name}"'),
+              ? (creationIntent == _NodeCreationIntent.nestedSubcategory
+                  ? 'Add Nested Subcategory under "$parentName"'
+                  : creationIntent == _NodeCreationIntent.predefinedService
+                      ? 'Add Predefined Service under "$parentName"'
+                      : parentName != null
+                          ? 'Add Subcategory under "$parentName"'
+                          : (widget.mode == CatalogSectionMode.mainServices
+                              ? 'New Main Service'
+                              : 'Create Root Category'))
+              : 'Edit "${existing.name}"'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 580),
             child: SizedBox(
@@ -284,33 +657,35 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                     maxLines: 2,
                     decoration: const InputDecoration(labelText: 'Description (optional)'),
                   ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: categoryType,
-                    decoration: const InputDecoration(labelText: 'Classification Type'),
-                    items: const [
-                      DropdownMenuItem(value: 'container', child: Text('Container (Grouping taxonomy only)')),
-                      DropdownMenuItem(value: 'product_category', child: Text('Product Category (Goods only, MOQ, non-bookable)')),
-                      DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Time slots, calendar booking)')),
-                      DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Goods & Onsite Services combined)')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() {
-                          categoryType = val;
-                          if (categoryType != 'container' && categoryType != 'category_only') {
-                            allowListings = true;
-                            if (permittedListingTypes.isEmpty) {
-                              permittedListingTypes.addAll(defaultPermittedFor(categoryType));
+                  if (!isMainServiceDialog) ...[
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: categoryType,
+                      decoration: const InputDecoration(labelText: 'Classification Type'),
+                      items: const [
+                        DropdownMenuItem(value: 'container', child: Text('Container (Category / Nested Subcategory)')),
+                        DropdownMenuItem(value: 'product_category', child: Text('Predefined Service · Product (Goods only, MOQ)')),
+                        DropdownMenuItem(value: 'bookable_service', child: Text('Predefined Service · Bookable (Time slots)')),
+                        DropdownMenuItem(value: 'hybrid', child: Text('Predefined Service · Hybrid (Goods & Onsite)')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() {
+                            categoryType = val;
+                            if (categoryType != 'container' && categoryType != 'category_only') {
+                              allowListings = true;
+                              if (permittedListingTypes.isEmpty) {
+                                permittedListingTypes.addAll(defaultPermittedFor(categoryType));
+                              }
+                            } else {
+                              allowListings = false;
+                              permittedListingTypes.clear();
                             }
-                          } else {
-                            allowListings = false;
-                            permittedListingTypes.clear();
-                          }
-                        });
-                      }
-                    },
-                  ),
+                          });
+                        }
+                      },
+                    ),
+                  ],
 
                   if (categoryType != 'container' && categoryType != 'category_only') ...[
                     const SizedBox(height: 12),
@@ -475,37 +850,176 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: imageUrlCtrl,
-                            onChanged: (_) => setDialogState(() {}),
-                            decoration: InputDecoration(
-                              labelText: 'Service Photo / Thumbnail URL (Optional)',
-                              hintText: 'https://images.unsplash.com/...',
-                              prefixIcon: const Icon(Icons.image_outlined, size: 18),
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                              suffixIcon: imageUrlCtrl.text.trim().isNotEmpty
-                                  ? Padding(
-                                      padding: const EdgeInsets.all(4.0),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(4),
-                                        child: Image.network(
-                                          imageUrlCtrl.text.trim(),
-                                          width: 32,
-                                          height: 32,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, size: 18, color: Colors.grey),
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                          ),
                         ],
                       ),
                     ),
                   ],
+
+                  // Universal Category / Subcategory / Service Image Upload & Preview (Admin-only)
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Category / Service Image (Admin Managed)',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Shown on Customer Home, Explore, and Vendor Catalog. Supports JPG, PNG, WebP (max 5 MB).',
+                          style: TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
+                        ),
+                        if (imageUploadError != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            imageUploadError!,
+                            style: const TextStyle(color: AdminTheme.error, fontSize: 12),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 92,
+                              height: 92,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3FBF7),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.grey.shade300),
+                              ),
+                              child: imageUrlCtrl.text.trim().isNotEmpty
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: Image.network(
+                                        imageUrlCtrl.text.trim(),
+                                        width: 92,
+                                        height: 92,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Center(
+                                          child: Icon(Icons.broken_image_outlined, color: Colors.grey),
+                                        ),
+                                      ),
+                                    )
+                                  : const Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.image_not_supported_outlined, color: Colors.grey, size: 24),
+                                        SizedBox(height: 4),
+                                        Text('No Image', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                                      ],
+                                    ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      ElevatedButton.icon(
+                                        icon: Icon(
+                                          isUploadingImage
+                                              ? Icons.hourglass_top_rounded
+                                              : (imageUrlCtrl.text.trim().isNotEmpty
+                                                  ? Icons.swap_horiz_rounded
+                                                  : Icons.upload_file_outlined),
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          isUploadingImage
+                                              ? 'Uploading...'
+                                              : (imageUrlCtrl.text.trim().isNotEmpty
+                                                  ? 'Replace Image'
+                                                  : 'Upload Image'),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AdminTheme.pine700,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: isUploadingImage
+                                            ? null
+                                            : () async {
+                                                final picked = await FilePicker.pickFile(
+                                                  type: FileType.custom,
+                                                  allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+                                                );
+                                                if (picked == null) return;
+                                                final bytes = await picked.readAsBytes();
+                                                if (bytes.isEmpty) {
+                                                  setDialogState(() {
+                                                    imageUploadError = 'Could not read selected image file.';
+                                                  });
+                                                  return;
+                                                }
+                                                setDialogState(() {
+                                                  isUploadingImage = true;
+                                                  imageUploadError = null;
+                                                });
+                                                try {
+                                                  final uploadedUrl = await _client.uploadAdminImage(
+                                                    filename: picked.name,
+                                                    bytes: bytes,
+                                                    folder: 'categories',
+                                                  );
+                                                  setDialogState(() {
+                                                    imageUrlCtrl.text = uploadedUrl;
+                                                    isUploadingImage = false;
+                                                  });
+                                                } catch (e) {
+                                                  setDialogState(() {
+                                                    isUploadingImage = false;
+                                                    imageUploadError = e.toString().replaceAll('Exception: ', '');
+                                                  });
+                                                }
+                                              },
+                                      ),
+                                      if (imageUrlCtrl.text.trim().isNotEmpty)
+                                        OutlinedButton.icon(
+                                          icon: const Icon(Icons.delete_outline, size: 16),
+                                          label: const Text('Remove'),
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: AdminTheme.error,
+                                            side: const BorderSide(color: AdminTheme.error),
+                                          ),
+                                          onPressed: isUploadingImage
+                                              ? null
+                                              : () => setDialogState(() {
+                                                    imageUrlCtrl.clear();
+                                                    imageUploadError = null;
+                                                  }),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: imageUrlCtrl,
+                                    onChanged: (_) => setDialogState(() {}),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Image URL (auto-filled on upload, or paste URL)',
+                                      hintText: 'https://...',
+                                      border: OutlineInputBorder(),
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
 
                   if (categoryType != 'container') ...[
                     const SizedBox(height: 12),
@@ -781,8 +1295,6 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         if (moq != null) bookingRules['min_order_quantity'] = moq;
         final maxQ = int.tryParse(maxOrderQtyCtrl.text.trim());
         if (maxQ != null) bookingRules['max_order_quantity'] = maxQ;
-        final imgUrl = imageUrlCtrl.text.trim();
-        if (imgUrl.isNotEmpty) bookingRules['image_url'] = imgUrl;
 
         // Collect configured service components from Main Service
         final List<Map<String, dynamic>> componentsToSave = [];
@@ -810,6 +1322,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         }
       }
 
+      final imgUrl = imageUrlCtrl.text.trim();
+      if (imgUrl.isNotEmpty) {
+        bookingRules['image_url'] = imgUrl;
+      } else {
+        bookingRules.remove('image_url');
+      }
+
       final payload = {
         'name': nameCtrl.text.trim(),
         'slug': slugCtrl.text.trim(),
@@ -821,7 +1340,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         'allow_listings': allowListings,
         'is_active': isActive,
         'sort_order': existing?.sortOrder ?? 0,
-        if (imageUrlCtrl.text.trim().isNotEmpty) 'icon_url': imageUrlCtrl.text.trim(),
+        'icon_url': imgUrl,
         if (bookingRules.isNotEmpty) 'booking_rules': bookingRules,
         if (existing == null && parentId != null) 'parent_id': parentId,
       };
@@ -837,7 +1356,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
             SnackBar(content: Text('Category "${nameCtrl.text.trim()}" saved.')),
           );
         }
-        _loadCategories();
+        _invalidateCatalogTopics();
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -918,7 +1437,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
           ),
         );
       }
-      _loadCategories();
+      _invalidateCatalogTopics();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -929,6 +1448,36 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
   }
 
   Future<void> _deleteCategory(ServiceCategoryItem cat) async {
+    CategoryDeleteImpact? impact;
+    String? loadError;
+    try {
+      impact = await _client.getCategoryDeleteImpact(cat.id);
+    } catch (e) {
+      loadError = e.toString().replaceAll('Exception: ', '');
+    }
+    if (!mounted) return;
+
+    Widget countRow(String label, int value) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 12.5)),
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: value > 0 ? AdminTheme.error : AdminTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isServiceNode = cat.categoryType != 'container' && cat.categoryType != 'category_only';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -936,19 +1485,64 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
           children: [
             const Icon(Icons.delete_forever, color: AdminTheme.error, size: 22),
             const SizedBox(width: 8),
-            Text('Delete "${cat.name}"?'),
+            Expanded(child: Text('Delete ${isServiceNode ? "Predefined Service" : "Category"} "${cat.name}"?')),
           ],
         ),
-        content: Text(
-          'Are you sure you want to permanently delete "${cat.name}"${cat.children.isNotEmpty ? " and all ${cat.children.length} subcategories under it" : ""}? '
-          'All listings and mappings under this branch will be removed.\n\nThis action cannot be undone.',
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: SingleChildScrollView(
+            child: loadError != null
+                ? Text(
+                    'Could not load dependency check: $loadError\n\nDeletion is blocked until the dependency check succeeds.',
+                    style: const TextStyle(color: AdminTheme.error),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: impact!.hasBusinessRecords ? Colors.orange.shade50 : Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: impact.hasBusinessRecords ? Colors.orange.shade200 : Colors.red.shade200,
+                          ),
+                        ),
+                        child: Text(
+                          impact.hasBusinessRecords
+                              ? 'Vendor or historical business records reference this branch. It will be safely DEACTIVATED instead of removed, preserving all listings, orders, bookings, and payments.'
+                              : 'No vendor listings or historical records reference this branch. It and its unused child categories will be permanently removed.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: impact.hasBusinessRecords ? Colors.orange.shade900 : Colors.red.shade900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Dependency Impact Summary', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const SizedBox(height: 6),
+                      countRow('Child Subcategories', impact.subcategoriesCount),
+                      countRow('Child Predefined Services', impact.predefinedServicesCount),
+                      countRow('Component Mappings', impact.componentMappingsCount),
+                      countRow('Vendor Listings', impact.vendorListingsCount),
+                      countRow('Vendor Applications', impact.vendorApplicationsCount),
+                      countRow('Orders & Bookings', impact.ordersCount + impact.bookingsCount),
+                      countRow('Payment Records', impact.paymentRecordsCount),
+                      countRow('Quotations & Disputes', impact.quotationRequestsCount + impact.disputeTicketsCount),
+                    ],
+                  ),
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: loadError != null ? null : () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.error),
-            child: const Text('Delete Permanently', style: TextStyle(color: Colors.white)),
+            child: Text(
+              impact?.hasBusinessRecords == true ? 'Deactivate Safely' : 'Delete Permanently',
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -959,10 +1553,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         await _client.deleteCategory(cat.id);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Category "${cat.name}" deleted.')),
+            SnackBar(content: Text(impact?.hasBusinessRecords == true
+                ? '"${cat.name}" deactivated safely (records preserved).'
+                : '"${cat.name}" deleted.')),
           );
         }
-        _loadCategories();
+        _invalidateCatalogTopics();
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -987,7 +1583,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         if (item.bookingRules != null && item.bookingRules!.isNotEmpty) 'booking_rules': item.bookingRules,
         if (item.parentId != null) 'parent_id': item.parentId,
       });
-      _loadCategories();
+      _invalidateCatalogTopics();
     } catch (_) {}
   }
 
@@ -1290,7 +1886,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                               SnackBar(content: Text('Updated rules for "${item.name}"!'), backgroundColor: Colors.green),
                             );
                           }
-                          _loadCategories();
+                          _invalidateCatalogTopics();
                         } catch (e) {
                           setDialogState(() {
                             isSaving = false;
@@ -1346,8 +1942,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
             fetch();
           }
 
-          final mappedIds = mapped.map((m) => m['component_id']?.toString() ?? m['id']?.toString()).toSet();
-          final availableToAdd = allComponents.where((c) => !mappedIds.contains(c['id']?.toString())).toList();
+          final directOverrideIds = mapped
+              .where((m) => m['main_service_id']?.toString() == item.id)
+              .map((m) => m['component_id']?.toString() ?? m['id']?.toString())
+              .toSet();
+          final availableToAdd = allComponents
+              .where((c) => !directOverrideIds.contains(c['id']?.toString()))
+              .toList();
 
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1404,20 +2005,33 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                                     'Component';
                                 final isMand = m['is_mandatory'] == true;
                                 final compId = m['component_id']?.toString() ?? m['id']?.toString() ?? '';
+                                final isDirectOverride = m['main_service_id']?.toString() == item.id;
                                 return Chip(
-                                  avatar: const Icon(Icons.extension_outlined, size: 14, color: AdminTheme.pine700),
-                                  label: Text('$compName ${isMand ? "(Mandatory)" : "(Optional)"}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                  avatar: Icon(
+                                    isDirectOverride ? Icons.tune : Icons.extension_outlined,
+                                    size: 14,
+                                    color: isDirectOverride ? Colors.purple.shade700 : AdminTheme.pine700,
+                                  ),
+                                  label: Text(
+                                    '$compName ${isMand ? "(Mandatory)" : "(Optional)"} · ${isDirectOverride ? "Service Override" : "Inherited Default"}',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                  ),
                                   backgroundColor: Colors.white,
-                                  deleteIcon: const Icon(Icons.close, size: 14, color: Colors.red),
-                                  deleteButtonTooltipMessage: 'Unlink $compName',
-                                  onDeleted: () async {
-                                    try {
-                                      await _client.removeComponentFromService(item.id, compId);
-                                      setDialogState(() => isLoading = true);
-                                    } catch (e) {
-                                      setDialogState(() => dialogErr = 'Failed to unlink: $e');
-                                    }
-                                  },
+                                  deleteIcon: isDirectOverride
+                                      ? const Icon(Icons.close, size: 14, color: Colors.red)
+                                      : null,
+                                  deleteButtonTooltipMessage:
+                                      isDirectOverride ? 'Remove override for $compName' : null,
+                                  onDeleted: isDirectOverride
+                                      ? () async {
+                                          try {
+                                            await _client.removeComponentFromService(item.id, compId);
+                                            setDialogState(() => isLoading = true);
+                                          } catch (e) {
+                                            setDialogState(() => dialogErr = 'Failed to unlink: $e');
+                                          }
+                                        }
+                                      : null,
                                 );
                               }).toList(),
                             ),
@@ -1497,20 +2111,54 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isMainOnly = widget.mode == CatalogSectionMode.mainServices;
+    final isPredefinedOnly = widget.mode == CatalogSectionMode.predefinedServices;
+
+    final activeMainServices = _categories.where((c) => !c.isArchived).toList();
+    final archivedMainServices = _categories.where((c) => c.isArchived).toList();
+
+    ServiceCategoryItem? selectedMain;
+    if (isPredefinedOnly && activeMainServices.isNotEmpty) {
+      selectedMain = activeMainServices.firstWhere(
+        (c) => c.id == _selectedMainServiceId,
+        orElse: () => activeMainServices.first,
+      );
+    }
+
+    final List<ServiceCategoryItem> baseNodes = isMainOnly
+        ? (_showArchivedMainServices ? archivedMainServices : activeMainServices)
+        : isPredefinedOnly
+            ? (selectedMain?.children ?? const [])
+            : activeMainServices;
+
     final filteredCategories = _searchQuery.isEmpty
-        ? _categories
-        : _categories.where((c) => _matchesSearch(c, _searchQuery)).toList();
+        ? baseNodes
+        : baseNodes.where((c) => _matchesSearch(c, _searchQuery)).toList();
 
     int totalCategories = 0;
     int activeCategories = 0;
-    void countAll(List<ServiceCategoryItem> items) {
+    void countAll(List<ServiceCategoryItem> items, {bool parentInactive = false}) {
       for (final item in items) {
         totalCategories++;
-        if (item.isActive && !_isAncestorInactive(item.parentId)) activeCategories++;
-        countAll(item.children);
+        final effInactive = !item.isActive || parentInactive;
+        if (!effInactive) activeCategories++;
+        if (!isMainOnly) {
+          countAll(item.children, parentInactive: effInactive);
+        }
       }
     }
-    countAll(_categories);
+    countAll(baseNodes, parentInactive: selectedMain != null && !selectedMain.isActive);
+
+    final headerTitle = isMainOnly
+        ? 'Main Services'
+        : isPredefinedOnly
+            ? 'Predefined Services'
+            : 'Catalog & Services';
+    final headerSubtitle = isMainOnly
+        ? 'Top-level parent services (Construction, Agriculture, Home Services, Transportation)'
+        : isPredefinedOnly
+            ? 'Select a Main Service to manage categories, nested subcategories, predefined services & component mappings'
+            : 'Unlimited nesting · modular components · parent-child cascading inactivity';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1526,7 +2174,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Catalog & Services',
+                      headerTitle,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: AdminTheme.textPrimary,
@@ -1534,8 +2182,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Unlimited nesting · modular components · parent-child cascading inactivity',
-                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                      headerSubtitle,
+                      style: const TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
@@ -1554,20 +2202,129 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                       side: const BorderSide(color: AdminTheme.pine700),
                     ),
                   ),
-                  ElevatedButton.icon(
-                    onPressed: () => _showCategoryDialog(),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('New Root Category'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AdminTheme.pine700,
-                      foregroundColor: Colors.white,
+                  if (!isPredefinedOnly)
+                    ElevatedButton.icon(
+                      onPressed: () => _showCategoryDialog(),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: Text(isMainOnly ? 'New Main Service' : 'New Root Category'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AdminTheme.pine700,
+                        foregroundColor: Colors.white,
+                      ),
+                    )
+                  else ...[
+                    OutlinedButton.icon(
+                      onPressed: selectedMain == null
+                          ? null
+                          : () => _showCategoryDialog(
+                                parentId: selectedMain!.id,
+                                parentName: selectedMain.name,
+                                creationIntent: _NodeCreationIntent.subcategory,
+                              ),
+                      icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+                      label: const Text('Add Subcategory'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AdminTheme.pine700,
+                        side: const BorderSide(color: AdminTheme.pine700),
+                      ),
                     ),
-                  ),
+                    ElevatedButton.icon(
+                      onPressed: selectedMain == null
+                          ? null
+                          : () => _showCategoryDialog(
+                                parentId: selectedMain!.id,
+                                parentName: selectedMain.name,
+                                creationIntent: _NodeCreationIntent.predefinedService,
+                              ),
+                      icon: const Icon(Icons.add_business_outlined, size: 16),
+                      label: const Text('Add Predefined Service'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AdminTheme.pine700,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          if (isMainOnly) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text('Active Main Services (${activeMainServices.length})'),
+                  selected: !_showArchivedMainServices,
+                  selectedColor: AdminTheme.pine50,
+                  onSelected: (_) => setState(() => _showArchivedMainServices = false),
+                ),
+                ChoiceChip(
+                  label: Text('Archived Main Services (${archivedMainServices.length})'),
+                  selected: _showArchivedMainServices,
+                  selectedColor: Colors.orange.shade50,
+                  onSelected: (_) => setState(() => _showArchivedMainServices = true),
+                ),
+              ],
+            ),
+          ],
+          if (isPredefinedOnly) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AdminTheme.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.category_outlined, size: 20, color: AdminTheme.pine700),
+                  const SizedBox(width: 12),
+                  const Text(
+                    'Selected Main Service:',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: activeMainServices.isEmpty
+                        ? const Text(
+                            'No active Main Services found. Create or restore a Main Service first.',
+                            style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                          )
+                        : DropdownButtonFormField<String>(
+                            initialValue: selectedMain?.id,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            ),
+                            items: activeMainServices
+                                .map(
+                                  (m) => DropdownMenuItem<String>(
+                                    value: m.id,
+                                    child: Text(
+                                      m.isActive ? m.name : '${m.name} (Inactive)',
+                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _selectedMainServiceId = val;
+                                });
+                              }
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
 
           // Search Bar & Filter Controls
           Container(
@@ -1607,19 +2364,21 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                       setState(() => _searchQuery = '');
                     },
                   ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  onPressed: _expandAll,
-                  icon: const Icon(Icons.unfold_more, size: 16),
-                  label: const Text('Expand All', style: TextStyle(fontSize: 12)),
-                  style: TextButton.styleFrom(foregroundColor: AdminTheme.pine700),
-                ),
-                TextButton.icon(
-                  onPressed: _collapseAll,
-                  icon: const Icon(Icons.unfold_less, size: 16),
-                  label: const Text('Collapse All', style: TextStyle(fontSize: 12)),
-                  style: TextButton.styleFrom(foregroundColor: AdminTheme.textSecondary),
-                ),
+                if (!isMainOnly) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: _expandAll,
+                    icon: const Icon(Icons.unfold_more, size: 16),
+                    label: const Text('Expand All', style: TextStyle(fontSize: 12)),
+                    style: TextButton.styleFrom(foregroundColor: AdminTheme.pine700),
+                  ),
+                  TextButton.icon(
+                    onPressed: _collapseAll,
+                    icon: const Icon(Icons.unfold_less, size: 16),
+                    label: const Text('Collapse All', style: TextStyle(fontSize: 12)),
+                    style: TextButton.styleFrom(foregroundColor: AdminTheme.textSecondary),
+                  ),
+                ],
                 const SizedBox(width: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1673,7 +2432,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                             itemCount: filteredCategories.length,
                             separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
                             itemBuilder: (context, index) {
-                              return _buildCategoryNode(filteredCategories[index], 0);
+                              return _buildCategoryNode(
+                                filteredCategories[index],
+                                0,
+                                parentIsInactive: selectedMain != null && !selectedMain.isActive,
+                                renderChildren: !isMainOnly,
+                              );
                             },
                           ),
           ),
@@ -1682,8 +2446,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
     );
   }
 
-  Widget _buildCategoryNode(ServiceCategoryItem item, int depth, {bool parentIsInactive = false}) {
-    final hasChildren = item.children.isNotEmpty;
+  Widget _buildCategoryNode(
+    ServiceCategoryItem item,
+    int depth, {
+    bool parentIsInactive = false,
+    bool renderChildren = true,
+  }) {
+    final hasChildren = renderChildren && item.children.isNotEmpty;
     final isEffectivelyInactive = !item.isActive || parentIsInactive;
     final isExpanded = _expandedNodeIds.contains(item.id) || _searchQuery.isNotEmpty;
 
@@ -1713,12 +2482,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                 else
                   const SizedBox(width: 28),
 
-                // Folder / Type Icon
-                if (item.bookingRules?['image_url'] != null && item.bookingRules!['image_url'].toString().isNotEmpty)
+                // Folder / Type Icon or Admin-uploaded Category Image
+                if (item.effectiveImageUrl != null)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: Image.network(
-                      item.bookingRules!['image_url'].toString(),
+                      item.effectiveImageUrl!,
                       width: 24,
                       height: 24,
                       fit: BoxFit.cover,
@@ -1782,18 +2551,50 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                         ),
                       const SizedBox(width: 8),
 
-                      // Classification Badge
+                      // Missing Image Indicator
+                      if (item.effectiveImageUrl == null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.amber.shade300),
+                          ),
+                          child: Text(
+                            'No Image',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+
+                      // Classification Badge (Visually distinguish Main Service, Subcategory, Nested Subcategory, Predefined Service)
                       AdminBadge(
-                        label: item.categoryType == 'bookable_service'
-                            ? 'Bookable'
-                            : (item.categoryType == 'product_category'
-                                ? 'Product'
-                                : (item.categoryType == 'hybrid' ? 'Hybrid' : 'Container')),
-                        status: item.categoryType == 'container' ? 'info' : (isEffectivelyInactive ? 'default' : 'active'),
+                        label: widget.mode == CatalogSectionMode.mainServices
+                            ? 'Main Service'
+                            : (item.categoryType == 'container' || item.categoryType == 'category_only')
+                                ? (depth == 0 ? 'Subcategory' : 'Nested Subcategory')
+                                : (item.categoryType == 'bookable_service'
+                                    ? 'Predefined Service · Bookable'
+                                    : (item.categoryType == 'hybrid'
+                                        ? 'Predefined Service · Hybrid'
+                                        : 'Predefined Service · Product')),
+                        status: (widget.mode == CatalogSectionMode.mainServices ||
+                                item.categoryType == 'container' ||
+                                item.categoryType == 'category_only')
+                            ? 'info'
+                            : (isEffectivelyInactive ? 'default' : 'active'),
                       ),
 
-                      // Active / Inactive Badge
-                      if (parentIsInactive) ...[
+                      // Active / Archived / Inactive Badge
+                      if (item.isArchived) ...[
+                        const SizedBox(width: 6),
+                        const AdminBadge(label: 'Archived', status: 'warning'),
+                      ] else if (parentIsInactive) ...[
                         const SizedBox(width: 6),
                         const AdminBadge(label: 'Parent Inactive', status: 'error'),
                       ] else if (!item.isActive) ...[
@@ -1808,6 +2609,20 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (widget.mode == CatalogSectionMode.mainServices && item.isArchived) ...[
+                      TextButton.icon(
+                        onPressed: () => _restoreMainService(item),
+                        icon: const Icon(Icons.restore_outlined, size: 16),
+                        label: const Text('Restore', style: TextStyle(fontSize: 12)),
+                        style: TextButton.styleFrom(foregroundColor: AdminTheme.pine700),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_forever_outlined, size: 20),
+                        tooltip: 'Permanently Delete Main Service',
+                        color: AdminTheme.error,
+                        onPressed: () => _showPermanentDeleteDialog(item),
+                      ),
+                    ] else ...[
                     // 1. Active / Inactive Toggle Switch
                     IconButton(
                       icon: Icon(
@@ -1837,35 +2652,65 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                       },
                     ),
 
-                    // 2. Rules & Pricing Sliders (🎚️)
-                    IconButton(
-                      icon: const Icon(Icons.tune, size: 18),
-                      tooltip: 'Booking & Pricing Rules',
-                      color: AdminTheme.pine700,
-                      onPressed: () => _showRulesAndPricingDialog(item),
-                    ),
+                    // 2. Rules & Pricing Sliders (🎚️) - Hidden on Main Services tab
+                    if (widget.mode != CatalogSectionMode.mainServices)
+                      IconButton(
+                        icon: const Icon(Icons.tune, size: 18),
+                        tooltip: 'Booking & Pricing Rules',
+                        color: AdminTheme.pine700,
+                        onPressed: () => _showRulesAndPricingDialog(item),
+                      ),
 
-                    // 3. Quick Add Child (⊕)
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, size: 18),
-                      tooltip: 'Add subcategory under "${item.name}"',
-                      color: AdminTheme.pine700,
-                      onPressed: () => _showCategoryDialog(parentId: item.id, parentName: item.name),
-                    ),
+                    // 3. Explicit Subcategory & Predefined Service Creation Actions (Predefined Services tab only)
+                    if (widget.mode != CatalogSectionMode.mainServices &&
+                        (item.categoryType == 'container' || item.categoryType == 'category_only')) ...[
+                      TextButton.icon(
+                        onPressed: () => _showCategoryDialog(
+                          parentId: item.id,
+                          parentName: item.name,
+                          creationIntent: _NodeCreationIntent.nestedSubcategory,
+                        ),
+                        icon: const Icon(Icons.create_new_folder_outlined, size: 15),
+                        label: const Text('Add Nested Subcategory', style: TextStyle(fontSize: 11.5)),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AdminTheme.pine700,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _showCategoryDialog(
+                          parentId: item.id,
+                          parentName: item.name,
+                          creationIntent: _NodeCreationIntent.predefinedService,
+                        ),
+                        icon: const Icon(Icons.add_business_outlined, size: 15),
+                        label: const Text('Add Predefined Service', style: TextStyle(fontSize: 11.5)),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AdminTheme.pine700,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                    ],
 
-                    // 4. Edit Details (✏️)
+                    // 4. Edit Details & Image (✏️)
                     IconButton(
                       icon: const Icon(Icons.edit_outlined, size: 18),
-                      tooltip: 'Edit details',
+                      tooltip: 'Edit details & image',
                       color: AdminTheme.textSecondary,
                       onPressed: () => _showCategoryDialog(existing: item),
                     ),
 
-                    // 5. Modular Components Mapping (🔗) - Only on Main Service
-                    if (depth == 0 || item.parentId == null)
+                    // 5. Modular Components Mapping (🔗) - Individual Predefined Services
+                    if (widget.mode != CatalogSectionMode.mainServices &&
+                        item.categoryType != 'container' &&
+                        item.categoryType != 'category_only')
                       IconButton(
                         icon: const Icon(Icons.account_tree_outlined, size: 18),
-                        tooltip: 'Manage Modular Components (Transport, Loading, etc.) for Main Service',
+                        tooltip: 'Configure Service Components',
                         color: Colors.purple.shade700,
                         onPressed: () => _showComponentMappingDialog(item),
                       ),
@@ -1902,13 +2747,28 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
                       ],
                     ),
 
-                    // 7. Delete (🗑️)
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      tooltip: 'Delete Category',
-                      color: AdminTheme.error,
-                      onPressed: () => _deleteCategory(item),
-                    ),
+                    // 7. Archive & Permanent Delete on Main Services tab; standard Delete on Predefined Services tab
+                    if (widget.mode == CatalogSectionMode.mainServices) ...[
+                      IconButton(
+                        icon: const Icon(Icons.archive_outlined, size: 18),
+                        tooltip: 'Archive Main Service',
+                        color: Colors.orange.shade800,
+                        onPressed: () => _confirmAndArchiveMainService(item),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_forever_outlined, size: 20),
+                        tooltip: 'Permanently Delete Main Service',
+                        color: AdminTheme.error,
+                        onPressed: () => _showPermanentDeleteDialog(item),
+                      ),
+                    ] else
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        tooltip: 'Delete Category',
+                        color: AdminTheme.error,
+                        onPressed: () => _deleteCategory(item),
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -1920,7 +2780,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen> {
         if (hasChildren && isExpanded)
           ...item.children
               .where((child) => _matchesSearch(child, _searchQuery))
-              .map((child) => _buildCategoryNode(child, depth + 1, parentIsInactive: isEffectivelyInactive)),
+              .map((child) => _buildCategoryNode(
+                    child,
+                    depth + 1,
+                    parentIsInactive: isEffectivelyInactive,
+                    renderChildren: renderChildren,
+                  )),
       ],
     );
   }

@@ -3,11 +3,15 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
 import '../../core/responsive/responsive_layout.dart';
+import '../../core/sync/auto_refresh_mixin.dart';
+import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'create_listing_screen.dart';
 import 'dynamic_form_screen.dart';
 import 'vendor_orders_screen.dart';
 import 'widgets/listing_component_editor.dart';
+import 'widgets/listing_image_uploader.dart';
+import 'widgets/vendor_category_manager_dialog.dart';
 
 class VendorListingsScreen extends StatefulWidget {
   final Map<String, dynamic>? service;
@@ -27,15 +31,27 @@ class VendorListingsScreen extends StatefulWidget {
   State<VendorListingsScreen> createState() => _VendorListingsScreenState();
 }
 
-class _VendorListingsScreenState extends State<VendorListingsScreen> {
+class _VendorListingsScreenState extends State<VendorListingsScreen>
+    with AutoRefreshMixin<VendorListingsScreen> {
   ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   List<dynamic> _listings = [];
   List<dynamic> _updateRequests = [];
   List<Map<String, dynamic>> _availableServices = [];
+  List<Map<String, dynamic>> _vendorCategories = [];
   String _statusFilter = 'all'; // all, approved, pending, needs_action, draft
+  String? _vendorCategoryFilter; // null = all, '__ungrouped__', or group ID
   bool _isLoading = true;
+  bool _hasLoadedOnce = false;
+  bool _isFetching = false;
   String? _error;
+
+  @override
+  Set<SyncTopic> get syncTopics =>
+      const {SyncTopic.vendorListings, SyncTopic.vendorCategories};
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) => _loadData(silent: true);
 
   @override
   void initState() {
@@ -43,11 +59,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
     _loadData();
   }
 
-  Future<void> _loadData() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadData({bool silent = false}) async {
+    if (_isFetching) return;
+    _isFetching = true;
+    final shouldSilent = silent || _hasLoadedOnce;
+    if (!shouldSilent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final results = await Future.wait([
@@ -55,6 +76,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
         _api.listListingUpdateRequests(),
         _api.getAvailableMainServices(),
         _api.listServiceApplications(),
+        _api
+            .listVendorCategories(
+                mainServiceId: widget.service?['id']?.toString())
+            .catchError((_) => <dynamic>[]),
       ]);
 
       if (mounted) {
@@ -139,16 +164,26 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
         setState(() {
           _listings = serviceId.isNotEmpty ? filteredListings : allListings;
           _updateRequests = allUpdates;
+          _vendorCategories = results[4] is List
+              ? (results[4] as List)
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+              : <Map<String, dynamic>>[];
+          _hasLoadedOnce = true;
           _isLoading = false;
+          _error = null;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !shouldSilent) {
         setState(() {
           _error = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
         });
       }
+    } finally {
+      _isFetching = false;
     }
   }
 
@@ -332,47 +367,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
       }
     } catch (_) {}
 
-    // Fallback if none mapped yet
-    if (permittedMappings.isEmpty) {
-      permittedMappings = [
-        {
-          'component_id': '11111111-1111-1111-1111-111111111101',
-          'is_mandatory': true,
-          'component': {
-            'component_key': 'material',
-            'display_name': 'Material Supply',
-            'pricing_type': 'unit_multiplier'
-          }
-        },
-        {
-          'component_id': '11111111-1111-1111-1111-111111111102',
-          'is_mandatory': false,
-          'component': {
-            'component_key': 'transportation',
-            'display_name': 'Transportation & Freight',
-            'pricing_type': 'distance_matrix'
-          }
-        },
-        {
-          'component_id': '11111111-1111-1111-1111-111111111103',
-          'is_mandatory': false,
-          'component': {
-            'component_key': 'loading',
-            'display_name': 'Loading Services',
-            'pricing_type': 'fixed_flat'
-          }
-        },
-        {
-          'component_id': '11111111-1111-1111-1111-111111111104',
-          'is_mandatory': false,
-          'component': {
-            'component_key': 'unloading',
-            'display_name': 'Unloading Services',
-            'pricing_type': 'fixed_flat'
-          }
-        },
-      ];
-    }
+    // Use only Admin-mapped components from the backend (no hardcoded fallback)
 
     // Component modes & controllers
     final Map<String, String> offeringModes =
@@ -1967,184 +1962,65 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
     final rawImages = listing['images'];
     List<String> currentImages =
         rawImages is List ? rawImages.map((e) => e.toString()).toList() : [];
-    final imgUrlCtrl = TextEditingController();
-    bool isProcessing = false;
-    String? dialogError;
 
+    List<String> extractImages(dynamic res, List<String> fallback) {
+      if (res is Map && res['images'] is List) {
+        return (res['images'] as List).map((e) => e.toString()).toList();
+      }
+      return fallback;
+    }
+
+    var imagesChanged = false;
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text('Manage Service Images: ${listing['title']}'),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
+            constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (dialogError != null)
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(6)),
-                      child: Text(dialogError!,
-                          style:
-                              const TextStyle(color: Colors.red, fontSize: 12)),
-                    ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: imgUrlCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'New Image URL or Storage Link',
-                            hintText: 'https://...',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.add_photo_alternate, size: 16),
-                        label: const Text('Add'),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryGreen,
-                            foregroundColor: Colors.white),
-                        onPressed: isProcessing
-                            ? null
-                            : () async {
-                                final url = imgUrlCtrl.text.trim();
-                                if (url.isEmpty) return;
-                                setDialogState(() {
-                                  isProcessing = true;
-                                  dialogError = null;
-                                });
-                                try {
-                                  final res = await _api.addVendorListingImage(
-                                      listingId, url);
-                                  imgUrlCtrl.clear();
-                                  setDialogState(() {
-                                    if (res is Map && res['images'] is List) {
-                                      currentImages = (res['images'] as List)
-                                          .map((e) => e.toString())
-                                          .toList();
-                                    } else {
-                                      currentImages.add(url);
-                                    }
-                                    isProcessing = false;
-                                  });
-                                  _loadData();
-                                } catch (e) {
-                                  setDialogState(() {
-                                    isProcessing = false;
-                                    dialogError = e
-                                        .toString()
-                                        .replaceAll('Exception: ', '');
-                                  });
-                                }
-                              },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Current Service Images:',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(height: 8),
-                  if (currentImages.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20),
-                      child: Center(
-                        child: Text('No images uploaded yet.',
-                            style: TextStyle(
-                                color: AppTheme.textSecondary, fontSize: 12)),
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: currentImages.map((img) {
-                        return Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: 90,
-                              height: 90,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.grey.shade300),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  img,
-                                  width: 90,
-                                  height: 90,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(
-                                    color: Colors.grey.shade200,
-                                    child: const Icon(Icons.broken_image,
-                                        color: Colors.grey),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              top: -5,
-                              right: -5,
-                              child: InkWell(
-                                onTap: isProcessing
-                                    ? null
-                                    : () async {
-                                        setDialogState(() {
-                                          isProcessing = true;
-                                          dialogError = null;
-                                        });
-                                        try {
-                                          final res = await _api
-                                              .removeVendorListingImage(
-                                                  listingId, img);
-                                          setDialogState(() {
-                                            if (res is Map &&
-                                                res['images'] is List) {
-                                              currentImages =
-                                                  (res['images'] as List)
-                                                      .map((e) => e.toString())
-                                                      .toList();
-                                            } else {
-                                              currentImages.remove(img);
-                                            }
-                                            isProcessing = false;
-                                          });
-                                          _loadData();
-                                        } catch (e) {
-                                          setDialogState(() {
-                                            isProcessing = false;
-                                            dialogError = e
-                                                .toString()
-                                                .replaceAll('Exception: ', '');
-                                          });
-                                        }
-                                      },
-                                child: Container(
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: const BoxDecoration(
-                                      color: Colors.red,
-                                      shape: BoxShape.circle),
-                                  child: const Icon(Icons.close,
-                                      size: 14, color: Colors.white),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      }).toList(),
-                    ),
-                ],
+              child: ListingImageUploader(
+                apiClient: _api,
+                images: currentImages,
+                onImagesChanged: (updated) {
+                  setDialogState(() => currentImages = updated);
+                },
+                onPersistAdd: (uploadedUrl) async {
+                  final res =
+                      await _api.addVendorListingImage(listingId, uploadedUrl);
+                  final next =
+                      extractImages(res, [...currentImages, uploadedUrl]);
+                  imagesChanged = true;
+                  return next;
+                },
+                onPersistReplace: (index, uploadedUrl) async {
+                  final oldUrl = currentImages[index];
+                  final nextOrder = List<String>.from(currentImages)
+                    ..[index] = uploadedUrl;
+                  await _api.addVendorListingImage(listingId, uploadedUrl);
+                  await _api.reorderVendorListingImages(listingId, nextOrder);
+                  final res =
+                      await _api.removeVendorListingImage(listingId, oldUrl);
+                  final next = extractImages(res, nextOrder);
+                  imagesChanged = true;
+                  return next;
+                },
+                onPersistRemove: (index, removedUrl) async {
+                  final res = await _api.removeVendorListingImage(
+                      listingId, removedUrl);
+                  final fallback = List<String>.from(currentImages)
+                    ..removeAt(index);
+                  final next = extractImages(res, fallback);
+                  imagesChanged = true;
+                  return next;
+                },
+                onPersistReorder: (reordered) async {
+                  final res = await _api.reorderVendorListingImages(
+                      listingId, reordered);
+                  final next = extractImages(res, reordered);
+                  imagesChanged = true;
+                  return next;
+                },
               ),
             ),
           ),
@@ -2156,6 +2032,14 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
         ),
       ),
     );
+    if (imagesChanged && mounted) {
+      await _loadData(silent: true);
+      DataSyncService.instance.invalidate(const [
+        SyncTopic.vendorListings,
+        SyncTopic.vendorOverview,
+        SyncTopic.catalog,
+      ]);
+    }
   }
 
   Future<void> _showDirectEditListingDialog(
@@ -2465,8 +2349,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
     return result;
   }
 
-  Future<void> _openCreateListingScreen(
-      {Map<String, dynamic>? existingListing}) async {
+  Future<void> _openCreateListingScreen({
+    Map<String, dynamic>? existingListing,
+    String? initialVendorCategoryId,
+  }) async {
     final approvedList =
         widget.service != null ? [widget.service!] : _availableServices;
     if (approvedList.isEmpty && existingListing == null) {
@@ -2486,6 +2372,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
           approvedMainServices: approvedList,
           lockedMainService: widget.service,
           existingListing: existingListing,
+          initialVendorCategoryId: initialVendorCategoryId,
+          apiClient: widget.apiClient,
         ),
       ),
     );
@@ -2495,7 +2383,11 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
   }
 
   Future<void> _showCreateVendorListingDialog() async {
-    await _openCreateListingScreen();
+    final activeFilterCatId = (_vendorCategoryFilter != null &&
+            _vendorCategoryFilter != '__ungrouped__')
+        ? _vendorCategoryFilter
+        : null;
+    await _openCreateListingScreen(initialVendorCategoryId: activeFilterCatId);
   }
 
   // ignore: unused_element
@@ -3771,15 +3663,191 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
     }
   }
 
+  Future<void> _openVendorCategoryManager() async {
+    final approvedList =
+        widget.service != null ? [widget.service!] : _availableServices;
+    if (approvedList.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'You need an approved Main Service before creating custom category groups.'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    String? createInCategoryId;
+    await showDialog(
+      context: context,
+      builder: (_) => VendorCategoryManagerDialog(
+        apiClient: _api,
+        approvedMainServices: approvedList,
+        lockedMainService: widget.service,
+        listings: _listings,
+        onAddListingInCategory: (cat) => createInCategoryId = cat.id,
+      ),
+    );
+    await _loadData();
+    if (createInCategoryId != null && mounted) {
+      await _openCreateListingScreen(
+        initialVendorCategoryId: createInCategoryId,
+      );
+    }
+  }
+
+  String? _rootServiceIdForListing(Map<String, dynamic> listing) {
+    final lCatId = listing['category_id']?.toString() ?? '';
+    if (widget.service != null && widget.service!['id'] != null) {
+      return widget.service!['id'].toString();
+    }
+    for (final ms in _availableServices) {
+      final msId = ms['id']?.toString() ?? '';
+      if (msId == lCatId || _isChildCategory(lCatId, ms)) {
+        return msId;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _showAssignVendorCategoryDialog(
+      Map<String, dynamic> listing) async {
+    final listingId = listing['id']?.toString() ?? '';
+    final rootServiceId = _rootServiceIdForListing(listing);
+    String? selectedId = listing['vendor_category_id']?.toString();
+    final options = buildVendorCategoryOptions(
+      _vendorCategories,
+      mainServiceId: rootServiceId,
+    ).where((o) => o.isActive || o.id == selectedId).toList();
+    if (selectedId != null && options.every((o) => o.id != selectedId)) {
+      selectedId = null;
+    }
+    bool saving = false;
+    String? dialogError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          title: Text('Assign Group: ${listing['title']}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (dialogError != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(dialogError!,
+                        style:
+                            const TextStyle(color: Colors.red, fontSize: 12)),
+                  ),
+                ],
+                DropdownButtonFormField<String?>(
+                  initialValue: selectedId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Vendor Category Group',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Ungrouped (Show directly)'),
+                    ),
+                    ...options.map((opt) => DropdownMenuItem<String?>(
+                          value: opt.id,
+                          child:
+                              Text(opt.path, overflow: TextOverflow.ellipsis),
+                        )),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) => setModalState(() => selectedId = v),
+                ),
+                if (options.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'No custom groups created for this Main Service yet. Open "My Categories" to create groups first.',
+                    style:
+                        TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setModalState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await _api.assignListingVendorCategory(
+                            listingId, selectedId);
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setModalState(() {
+                          saving = false;
+                          dialogError =
+                              e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save Group'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _loadData();
+    }
+  }
+
   List<dynamic> get _filteredListings {
-    if (_statusFilter == 'all') return _listings;
+    Set<String>? allowedGroupIds;
+    if (_vendorCategoryFilter != null &&
+        _vendorCategoryFilter != '__ungrouped__') {
+      allowedGroupIds = collectVendorCategorySubtreeIds(
+          _vendorCategories, _vendorCategoryFilter!);
+    }
+
     return _listings.where((item) {
       if (item is! Map) return false;
-      final st = item['approval_status']?.toString() ?? 'pending';
-      if (_statusFilter == 'needs_action') {
-        return st == 'changes_requested' || st == 'rejected';
+      if (_statusFilter != 'all') {
+        final st = item['approval_status']?.toString() ?? 'pending';
+        if (_statusFilter == 'needs_action') {
+          if (st != 'changes_requested' && st != 'rejected') return false;
+        } else if (st != _statusFilter) {
+          return false;
+        }
       }
-      return st == _statusFilter;
+      if (_vendorCategoryFilter == '__ungrouped__') {
+        final vcid = item['vendor_category_id']?.toString() ?? '';
+        if (vcid.isNotEmpty) return false;
+      } else if (allowedGroupIds != null) {
+        final vcid = item['vendor_category_id']?.toString() ?? '';
+        if (!allowedGroupIds.contains(vcid)) return false;
+      }
+      return true;
     }).toList();
   }
 
@@ -3804,734 +3872,361 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
         widget.service != null && widget.service!['is_active'] == false;
     final visibleListings = _filteredListings;
 
-    final bodyContent = ResponsiveContainer(
-      maxWidth: 1000,
-      padding: const EdgeInsets.all(20),
+    final bodyContent = RefreshIndicator(
+      color: AppTheme.primaryGreen,
+      onRefresh: () => _loadData(silent: true),
       child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header Card
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryGreenLight,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.inventory_2_outlined,
-                        color: AppTheme.primaryGreen, size: 28),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Manage Products & Pricing',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 17)),
-                        const SizedBox(height: 2),
-                        Text(
-                          isServiceInactive
-                              ? 'Service Status: Inactive (Disabled by Admin)'
-                              : 'Active Service: $serviceName • Qualified Vendor',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isServiceInactive
-                                ? Colors.red
-                                : AppTheme.textSecondary,
-                            fontWeight: isServiceInactive
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: ResponsiveContainer(
+          maxWidth: 1200,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Compact Responsive Header Card
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isCompactHeader = constraints.maxWidth < 600;
+                  final titleBlock = Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryGreenLight,
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: isServiceInactive
-                            ? Colors.grey
-                            : AppTheme.primaryGreen),
-                    icon: const Icon(Icons.add, color: Colors.white, size: 18),
-                    label: const Text('Add Listing',
-                        style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                    onPressed: isServiceInactive
-                        ? () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                    'Cannot add listings: This service is currently inactive on the platform.'),
-                                backgroundColor: Colors.orange,
-                              ),
-                            );
-                          }
-                        : _showCreateVendorListingDialog,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Status Filter Pills
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final tab in const [
-                  {'key': 'all', 'label': 'All'},
-                  {'key': 'approved', 'label': 'Live'},
-                  {'key': 'pending', 'label': 'Pending Review'},
-                  {'key': 'needs_action', 'label': 'Needs Action'},
-                  {'key': 'draft', 'label': 'Drafts'},
-                ])
-                  ChoiceChip(
-                    label: Text(
-                      '${tab['label']} (${_countForStatus(tab['key']!)})',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: _statusFilter == tab['key']
-                            ? FontWeight.bold
-                            : FontWeight.w500,
-                        color: _statusFilter == tab['key']
-                            ? AppTheme.primaryGreenDark
-                            : AppTheme.textPrimary,
+                        child: const Icon(Icons.inventory_2_outlined,
+                            color: AppTheme.primaryGreen, size: 20),
                       ),
-                    ),
-                    selected: _statusFilter == tab['key'],
-                    selectedColor: AppTheme.primaryGreenLight,
-                    onSelected: (_) =>
-                        setState(() => _statusFilter = tab['key']!),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            if (_isLoading)
-              const Center(
-                  child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: CircularProgressIndicator(
-                          color: AppTheme.primaryGreen)))
-            else if (_error != null)
-              Center(
-                  child: Text('Error: $_error',
-                      style: const TextStyle(color: Colors.red)))
-            else if (visibleListings.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(40),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.inventory_2_outlined,
-                        size: 48, color: Colors.grey),
-                    const SizedBox(height: 12),
-                    Text(
-                      _listings.isEmpty
-                          ? 'No products or services listed yet'
-                          : 'No listings match this status filter',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _listings.isEmpty
-                          ? 'Click "Add Listing" to publish products with prices, units, and minimum order quantities.'
-                          : 'Switch filter tabs above or add a new listing.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.grey, fontSize: 13),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryGreen),
-                      icon: const Icon(Icons.add, color: Colors.white),
-                      label: Text(
-                          _listings.isEmpty
-                              ? 'Add First Listing'
-                              : 'Add Listing',
-                          style: const TextStyle(color: Colors.white)),
-                      onPressed: _showCreateVendorListingDialog,
-                    ),
-                  ],
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: visibleListings.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 14),
-                itemBuilder: (ctx, i) {
-                  final item = visibleListings[i] as Map<String, dynamic>;
-                  final itemId = item['id']?.toString() ?? '';
-                  final pendingUpdate = _updateRequests.firstWhere(
-                    (u) =>
-                        u is Map &&
-                        u['listing_id']?.toString() == itemId &&
-                        u['status'] == 'pending',
-                    orElse: () => null,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Manage Products & Pricing',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              isServiceInactive
+                                  ? 'Service Status: Inactive (Disabled by Admin)'
+                                  : 'Active Service: $serviceName • Qualified Vendor',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isServiceInactive
+                                    ? Colors.red
+                                    : AppTheme.textSecondary,
+                                fontWeight: isServiceInactive
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   );
 
-                  final title = item['title']?.toString() ?? 'Listing';
-                  final unit = item['pricing_unit']?.toString() ?? 'piece';
-                  final finP = (item['final_price'] as num?)?.toDouble() ??
-                      (item['unit_price'] as num?)?.toDouble() ??
-                      0.0;
-                  final regP = (item['regular_price'] as num?)?.toDouble();
-                  final moq = item['min_order_quantity'] ?? 1;
-                  final approval =
-                      item['approval_status']?.toString() ?? 'pending';
-                  final lType =
-                      item['listing_type']?.toString() ?? 'direct_order';
-                  final isProduct =
-                      lType == 'direct_order' || lType == 'product_only';
-                  final isEnquiry =
-                      lType == 'direct_enquiry' || lType == 'custom_quote';
-                  final rules = item['service_rules'] is Map
-                      ? (item['service_rules'] as Map)
-                      : {};
-                  final catName = item['category_name']?.toString() ?? '';
-                  final desc = item['description']?.toString() ?? '';
-                  final stock = item['available_stock'];
-                  final hasTrans = item['has_transportation'] == true;
-                  final transFee = item['transportation_fee'];
+                  final actionButtons = Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryGreenDark,
+                          side: const BorderSide(color: AppTheme.primaryGreen),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.account_tree_outlined, size: 15),
+                        label: const Text('My Categories',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w600)),
+                        onPressed: _openVendorCategoryManager,
+                      ),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isServiceInactive
+                              ? Colors.grey
+                              : AppTheme.primaryGreen,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 7),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('Add Listing',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                        onPressed: isServiceInactive
+                            ? () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        'Cannot add listings: This service is currently inactive on the platform.'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              }
+                            : _showCreateVendorListingDialog,
+                      ),
+                    ],
+                  );
 
-                  return Card(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceWhite,
                       borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: Colors.grey.shade300),
+                      border: Border.all(color: AppTheme.borderSubtle),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                    child: isCompactHeader
+                        ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Type & Category Pills
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 7, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: isProduct
-                                                ? Colors.amber.shade50
-                                                : isEnquiry
-                                                    ? Colors.indigo.shade50
-                                                    : Colors.teal.shade50,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                            border: Border.all(
-                                              color: isProduct
-                                                  ? Colors.amber.shade300
-                                                  : isEnquiry
-                                                      ? Colors.indigo.shade300
-                                                      : Colors.teal.shade300,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                isProduct
-                                                    ? Icons.inventory_2_outlined
-                                                    : isEnquiry
-                                                        ? Icons.chat_outlined
-                                                        : Icons
-                                                            .calendar_today_outlined,
-                                                size: 11,
-                                                color: isProduct
-                                                    ? Colors.amber.shade900
-                                                    : isEnquiry
-                                                        ? Colors.indigo.shade900
-                                                        : Colors.teal.shade900,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                isProduct
-                                                    ? 'PRODUCT (DIRECT ORDER)'
-                                                    : isEnquiry
-                                                        ? 'SERVICE (DIRECT ENQUIRY)'
-                                                        : 'APPOINTMENT BOOKING',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: isProduct
-                                                      ? Colors.amber.shade900
-                                                      : isEnquiry
-                                                          ? Colors
-                                                              .indigo.shade900
-                                                          : Colors
-                                                              .teal.shade900,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        if (catName.isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: Colors.grey.shade100,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              catName,
-                                              style: TextStyle(
-                                                  fontSize: 10,
-                                                  color: Colors.grey.shade800,
-                                                  fontWeight: FontWeight.w500),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(title,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16)),
-                                    if ((approval == 'changes_requested' ||
-                                            approval == 'rejected') &&
-                                        (item['review_notes']
-                                                ?.toString()
-                                                .trim()
-                                                .isNotEmpty ==
-                                            true)) ...[
-                                      const SizedBox(height: 8),
-                                      Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.all(10),
-                                        decoration: BoxDecoration(
-                                          color: approval == 'rejected'
-                                              ? Colors.red.shade50
-                                              : Colors.orange.shade50,
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: approval == 'rejected'
-                                                ? Colors.red.shade200
-                                                : Colors.orange.shade300,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Icon(
-                                              approval == 'rejected'
-                                                  ? Icons.error_outline
-                                                  : Icons.edit_note,
-                                              size: 16,
-                                              color: approval == 'rejected'
-                                                  ? Colors.red.shade800
-                                                  : Colors.orange.shade900,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                'Admin Review Notes: ${item['review_notes']}',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: approval == 'rejected'
-                                                      ? Colors.red.shade900
-                                                      : Colors.orange.shade900,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 6),
-
-                                    // Pricing and Details (Type Adaptive)
-                                    if (isProduct) ...[
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        children: [
-                                          Text(
-                                            'Live Price: ₹${finP.toStringAsFixed(2)} / $unit',
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                                color:
-                                                    AppTheme.primaryGreenDark),
-                                          ),
-                                          if (regP != null && regP > finP) ...[
-                                            Text(
-                                              '₹${regP.toStringAsFixed(2)}',
-                                              style: const TextStyle(
-                                                  decoration: TextDecoration
-                                                      .lineThrough,
-                                                  color: Colors.grey,
-                                                  fontSize: 12),
-                                            ),
-                                          ],
-                                          Text('• MOQ: $moq $unit',
-                                              style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      AppTheme.textSecondary)),
-                                          Text(
-                                              '• Stock: ${stock != null ? '$stock $unit' : 'Unlimited'}',
-                                              style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      AppTheme.textSecondary)),
-                                        ],
-                                      ),
-                                      if (hasTrans) ...[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                            'Delivery supported (Freight fee: ₹${transFee ?? 0})',
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.teal.shade800)),
-                                      ],
-                                    ] else if (isEnquiry) ...[
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        children: [
-                                          if (rules['pricing_method'] ==
-                                              'quotation_required')
-                                            const Text(
-                                              'Price: Quotation Required (Custom Estimate on Request)',
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 13,
-                                                  color: Colors.indigo),
-                                            )
-                                          else
-                                            Text(
-                                              'Live Price: ₹${finP.toStringAsFixed(2)} / $unit',
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 14,
-                                                  color: AppTheme
-                                                      .primaryGreenDark),
-                                            ),
-                                          if (rules['service_area'] != null &&
-                                              rules['service_area']
-                                                  .toString()
-                                                  .isNotEmpty)
-                                            Text(
-                                                '• Area: ${rules['service_area']}',
-                                                style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: AppTheme
-                                                        .textSecondary)),
-                                        ],
-                                      ),
-                                      if (rules['additional_details'] != null &&
-                                          rules['additional_details']
-                                              .toString()
-                                              .isNotEmpty) ...[
-                                        const SizedBox(height: 2),
-                                        Text('${rules['additional_details']}',
-                                            style: const TextStyle(
-                                                fontSize: 11,
-                                                fontStyle: FontStyle.italic,
-                                                color: AppTheme.textSecondary)),
-                                      ],
-                                    ] else ...[
-                                      // Booking Details
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        children: [
-                                          Text(
-                                            'Booking Fee: ₹${finP.toStringAsFixed(2)} / $unit',
-                                            style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                                color:
-                                                    AppTheme.primaryGreenDark),
-                                          ),
-                                          Text(
-                                              '• Duration: ${rules['duration_minutes'] ?? 60} mins',
-                                              style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color:
-                                                      AppTheme.textSecondary)),
-                                          if (rules['service_radius_km'] !=
-                                              null)
-                                            Text(
-                                                '• Radius: ${rules['service_radius_km']} km',
-                                                style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: AppTheme
-                                                        .textSecondary)),
-                                        ],
-                                      ),
-                                      if (rules['available_days'] is List) ...[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                            'Days: ${(rules['available_days'] as List).join(', ').toUpperCase()}',
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.teal.shade800)),
-                                      ],
-                                    ],
-
-                                    if (desc.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(desc,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              fontSize: 12,
-                                              color: AppTheme.textSecondary)),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: approval == 'approved'
-                                      ? Colors.green.shade100
-                                      : approval == 'rejected'
-                                          ? Colors.red.shade100
-                                          : Colors.amber.shade100,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  approval.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: approval == 'approved'
-                                        ? Colors.green.shade800
-                                        : approval == 'rejected'
-                                            ? Colors.red.shade800
-                                            : Colors.amber.shade900,
-                                  ),
-                                ),
-                              ),
+                              titleBlock,
+                              const SizedBox(height: 10),
+                              actionButtons,
                             ],
-                          ),
-
-                          // Pending Update Request Banner
-                          if (pendingUpdate != null) ...[
-                            const SizedBox(height: 12),
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.orange.shade50,
-                                borderRadius: BorderRadius.circular(6),
-                                border:
-                                    Border.all(color: Colors.orange.shade200),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.update,
-                                      color: Colors.deepOrange, size: 18),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Price Update Pending Admin Review: Proposed ₹${pendingUpdate['proposed_values']?['final_price'] ?? pendingUpdate['proposed_values']?['unit_price']} / ${pendingUpdate['proposed_values']?['pricing_unit'] ?? unit} (MOQ: ${pendingUpdate['proposed_values']?['min_order_quantity'] ?? moq})',
-                                      style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.deepOrange),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-
-                          // Images Gallery Preview
-                          if (item['images'] is List &&
-                              (item['images'] as List).isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              height: 60,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: (item['images'] as List).length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(width: 8),
-                                itemBuilder: (_, idx) => ClipRRect(
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Image.network(
-                                    (item['images'] as List)[idx].toString(),
-                                    width: 60,
-                                    height: 60,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      width: 60,
-                                      height: 60,
-                                      color: Colors.grey.shade200,
-                                      child: const Icon(Icons.broken_image,
-                                          size: 24, color: Colors.grey),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-
-                          const SizedBox(height: 12),
-                          const Divider(height: 1),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          )
+                        : Row(
                             children: [
-                              Expanded(
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  children: [
-                                    TextButton.icon(
-                                      icon: const Icon(
-                                          Icons.photo_library_outlined,
-                                          size: 16,
-                                          color: Colors.teal),
-                                      label: const Text('Images',
-                                          style: TextStyle(color: Colors.teal)),
-                                      onPressed: () =>
-                                          _showManageListingImagesDialog(item),
-                                    ),
-                                    if (item['approval_status'] == 'draft' ||
-                                        item['approval_status'] == 'rejected' ||
-                                        item['approval_status'] ==
-                                            'changes_requested')
-                                      TextButton.icon(
-                                        icon: const Icon(Icons.edit_outlined,
-                                            size: 16,
-                                            color: AppTheme.primaryGreen),
-                                        label: Text(
-                                          item['approval_status'] == 'draft'
-                                              ? 'Continue Draft'
-                                              : 'Edit & Resubmit',
-                                          style: const TextStyle(
-                                              color: AppTheme.primaryGreen,
-                                              fontWeight: FontWeight.bold),
-                                        ),
-                                        onPressed: () =>
-                                            _openCreateListingScreen(
-                                                existingListing: item),
-                                      ),
-                                    TextButton.icon(
-                                      icon: const Icon(Icons.edit_note_rounded,
-                                          size: 16, color: Colors.blueGrey),
-                                      label: const Text('Direct Edit',
-                                          style: TextStyle(
-                                              color: Colors.blueGrey)),
-                                      onPressed: () =>
-                                          _showDirectEditListingDialog(item),
-                                    ),
-                                    TextButton.icon(
-                                      icon: const Icon(Icons.edit_outlined,
-                                          size: 16),
-                                      label: const Text('Price Update Request'),
-                                      onPressed: () =>
-                                          _showPriceUpdateDialog(item),
-                                    ),
-                                    if (item['listing_type'] ==
-                                            'appointment_booking' ||
-                                        item['listing_type'] ==
-                                            'bookable_service' ||
-                                        item['listing_type'] == 'hybrid')
-                                      TextButton.icon(
-                                        icon: const Icon(
-                                            Icons.extension_outlined,
-                                            size: 16,
-                                            color: Colors.indigo),
-                                        label: const Text('Package Components',
-                                            style: TextStyle(
-                                                color: Colors.indigo)),
-                                        onPressed: () {
-                                          final catId =
-                                              item['category_id']?.toString() ??
-                                                  (widget.service?['id']
-                                                          ?.toString() ??
-                                                      '');
-                                          showDialog(
-                                            context: context,
-                                            builder: (ctx) =>
-                                                ListingComponentEditorDialog(
-                                              listing: item,
-                                              serviceId: catId,
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    TextButton.icon(
-                                      icon: const Icon(Icons.delete_outline,
-                                          size: 16, color: Colors.red),
-                                      label: const Text('Delete',
-                                          style: TextStyle(color: Colors.red)),
-                                      onPressed: () =>
-                                          _confirmDeleteListing(item),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (widget.service != null)
-                                TextButton(
-                                  onPressed: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => DynamicFormScreen(
-                                          service: widget.service!,
-                                          existingApplication:
-                                              widget.application,
-                                          onSubmitted: _loadData,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  child: const Text('View Qualification Form',
-                                      style: TextStyle(
-                                          fontSize: 12, color: Colors.grey)),
-                                ),
+                              Expanded(child: titleBlock),
+                              const SizedBox(width: 12),
+                              actionButtons,
                             ],
                           ),
-                        ],
-                      ),
-                    ),
                   );
                 },
               ),
-          ],
+              const SizedBox(height: 10),
+
+              // Compact Status Filter Pills
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tab in const [
+                    {'key': 'all', 'label': 'All'},
+                    {'key': 'approved', 'label': 'Live'},
+                    {'key': 'pending', 'label': 'Pending Review'},
+                    {'key': 'needs_action', 'label': 'Needs Action'},
+                    {'key': 'draft', 'label': 'Drafts'},
+                  ])
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      label: Text(
+                        '${tab['label']} (${_countForStatus(tab['key']!)})',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: _statusFilter == tab['key']
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: _statusFilter == tab['key']
+                              ? AppTheme.primaryGreenDark
+                              : AppTheme.textPrimary,
+                        ),
+                      ),
+                      selected: _statusFilter == tab['key'],
+                      selectedColor: AppTheme.primaryGreenLight,
+                      backgroundColor: AppTheme.surfaceWhite,
+                      side: BorderSide(
+                        color: _statusFilter == tab['key']
+                            ? AppTheme.primaryGreen
+                            : AppTheme.borderSubtle,
+                      ),
+                      onSelected: (_) =>
+                          setState(() => _statusFilter = tab['key']!),
+                    ),
+                ],
+              ),
+              // Vendor Category Group Filter Bar
+              if (_vendorCategories.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: const Text('All Groups',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: _vendorCategoryFilter == null,
+                        selectedColor: AppTheme.primaryGreenLight,
+                        backgroundColor: AppTheme.surfaceWhite,
+                        onSelected: (_) =>
+                            setState(() => _vendorCategoryFilter = null),
+                      ),
+                      const SizedBox(width: 6),
+                      ...buildVendorCategoryOptions(_vendorCategories).map(
+                        (opt) => Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            label: Text(
+                                opt.isActive
+                                    ? opt.path
+                                    : '${opt.path} (Archived)',
+                                style: const TextStyle(fontSize: 11.5)),
+                            selected: _vendorCategoryFilter == opt.id,
+                            selectedColor: AppTheme.primaryGreenLight,
+                            backgroundColor: AppTheme.surfaceWhite,
+                            onSelected: (_) => setState(() =>
+                                _vendorCategoryFilter =
+                                    _vendorCategoryFilter == opt.id
+                                        ? null
+                                        : opt.id),
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: const Text('Ungrouped',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: _vendorCategoryFilter == '__ungrouped__',
+                        selectedColor: AppTheme.primaryGreenLight,
+                        backgroundColor: AppTheme.surfaceWhite,
+                        onSelected: (_) => setState(() =>
+                            _vendorCategoryFilter =
+                                _vendorCategoryFilter == '__ungrouped__'
+                                    ? null
+                                    : '__ungrouped__'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+
+              if (_isLoading)
+                const Center(
+                    child: Padding(
+                        padding: EdgeInsets.all(32),
+                        child: CircularProgressIndicator(
+                            color: AppTheme.primaryGreen)))
+              else if (_error != null)
+                Center(
+                    child: Text('Error: $_error',
+                        style: const TextStyle(color: Colors.red)))
+              else if (visibleListings.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(40),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.inventory_2_outlined,
+                          size: 48, color: Colors.grey),
+                      const SizedBox(height: 12),
+                      Text(
+                        _listings.isEmpty
+                            ? 'No products or services listed yet'
+                            : 'No listings match this status filter',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _listings.isEmpty
+                            ? 'Click "Add Listing" to publish products with prices, units, and minimum order quantities.'
+                            : 'Switch filter tabs above or add a new listing.',
+                        textAlign: TextAlign.center,
+                        style:
+                            const TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryGreen),
+                        icon: const Icon(Icons.add, color: Colors.white),
+                        label: Text(
+                            _listings.isEmpty
+                                ? 'Add First Listing'
+                                : 'Add Listing',
+                            style: const TextStyle(color: Colors.white)),
+                        onPressed: _showCreateVendorListingDialog,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 720 ? 2 : 1;
+                    if (cols == 1) {
+                      return ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: visibleListings.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (ctx, i) => _buildCompactListingCard(
+                          visibleListings[i] as Map<String, dynamic>,
+                        ),
+                      );
+                    }
+
+                    final rows = <Widget>[];
+                    for (var i = 0; i < visibleListings.length; i += cols) {
+                      final rowItems = visibleListings
+                          .skip(i)
+                          .take(cols)
+                          .cast<Map<String, dynamic>>()
+                          .toList();
+                      rows.add(
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var j = 0; j < cols; j++) ...[
+                              if (j > 0) const SizedBox(width: 10),
+                              Expanded(
+                                child: j < rowItems.length
+                                    ? _buildCompactListingCard(rowItems[j])
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                      if (i + cols < visibleListings.length) {
+                        rows.add(const SizedBox(height: 10));
+                      }
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rows,
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -4540,65 +4235,647 @@ class _VendorListingsScreenState extends State<VendorListingsScreen> {
       return bodyContent;
     }
 
+    final isWideAppBar = MediaQuery.sizeOf(context).width >= 600;
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
+        backgroundColor: AppTheme.surfaceWhite,
+        foregroundColor: AppTheme.textPrimary,
+        elevation: 0,
         title: Text(
-            widget.service != null
-                ? 'Catalog & Pricing: $serviceName'
-                : 'My Products & Services',
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          widget.service != null
+              ? 'Catalog & Pricing: $serviceName'
+              : 'My Products & Services',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+        ),
         actions: [
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreen,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              elevation: 0,
+          if (isWideAppBar) ...[
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                elevation: 0,
+              ),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Add Listing',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              onPressed: isServiceInactive
+                  ? () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                              'Cannot add listings: This service is currently inactive on the platform.'),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                    }
+                  : _showCreateVendorListingDialog,
             ),
-            icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add Listing',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onPressed: isServiceInactive
-                ? () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                            'Cannot add listings: This service is currently inactive on the platform.'),
-                        backgroundColor: Colors.orange,
-                      ),
-                    );
-                  }
-                : _showCreateVendorListingDialog,
-          ),
-          const SizedBox(width: 8),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreenDark,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              elevation: 0,
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.primaryGreenDark,
+                side: const BorderSide(color: AppTheme.primaryGreen),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
+              icon: const Icon(Icons.receipt_long, size: 15),
+              label: const Text('Orders Received',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const VendorOrdersScreen(),
+                  ),
+                );
+              },
             ),
-            icon: const Icon(Icons.receipt_long, size: 16),
-            label: const Text('Orders Received',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const VendorOrdersScreen(),
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 8),
+            const SizedBox(width: 4),
+          ] else ...[
+            IconButton(
+              tooltip: 'Orders Received',
+              icon: const Icon(Icons.receipt_long_outlined,
+                  color: AppTheme.primaryGreenDark),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const VendorOrdersScreen(),
+                  ),
+                );
+              },
+            ),
+          ],
           IconButton(
+            tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
             onPressed: _loadData,
           ),
         ],
       ),
       body: bodyContent,
+    );
+  }
+
+  Widget _buildCompactListingCard(Map<String, dynamic> item) {
+    final itemId = item['id']?.toString() ?? '';
+    final pendingUpdate = _updateRequests.firstWhere(
+      (u) =>
+          u is Map &&
+          u['listing_id']?.toString() == itemId &&
+          u['status'] == 'pending',
+      orElse: () => null,
+    );
+
+    final title = item['title']?.toString() ?? 'Listing';
+    final unit = item['pricing_unit']?.toString() ?? 'piece';
+    final finP = (item['final_price'] as num?)?.toDouble() ??
+        (item['unit_price'] as num?)?.toDouble() ??
+        0.0;
+    final regP = (item['regular_price'] as num?)?.toDouble();
+    final moq = item['min_order_quantity'] ?? 1;
+    final approval = item['approval_status']?.toString() ?? 'pending';
+    final lType = item['listing_type']?.toString() ?? 'direct_order';
+    final isProduct = lType == 'direct_order' || lType == 'product_only';
+    final isEnquiry = lType == 'direct_enquiry' || lType == 'custom_quote';
+    final isBookableOrHybrid = lType == 'appointment_booking' ||
+        lType == 'bookable_service' ||
+        lType == 'hybrid';
+    final rules =
+        item['service_rules'] is Map ? (item['service_rules'] as Map) : {};
+    final catName = item['category_name']?.toString() ?? '';
+    final vendorGroupPath =
+        (item['vendor_category_path'] ?? item['vendor_category_name'])
+                ?.toString()
+                .trim() ??
+            '';
+    final desc = item['description']?.toString().trim() ?? '';
+    final stock = item['available_stock'];
+    final hasTrans = item['has_transportation'] == true;
+    final transFee = item['transportation_fee'];
+    final images = item['images'] is List ? (item['images'] as List) : const [];
+
+    final Color statusBg;
+    final Color statusFg;
+    if (approval == 'approved') {
+      statusBg = AppTheme.primaryGreenLight;
+      statusFg = AppTheme.primaryGreenDark;
+    } else if (approval == 'rejected') {
+      statusBg = const Color(0xFFFFEBE6);
+      statusFg = AppTheme.errorRed;
+    } else {
+      statusBg = Colors.amber.shade100;
+      statusFg = Colors.amber.shade900;
+    }
+
+    final typeLabel =
+        isProduct ? 'Product' : (isEnquiry ? 'Enquiry' : 'Bookable');
+    final typeIcon = isProduct
+        ? Icons.inventory_2_outlined
+        : (isEnquiry ? Icons.chat_outlined : Icons.calendar_today_outlined);
+
+    // Compact 48x48 thumbnail (or crisp icon placeholder when no photos)
+    final Widget thumbnail;
+    if (images.isNotEmpty) {
+      thumbnail = Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.network(
+              images.first.toString(),
+              width: 48,
+              height: 48,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: AppTheme.backgroundLight,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Icon(typeIcon, size: 20, color: AppTheme.textMuted),
+              ),
+            ),
+          ),
+          if (images.length > 1)
+            Positioned(
+              right: 2,
+              bottom: 2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '+${images.length - 1}',
+                  style: const TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else {
+      thumbnail = Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: AppTheme.primaryGreenLight.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(typeIcon, size: 20, color: AppTheme.primaryGreenDark),
+      );
+    }
+
+    final metaParts = <String>[];
+    if (isProduct) {
+      metaParts.add('MOQ: $moq');
+      metaParts.add('Stock: ${stock != null ? '$stock' : 'Unlimited'}');
+      if (hasTrans) metaParts.add('Delivery: ₹${transFee ?? 0}');
+    } else if (isEnquiry) {
+      if (rules['service_area']?.toString().trim().isNotEmpty == true) {
+        metaParts.add('Area: ${rules['service_area']}');
+      }
+    } else {
+      metaParts.add('${rules['duration_minutes'] ?? 60} mins');
+      if (rules['service_radius_km'] != null) {
+        metaParts.add('${rules['service_radius_km']} km');
+      }
+      if (rules['available_days'] is List &&
+          (rules['available_days'] as List).isNotEmpty) {
+        metaParts.add(
+          (rules['available_days'] as List)
+              .take(6)
+              .map((d) => d
+                  .toString()
+                  .substring(
+                      0, d.toString().length >= 3 ? 3 : d.toString().length)
+                  .toUpperCase())
+              .join(','),
+        );
+      }
+    }
+
+    Widget compactAction({
+      required IconData icon,
+      required String label,
+      required VoidCallback onPressed,
+      Color color = AppTheme.textPrimary,
+      bool bold = false,
+    }) {
+      return TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: color,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        ),
+        icon: Icon(icon, size: 14, color: color),
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            color: color,
+          ),
+        ),
+        onPressed: onPressed,
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Main Compact Row: Thumbnail + Info + Status
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              thumbnail,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: statusBg,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            approval.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: statusFg,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+
+                    // Price + Key Meta inline
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (isEnquiry &&
+                            rules['pricing_method'] == 'quotation_required')
+                          const Text(
+                            'Quote on Request',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12.5,
+                              color: AppTheme.primaryGreenDark,
+                            ),
+                          )
+                        else
+                          Text(
+                            '₹${finP.toStringAsFixed(finP.truncateToDouble() == finP ? 0 : 2)} / $unit',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: AppTheme.primaryGreenDark,
+                            ),
+                          ),
+                        if (isProduct && regP != null && regP > finP)
+                          Text(
+                            '₹${regP.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              decoration: TextDecoration.lineThrough,
+                              color: AppTheme.textMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        if (metaParts.isNotEmpty)
+                          Text(
+                            '• ${metaParts.join(' • ')}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+
+                    // Compact Type, Category & Vendor Group Pills
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppTheme.backgroundLight,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: AppTheme.borderSubtle),
+                          ),
+                          child: Text(
+                            typeLabel,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (catName.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.backgroundLight,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              catName,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                        if (vendorGroupPath.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryGreenLight,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: AppTheme.primaryGreen
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 10,
+                                  color: AppTheme.primaryGreenDark,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  vendorGroupPath,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.primaryGreenDark,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+
+                    if (desc.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        desc,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // Admin Review Notes (compact alert when changes_requested / rejected)
+          if ((approval == 'changes_requested' || approval == 'rejected') &&
+              (item['review_notes']?.toString().trim().isNotEmpty == true)) ...[
+            const SizedBox(height: 7),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: approval == 'rejected'
+                    ? const Color(0xFFFFEBE6)
+                    : Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: approval == 'rejected'
+                      ? Colors.red.shade200
+                      : Colors.orange.shade300,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    approval == 'rejected'
+                        ? Icons.error_outline
+                        : Icons.edit_note,
+                    size: 14,
+                    color: approval == 'rejected'
+                        ? AppTheme.errorRed
+                        : Colors.orange.shade900,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Admin Review Notes: ${item['review_notes']}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: approval == 'rejected'
+                            ? AppTheme.errorRed
+                            : Colors.orange.shade900,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Pending Price Update Banner (compact)
+          if (pendingUpdate != null) ...[
+            const SizedBox(height: 7),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.orange.shade200),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.update, color: Colors.deepOrange, size: 14),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Price Update Pending: ₹${pendingUpdate['proposed_values']?['final_price'] ?? pendingUpdate['proposed_values']?['unit_price']} / ${pendingUpdate['proposed_values']?['pricing_unit'] ?? unit}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.deepOrange,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Compact Action Bar
+          const Divider(height: 14, color: AppTheme.borderSubtle),
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 4,
+                  runSpacing: 2,
+                  children: [
+                    if (approval == 'draft' ||
+                        approval == 'rejected' ||
+                        approval == 'changes_requested')
+                      compactAction(
+                        icon: Icons.edit_outlined,
+                        label: approval == 'draft'
+                            ? 'Continue Draft'
+                            : 'Edit & Resubmit',
+                        color: AppTheme.primaryGreen,
+                        bold: true,
+                        onPressed: () =>
+                            _openCreateListingScreen(existingListing: item),
+                      ),
+                    compactAction(
+                      icon: Icons.edit_note_rounded,
+                      label: 'Edit',
+                      color: AppTheme.primaryGreenDark,
+                      onPressed: () => _showDirectEditListingDialog(item),
+                    ),
+                    compactAction(
+                      icon: Icons.photo_library_outlined,
+                      label: 'Images',
+                      color: AppTheme.textSecondary,
+                      onPressed: () => _showManageListingImagesDialog(item),
+                    ),
+                    compactAction(
+                      icon: Icons.account_tree_outlined,
+                      label: 'Assign Group',
+                      color: AppTheme.primaryGreenDark,
+                      onPressed: () => _showAssignVendorCategoryDialog(item),
+                    ),
+                    compactAction(
+                      icon: Icons.currency_rupee_rounded,
+                      label: 'Price',
+                      color: AppTheme.textSecondary,
+                      onPressed: () => _showPriceUpdateDialog(item),
+                    ),
+                    if (isBookableOrHybrid)
+                      compactAction(
+                        icon: Icons.extension_outlined,
+                        label: 'Components',
+                        color: AppTheme.primaryGreenDark,
+                        onPressed: () async {
+                          final catId = item['category_id']?.toString() ??
+                              (widget.service?['id']?.toString() ?? '');
+                          final saved = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => ListingComponentEditorDialog(
+                              listing: item,
+                              serviceId: catId,
+                            ),
+                          );
+                          if (saved == true && mounted) {
+                            await _loadData(silent: true);
+                            DataSyncService.instance.invalidate(const [
+                              SyncTopic.vendorListings,
+                              SyncTopic.vendorOverview,
+                              SyncTopic.catalog,
+                            ]);
+                          }
+                        },
+                      ),
+                    if (widget.service != null)
+                      compactAction(
+                        icon: Icons.description_outlined,
+                        label: 'Form',
+                        color: AppTheme.textSecondary,
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DynamicFormScreen(
+                                service: widget.service!,
+                                existingApplication: widget.application,
+                                onSubmitted: _loadData,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete',
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.all(4),
+                constraints: const BoxConstraints(),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: AppTheme.errorRed,
+                ),
+                onPressed: () => _confirmDeleteListing(item),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

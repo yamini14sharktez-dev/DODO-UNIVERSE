@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import '../core/api_client.dart';
 import '../core/document_launcher.dart';
 import '../core/models.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -26,9 +28,17 @@ class VendorApplicationsScreen extends StatefulWidget {
 }
 
 class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AdminAutoRefreshMixin {
   late TabController _tabController;
   AdminApiClient get _client => widget.apiClient ?? AdminApiClient();
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {
+    AdminSyncTopic.vendorApplications,
+  };
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) => _loadAll(silent: silent);
 
   // Tab 1: Global Registrations
   List<GlobalVendorRegistrationItem> _globalRegistrations = [];
@@ -61,79 +71,105 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
     super.dispose();
   }
 
-  void _loadAll() {
-    _loadGlobalRegistrations();
-    _loadServiceApplications();
-    _loadCategorySuggestions();
+  Future<void> _loadAll({bool silent = false}) async {
+    await Future.wait([
+      _loadGlobalRegistrations(silent: silent),
+      _loadServiceApplications(silent: silent),
+      _loadCategorySuggestions(silent: silent),
+    ]);
   }
 
-  Future<void> _loadGlobalRegistrations() async {
-    setState(() {
-      _isLoadingGlobal = true;
-      _errorGlobal = null;
-    });
+  Future<void> _loadGlobalRegistrations({bool silent = false}) async {
+    if (!silent && _globalRegistrations.isEmpty) {
+      setState(() {
+        _isLoadingGlobal = true;
+        _errorGlobal = null;
+      });
+    }
     try {
       final list = await _client.getGlobalVendorRegistrations(status: _filterGlobal);
       if (mounted) {
         setState(() {
           _globalRegistrations = list;
+          _errorGlobal = null;
           _isLoadingGlobal = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorGlobal = e.toString().replaceAll('Exception: ', '');
+          if (_globalRegistrations.isEmpty) {
+            _errorGlobal = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoadingGlobal = false;
         });
       }
     }
   }
 
-  Future<void> _loadServiceApplications() async {
-    setState(() {
-      _isLoadingService = true;
-      _errorService = null;
-    });
+  Future<void> _loadServiceApplications({bool silent = false}) async {
+    if (!silent && _serviceApplications.isEmpty) {
+      setState(() {
+        _isLoadingService = true;
+        _errorService = null;
+      });
+    }
     try {
       final list = await _client.getVendorApplications(status: _filterService);
       if (mounted) {
         setState(() {
           _serviceApplications = list;
+          _errorService = null;
           _isLoadingService = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorService = e.toString().replaceAll('Exception: ', '');
+          if (_serviceApplications.isEmpty) {
+            _errorService = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoadingService = false;
         });
       }
     }
   }
 
-  Future<void> _loadCategorySuggestions() async {
-    setState(() {
-      _isLoadingSuggestions = true;
-      _errorSuggestions = null;
-    });
+  Future<void> _loadCategorySuggestions({bool silent = false}) async {
+    if (!silent && _suggestions.isEmpty) {
+      setState(() {
+        _isLoadingSuggestions = true;
+        _errorSuggestions = null;
+      });
+    }
     try {
       final list = await _client.getCategorySuggestions(status: _filterSuggestions);
       if (mounted) {
         setState(() {
           _suggestions = list;
+          _errorSuggestions = null;
           _isLoadingSuggestions = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorSuggestions = e.toString().replaceAll('Exception: ', '');
+          if (_suggestions.isEmpty) {
+            _errorSuggestions = e.toString().replaceAll('Exception: ', '');
+          }
           _isLoadingSuggestions = false;
         });
       }
     }
+  }
+
+  void _invalidateVendorReviewTopics() {
+    AdminSyncService.instance.invalidate(const [
+      AdminSyncTopic.vendorApplications,
+      AdminSyncTopic.dashboardMetrics,
+      AdminSyncTopic.servicesCategories,
+      AdminSyncTopic.notifications,
+    ]);
   }
 
   // ---------------------------------------------------------------------------
@@ -566,7 +602,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Global vendor registration $action successful.')),
         );
-        _loadGlobalRegistrations();
+        _invalidateVendorReviewTopics();
       }
     } catch (e) {
       if (mounted) {
@@ -708,7 +744,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Service qualification for "${app.businessName}" approved.')),
         );
-        _loadServiceApplications();
+        _invalidateVendorReviewTopics();
       }
     } catch (e) {
       if (mounted) {
@@ -751,7 +787,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.rejectVendorApplication(app.id, controller.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Application rejected.')));
-          _loadServiceApplications();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
@@ -794,7 +830,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.rejectVendorApplication(app.id, controller.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Qualification for "${app.businessName}" revoked.')));
-          _loadServiceApplications();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
@@ -825,7 +861,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.deleteVendorApplication(app.id);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Qualification record for "${app.businessName}" deleted.')));
-          _loadServiceApplications();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
@@ -866,7 +902,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.requestInfoVendorApplication(app.id, controller.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Information requested.')));
-          _loadServiceApplications();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
@@ -916,7 +952,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Suggestion "${sugg.name}" approved and promoted into catalog taxonomy.')),
           );
-          _loadCategorySuggestions();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
@@ -959,7 +995,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         await _client.rejectCategorySuggestion(sugg.id, notes: notesController.text.trim());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Suggestion rejected.')));
-          _loadCategorySuggestions();
+          _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {

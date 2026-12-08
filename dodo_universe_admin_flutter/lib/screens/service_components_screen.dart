@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
 import '../core/responsive.dart';
+import '../core/sync/admin_auto_refresh_mixin.dart';
+import '../core/sync/admin_sync_service.dart';
 import '../core/theme.dart';
 import '../widgets/admin_badge.dart';
 import '../widgets/empty_state_view.dart';
@@ -14,8 +16,19 @@ class ServiceComponentsScreen extends StatefulWidget {
   State<ServiceComponentsScreen> createState() => _ServiceComponentsScreenState();
 }
 
-class _ServiceComponentsScreenState extends State<ServiceComponentsScreen> {
+class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
+    with AdminAutoRefreshMixin {
   final _client = AdminApiClient();
+
+  @override
+  Set<AdminSyncTopic> get syncTopics => const {
+    AdminSyncTopic.serviceComponents,
+    AdminSyncTopic.servicesCategories,
+  };
+
+  @override
+  Future<void> onAutoRefresh({required bool silent}) =>
+      _loadData(silent: silent);
   List<Map<String, dynamic>> _components = [];
   List<ServiceCategoryItem> _services = [];
   bool _isLoading = true;
@@ -36,11 +49,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen> {
     super.dispose();
   }
 
-  Future<void> _loadData() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent && _components.isEmpty) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final comps = await _client.getServiceComponents();
@@ -49,13 +64,16 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen> {
         setState(() {
           _components = comps;
           _services = cats;
+          _error = null;
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          if (_components.isEmpty) {
+            _error = e.toString();
+          }
           _isLoading = false;
         });
       }
@@ -475,7 +493,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen> {
                         }
                         if (mounted) {
                           Navigator.pop(ctx);
-                          _loadData();
+                          AdminSyncService.instance.invalidate(const [
+                            AdminSyncTopic.serviceComponents,
+                          ]);
                         }
                       } catch (e) {
                         setDialogState(() {
@@ -1547,7 +1567,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen> {
             ),
           );
         }
-        _loadData();
+        AdminSyncService.instance.invalidate(const [
+          AdminSyncTopic.serviceComponents,
+        ]);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

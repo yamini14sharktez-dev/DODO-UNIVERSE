@@ -563,6 +563,7 @@ func (s *orderService) CreateAdditionalRequest(ctx context.Context, userID, orde
 		Message:          fmt.Sprintf("Incident reported on Order #%s: %s", shortID, req.Description),
 		Category:         notifCategory,
 		ActionType:       "order_tracking",
+		Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, notifCategory),
 		CreatedAt:        time.Now().UTC(),
 	})
 
@@ -610,6 +611,7 @@ func (s *orderService) ResolveAdditionalRequest(ctx context.Context, actorID, re
 			Message:          fmt.Sprintf("Vendor quoted $%.2f additional fee for incident resolution on Order #%s: %s. Please review and approve.", req.AdditionalFee, shortID, item.Description),
 			Category:         "customer",
 			ActionType:       "order_tracking",
+			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "customer"),
 			CreatedAt:        time.Now().UTC(),
 		})
 	} else if status == models.RequestStatusResolved {
@@ -626,6 +628,7 @@ func (s *orderService) ResolveAdditionalRequest(ctx context.Context, actorID, re
 			Message:          fmt.Sprintf("Incident on Order #%s has been resolved.", shortID),
 			Category:         "customer",
 			ActionType:       "order_tracking",
+			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "customer"),
 			CreatedAt:        time.Now().UTC(),
 		})
 	}
@@ -686,6 +689,7 @@ func (s *orderService) CustomerIncidentDecision(ctx context.Context, customerID,
 			Message:          fmt.Sprintf("Customer approved $%.2f additional fee for Order #%s.", item.AdditionalFee, shortID),
 			Category:         "vendor",
 			ActionType:       "order_tracking",
+			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "vendor"),
 			CreatedAt:        time.Now().UTC(),
 		})
 	} else if action == "DECLINE" {
@@ -699,6 +703,7 @@ func (s *orderService) CustomerIncidentDecision(ctx context.Context, customerID,
 			Message:          fmt.Sprintf("Customer declined additional fee for Order #%s.", shortID),
 			Category:         "vendor",
 			ActionType:       "order_tracking",
+			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "vendor"),
 			CreatedAt:        time.Now().UTC(),
 		})
 	} else {

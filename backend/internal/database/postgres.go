@@ -46,6 +46,11 @@ func NewPostgresStore(databaseURL string) (*PostgresStore, error) {
 	return &PostgresStore{db: db}, nil
 }
 
+// DB returns the underlying *sql.DB connection pool for specialized repositories.
+func (p *PostgresStore) DB() *sql.DB {
+	return p.db
+}
+
 func (p *PostgresStore) Users() UserRepository {
 	return &pgUserRepo{db: p.db, tx: p.tx}
 }
@@ -277,6 +282,21 @@ func (r *pgUserRepo) GetCustomerAddress(ctx context.Context, customerID, address
 	return &a, nil
 }
 
+func (r *pgUserRepo) runAddressTx(ctx context.Context, fn func(q queryExec) error) error {
+	if r.tx != nil {
+		return fn(r.tx)
+	}
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
 func (r *pgUserRepo) CreateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
 	if addr.ID == uuid.Nil {
 		addr.ID = uuid.New()
@@ -285,47 +305,81 @@ func (r *pgUserRepo) CreateCustomerAddress(ctx context.Context, addr *models.Cus
 	addr.CreatedAt = now
 	addr.UpdatedAt = now
 
-	if addr.IsDefault {
-		_, _ = getExec(r.db, r.tx).ExecContext(ctx, `
-			UPDATE public.customer_addresses SET is_default = FALSE WHERE user_id = $1
-		`, addr.UserID)
-	}
+	return r.runAddressTx(ctx, func(q queryExec) error {
+		if addr.IsDefault {
+			if _, err := q.ExecContext(ctx, `
+				UPDATE public.customer_addresses SET is_default = FALSE, updated_at = $2 WHERE user_id = $1 AND is_default = TRUE
+			`, addr.UserID, now); err != nil {
+				return err
+			}
+		}
 
-	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
-		INSERT INTO public.customer_addresses (id, user_id, label, full_address, landmark, city, postal_code, latitude, longitude, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-	`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.CreatedAt, addr.UpdatedAt)
-	return err
+		_, err := q.ExecContext(ctx, `
+			INSERT INTO public.customer_addresses (id, user_id, label, full_address, landmark, city, postal_code, latitude, longitude, is_default, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12)
+		`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.CreatedAt, addr.UpdatedAt)
+		return err
+	})
 }
 
 func (r *pgUserRepo) UpdateCustomerAddress(ctx context.Context, addr *models.CustomerAddress) error {
 	addr.UpdatedAt = time.Now().UTC()
-	if addr.IsDefault {
-		_, _ = getExec(r.db, r.tx).ExecContext(ctx, `
-			UPDATE public.customer_addresses SET is_default = FALSE WHERE user_id = $1 AND id != $2
-		`, addr.UserID, addr.ID)
-	}
+	return r.runAddressTx(ctx, func(q queryExec) error {
+		if addr.IsDefault {
+			if _, err := q.ExecContext(ctx, `
+				UPDATE public.customer_addresses SET is_default = FALSE, updated_at = $3 WHERE user_id = $1 AND id != $2 AND is_default = TRUE
+			`, addr.UserID, addr.ID, addr.UpdatedAt); err != nil {
+				return err
+			}
+		}
 
-	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
-		UPDATE public.customer_addresses
-		SET label = $3, full_address = $4, landmark = $5, city = $6, postal_code = $7, latitude = $8, longitude = $9, is_default = $10, updated_at = $11
-		WHERE id = $1 AND user_id = $2
-	`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.UpdatedAt)
-	return err
+		res, err := q.ExecContext(ctx, `
+			UPDATE public.customer_addresses
+			SET label = $3, full_address = $4, landmark = NULLIF($5, ''), city = $6, postal_code = $7, latitude = $8, longitude = $9, is_default = $10, updated_at = $11
+			WHERE id = $1 AND user_id = $2
+		`, addr.ID, addr.UserID, addr.Label, addr.FullAddress, addr.Landmark, addr.City, addr.PostalCode, addr.Latitude, addr.Longitude, addr.IsDefault, addr.UpdatedAt)
+		if err != nil {
+			return err
+		}
+		affected, err := res.RowsAffected()
+		if err == nil && affected == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 func (r *pgUserRepo) DeleteCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
-	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
+	res, err := getExec(r.db, r.tx).ExecContext(ctx, `
 		DELETE FROM public.customer_addresses WHERE id = $1 AND user_id = $2
 	`, addressID, customerID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err == nil && affected == 0 {
+		return ErrNotFound
+	}
 	return err
 }
 
 func (r *pgUserRepo) SetDefaultCustomerAddress(ctx context.Context, customerID, addressID uuid.UUID) error {
-	_, err := getExec(r.db, r.tx).ExecContext(ctx, `
-		UPDATE public.customer_addresses SET is_default = (id = $1) WHERE user_id = $2
-	`, addressID, customerID)
-	return err
+	return r.runAddressTx(ctx, func(q queryExec) error {
+		var exists int
+		if err := q.QueryRowContext(ctx, `
+			SELECT 1 FROM public.customer_addresses WHERE id = $1 AND user_id = $2
+		`, addressID, customerID).Scan(&exists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		now := time.Now().UTC()
+		_, err := q.ExecContext(ctx, `
+			UPDATE public.customer_addresses SET is_default = (id = $1), updated_at = $3 WHERE user_id = $2
+		`, addressID, customerID, now)
+		return err
+	})
 }
 
 // -----------------------------------------------------------------------------

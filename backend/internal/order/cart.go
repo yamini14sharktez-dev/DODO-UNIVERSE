@@ -32,8 +32,15 @@ type PriceLineItem struct {
 type ItemizedPriceBreakdown struct {
 	ListingID         uuid.UUID          `json:"listing_id"`
 	ListingTitle      string             `json:"listing_title"`
-	VendorID          uuid.UUID          `json:"vendor_id"`
-	Quantity          float64            `json:"quantity"`
+	ListingImage      string             `json:"listing_image,omitempty"`
+	ListingImages      []string           `json:"listing_images,omitempty"`
+	VendorID           uuid.UUID          `json:"vendor_id"`
+	VendorCategoryID   *uuid.UUID         `json:"vendor_category_id,omitempty"`
+	VendorCategoryName string             `json:"vendor_category_name,omitempty"`
+	VendorCategoryPath string             `json:"vendor_category_path,omitempty"`
+	Quantity           float64            `json:"quantity"`
+	PricingUnit       string             `json:"pricing_unit,omitempty"`
+	UnitPrice         float64            `json:"unit_price,omitempty"`
 	BaseMaterialPrice float64            `json:"base_material_price"`
 	ComponentCosts    map[string]float64 `json:"component_costs"` // slug -> cost
 	Surcharges        map[string]float64 `json:"surcharges"`
@@ -102,11 +109,23 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 		return nil, fmt.Errorf("listing not found: %w", err)
 	}
 
+	var primaryImg string
+	if len(listing.Images) > 0 {
+		primaryImg = listing.Images[0]
+	}
+	vcID, vcName, vcPath := s.resolveVendorCategorySnapshot(ctx, listing)
 	breakdown := &ItemizedPriceBreakdown{
-		ListingID:         listing.ID,
-		ListingTitle:      listing.Title,
-		VendorID:          listing.VendorID,
-		Quantity:          item.Quantity,
+		ListingID:          listing.ID,
+		ListingTitle:       listing.Title,
+		ListingImage:       primaryImg,
+		ListingImages:      listing.Images,
+		VendorID:           listing.VendorID,
+		VendorCategoryID:   vcID,
+		VendorCategoryName: vcName,
+		VendorCategoryPath: vcPath,
+		Quantity:           item.Quantity,
+		PricingUnit:       listing.PricingUnit,
+		UnitPrice:         listing.UnitPrice,
 		ComponentCosts:    make(map[string]float64),
 		Surcharges:        make(map[string]float64),
 		BaseMaterialPrice: listing.UnitPrice * item.Quantity,
@@ -395,19 +414,53 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 // Checkout Splitting & Frozen Snapshot Engine
 // -----------------------------------------------------------------------------
 
+func extractDeliveryAddressText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var asStr string
+	if err := json.Unmarshal(raw, &asStr); err == nil && strings.TrimSpace(asStr) != "" {
+		return strings.TrimSpace(asStr)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return ""
+	}
+	for _, k := range []string{"full_address", "address_line1", "address"} {
+		if v, ok := m[k]; ok {
+			if s := strings.TrimSpace(fmt.Sprintf("%v", v)); s != "" && s != "<nil>" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID, req *CheckoutRequest) (*CheckoutResponse, error) {
 	if len(req.Items) == 0 {
 		return nil, errors.New("cannot checkout with an empty cart")
 	}
 
+	checkoutAddr := extractDeliveryAddressText(req.DeliveryAddress)
+
 	// 1. Revalidate all cart items
 	quoteReqs := make([]*CartItemQuoteRequest, len(req.Items))
 	for i, it := range req.Items {
+		inputs := make(map[string]any, len(it.CustomerInputs)+1)
+		for k, v := range it.CustomerInputs {
+			inputs[k] = v
+		}
+		if checkoutAddr != "" {
+			if cur, ok := inputs["delivery_address"]; !ok || strings.TrimSpace(fmt.Sprintf("%v", cur)) == "" {
+				inputs["delivery_address"] = checkoutAddr
+			}
+		}
+		it.CustomerInputs = inputs
 		quoteReqs[i] = &CartItemQuoteRequest{
 			ListingID:            it.ListingID,
 			Quantity:             it.Quantity,
 			SelectedComponentIDs: it.SelectedComponentIDs,
-			CustomerInputs:       it.CustomerInputs,
+			CustomerInputs:       inputs,
 			DeliveryDistanceKM:   it.DeliveryDistanceKM,
 		}
 	}
@@ -479,6 +532,8 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 
 		subOrderID := uuid.New()
 
+		selectedMethod := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+
 		// Build Configuration Snapshot
 		snapshotData := map[string]interface{}{
 			"snapshot_version":  1,
@@ -486,7 +541,6 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 			"vendor_id":         vendorID.String(),
 			"customer_id":       customerID.String(),
 			"payment_reference": payRef,
-			"payment_status":    "paid",
 			"delivery_address":  req.DeliveryAddress,
 			"items":             vg.quotes,
 			"frozen_rules": map[string]interface{}{
@@ -495,11 +549,17 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 				"guaranteed_sla":  "48_hours",
 			},
 		}
+		if selectedMethod != "" {
+			snapshotData["payment_method"] = selectedMethod
+		}
 		snapshotJSON, _ := json.Marshal(snapshotData)
 
 		orderDetails := map[string]interface{}{
 			"customer_notes": req.CustomerNotes,
 			"item_count":     len(vg.items),
+		}
+		if selectedMethod != "" {
+			orderDetails["payment_method"] = selectedMethod
 		}
 		detailsJSON, _ := json.Marshal(orderDetails)
 

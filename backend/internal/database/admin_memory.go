@@ -2,7 +2,9 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +28,9 @@ type memoryAdminRepo struct {
 	requests      map[uuid.UUID]*models.QuotationRequest
 	payments      map[uuid.UUID]*models.PaymentRecord
 	commissions   map[uuid.UUID]*models.CommissionRule
+	banners       map[uuid.UUID]*models.PromotionalBanner
+	homeSections  map[string][]*models.HomeServiceSectionItem
+	notifications []*models.AdminNotification
 	settings      map[string]interface{}
 	store         *MemoryStore
 }
@@ -66,10 +71,13 @@ func (m *MemoryStore) Admin() AdminRepository {
 			requests:      make(map[uuid.UUID]*models.QuotationRequest),
 			payments:      make(map[uuid.UUID]*models.PaymentRecord),
 			commissions:   make(map[uuid.UUID]*models.CommissionRule),
+			banners:       make(map[uuid.UUID]*models.PromotionalBanner),
+			homeSections:  make(map[string][]*models.HomeServiceSectionItem),
 			settings: map[string]interface{}{
 				"platform_maintenance_mode": map[string]interface{}{"enabled": false, "message": "Scheduled maintenance in progress"},
 				"default_commission_rate":   map[string]interface{}{"percent": 10.0, "fixed_fee": 0.0},
 				"allowed_upload_formats":    map[string]interface{}{"images": []string{"jpg", "jpeg", "png", "webp"}, "documents": []string{"pdf", "doc", "docx"}},
+				models.BannerCarouselConfigSettingKey: models.DefaultBannerCarouselConfig(),
 			},
 			store: m,
 		}
@@ -189,7 +197,7 @@ func (r *memoryAdminRepo) GetDashboardMetrics(ctx context.Context) (*models.Admi
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	var activeV, pendV, pendOrd, compOrd, cancOrd int64
+	var activeV, pendV, pendOrd, compOrd, cancOrd, unreadNotifs int64
 	for _, va := range r.vendorApps {
 		if va.Status == "approved" {
 			activeV++
@@ -206,6 +214,11 @@ func (r *memoryAdminRepo) GetDashboardMetrics(ctx context.Context) (*models.Admi
 			cancOrd++
 		}
 	}
+	for _, n := range r.notifications {
+		if n != nil && !n.IsRead {
+			unreadNotifs++
+		}
+	}
 
 	return &models.AdminDashboardMetrics{
 		TotalPeople:               int64(len(r.store.users)),
@@ -219,6 +232,7 @@ func (r *memoryAdminRepo) GetDashboardMetrics(ctx context.Context) (*models.Admi
 		CompletedOrders:           compOrd,
 		CancelledOrders:           cancOrd,
 		PendingQuoteRequests:      int64(len(r.requests)),
+		UnreadNotifications:       unreadNotifs,
 		TotalPaymentVolume:        0,
 		RecentActivity:            r.auditLogs,
 	}, nil
@@ -335,7 +349,9 @@ func (r *memoryAdminRepo) ListCategories(ctx context.Context) ([]*models.Service
 	defer r.mu.RUnlock()
 	var list []*models.ServiceCategory
 	for _, c := range r.categories {
-		list = append(list, c)
+		if c.DeletedAt == nil {
+			list = append(list, c)
+		}
 	}
 	return list, nil
 }
@@ -420,6 +436,183 @@ func (r *memoryAdminRepo) DeleteCategory(ctx context.Context, id uuid.UUID) erro
 	defer r.mu.Unlock()
 	delete(r.categories, id)
 	return nil
+}
+
+func (r *memoryAdminRepo) collectSubtreeIDsLocked(rootID uuid.UUID) map[uuid.UUID]bool {
+	ids := map[uuid.UUID]bool{rootID: true}
+	changed := true
+	for changed {
+		changed = false
+		for _, c := range r.categories {
+			if c.ParentID != nil && ids[*c.ParentID] && !ids[c.ID] {
+				ids[c.ID] = true
+				changed = true
+			}
+		}
+	}
+	return ids
+}
+
+func (r *memoryAdminRepo) ArchiveMainService(ctx context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cat, ok := r.categories[id]
+	if !ok || cat.ParentID != nil || cat.DeletedAt != nil {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	cat.ArchivedAt = &now
+	cat.UpdatedAt = now
+	return nil
+}
+
+func (r *memoryAdminRepo) RestoreMainService(ctx context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cat, ok := r.categories[id]
+	if !ok || cat.ParentID != nil || cat.DeletedAt != nil {
+		return ErrNotFound
+	}
+	cat.ArchivedAt = nil
+	cat.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+func (r *memoryAdminRepo) computeDeleteImpactLocked(id uuid.UUID, requireRoot bool) (*models.CategoryDeleteImpact, error) {
+	cat, ok := r.categories[id]
+	if !ok || cat.DeletedAt != nil {
+		return nil, ErrNotFound
+	}
+	if requireRoot && cat.ParentID != nil {
+		return nil, fmt.Errorf("only root Main Services can be permanently deleted here")
+	}
+	subtree := r.collectSubtreeIDsLocked(id)
+	impact := &models.CategoryDeleteImpact{
+		CategoryID:   id,
+		CategoryName: cat.Name,
+	}
+	for cid := range subtree {
+		if cid == id {
+			continue
+		}
+		if c, exists := r.categories[cid]; exists && c.DeletedAt == nil {
+			if (c.CategoryType == "container" || c.CategoryType == "category_only") && !c.AllowListings {
+				impact.SubcategoriesCount++
+			} else {
+				impact.PredefinedCount++
+			}
+		}
+	}
+	listingIDs := map[uuid.UUID]bool{}
+	for _, pl := range r.listings {
+		if subtree[pl.CategoryID] {
+			impact.VendorListingsCount++
+			listingIDs[pl.ID] = true
+		}
+	}
+	for _, va := range r.vendorApps {
+		if va.CategoryID != nil && subtree[*va.CategoryID] {
+			impact.VendorAppsCount++
+		}
+	}
+	for _, o := range r.orders {
+		matched := o.ListingID != nil && listingIDs[*o.ListingID]
+		if !matched && len(o.OrderDetails) > 0 {
+			var det map[string]interface{}
+			if err := json.Unmarshal(o.OrderDetails, &det); err == nil {
+				if cidStr, ok := det["category_id"].(string); ok {
+					if parsedCID, parseErr := uuid.Parse(cidStr); parseErr == nil && subtree[parsedCID] {
+						matched = true
+					}
+				}
+			}
+		}
+		if matched {
+			impact.OrdersCount++
+			if o.OrderType == "service_booking" {
+				impact.BookingsCount++
+			}
+		}
+	}
+	for _, f := range r.forms {
+		if f.CategoryID != nil && subtree[*f.CategoryID] {
+			impact.FormDefinitions++
+		}
+	}
+	impact.HasBusinessRecords = impact.VendorListingsCount > 0 || impact.VendorAppsCount > 0 || impact.OrdersCount > 0
+	if impact.HasBusinessRecords {
+		impact.DeletionMode = "soft_delete"
+	} else {
+		impact.DeletionMode = "physical"
+	}
+	return impact, nil
+}
+
+func (r *memoryAdminRepo) GetCategoryDeleteImpact(ctx context.Context, id uuid.UUID) (*models.CategoryDeleteImpact, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.computeDeleteImpactLocked(id, false)
+}
+
+func (r *memoryAdminRepo) PermanentDeleteMainService(ctx context.Context, id uuid.UUID, adminID *uuid.UUID, reason string) (*models.PermanentDeleteResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	impact, err := r.computeDeleteImpactLocked(id, true)
+	if err != nil {
+		return nil, err
+	}
+	subtree := r.collectSubtreeIDsLocked(id)
+	now := time.Now().UTC()
+	res := &models.PermanentDeleteResult{
+		CategoryID:   id,
+		CategoryName: impact.CategoryName,
+		Mode:         impact.DeletionMode,
+		Impact:       impact,
+	}
+	if impact.HasBusinessRecords {
+		for cid := range subtree {
+			if c, exists := r.categories[cid]; exists {
+				c.DeletedAt = &now
+				c.IsActive = false
+				c.ArchivedAt = nil
+				c.DeletedBy = adminID
+				c.DeletionReason = reason
+				c.UpdatedAt = now
+			}
+		}
+		for _, pl := range r.listings {
+			if subtree[pl.CategoryID] {
+				pl.IsActive = false
+				pl.UpdatedAt = now
+			}
+		}
+	} else {
+		for cid := range subtree {
+			if c, exists := r.categories[cid]; exists && c.IconURL != "" {
+				res.ExclusiveImageURLs = append(res.ExclusiveImageURLs, c.IconURL)
+			}
+			delete(r.categories, cid)
+		}
+	}
+	details, _ := json.Marshal(map[string]interface{}{
+		"main_service_id":   id.String(),
+		"main_service_name": impact.CategoryName,
+		"deletion_mode":     res.Mode,
+		"reason":            reason,
+		"impact":            impact,
+	})
+	r.auditLogs = append(r.auditLogs, &models.AuditLog{
+		ID:         uuid.New(),
+		AdminID:    adminID,
+		AdminName:  "Admin",
+		AdminRole:  "super_admin",
+		Action:     "permanent_delete_main_service",
+		EntityType: "service_category",
+		EntityID:   id.String(),
+		NewValues:  details,
+		CreatedAt:  now,
+	})
+	return res, nil
 }
 
 func (r *memoryAdminRepo) ListFormDefinitions(ctx context.Context) ([]*models.FormDefinition, error) {
@@ -566,6 +759,11 @@ func (r *memoryAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, listi
 		listing.CreatedAt = existing.CreatedAt
 		listing.UpdatedAt = time.Now().UTC()
 		r.listings[id] = listing
+		if memVendor != nil {
+			memVendor.mu.Lock()
+			memVendor.listings[id] = listing
+			memVendor.mu.Unlock()
+		}
 		return nil
 	}
 	return ErrNotFound
@@ -607,6 +805,19 @@ func (r *memoryAdminRepo) RemoveListingImage(ctx context.Context, id uuid.UUID, 
 			}
 		}
 		l.Images = updated
+		l.UpdatedAt = time.Now().UTC()
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (r *memoryAdminRepo) ReorderListingImages(ctx context.Context, id uuid.UUID, images []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l, ok := r.listings[id]; ok {
+		cp := make([]string, len(images))
+		copy(cp, images)
+		l.Images = cp
 		l.UpdatedAt = time.Now().UTC()
 		return nil
 	}
@@ -835,15 +1046,49 @@ func (r *memoryAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.
 }
 
 func (r *memoryAdminRepo) ListNotifications(ctx context.Context, limit, offset int) ([]*models.AdminNotification, int64, error) {
-	return []*models.AdminNotification{}, 0, nil
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	total := int64(len(r.notifications))
+	if offset >= len(r.notifications) {
+		return []*models.AdminNotification{}, total, nil
+	}
+	end := len(r.notifications)
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	out := make([]*models.AdminNotification, 0, end-offset)
+	for _, n := range r.notifications[offset:end] {
+		cp := *n
+		out = append(out, &cp)
+	}
+	return out, total, nil
 }
 
 func (r *memoryAdminRepo) CreateNotification(ctx context.Context, notif *models.AdminNotification) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *notif
+	if cp.ID == uuid.Nil {
+		cp.ID = uuid.New()
+	}
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = time.Now().UTC()
+	}
+	r.notifications = append([]*models.AdminNotification{&cp}, r.notifications...)
+	notif.ID = cp.ID
 	return nil
 }
 
 func (r *memoryAdminRepo) MarkNotificationRead(ctx context.Context, id uuid.UUID) error {
-	return nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, n := range r.notifications {
+		if n.ID == id {
+			n.IsRead = true
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (r *memoryAdminRepo) ListListingUpdateRequests(ctx context.Context, status string, limit, offset int) ([]*models.ListingUpdateRequest, int64, error) {
@@ -855,5 +1100,243 @@ func (r *memoryAdminRepo) GetListingUpdateRequest(ctx context.Context, id uuid.U
 }
 
 func (r *memoryAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UUID, status, adminNotes string, adminID uuid.UUID) error {
+	return nil
+}
+
+// -----------------------------------------------------------------------------
+// 15. Promotional Banners
+// -----------------------------------------------------------------------------
+
+func clonePromotionalBanner(src *models.PromotionalBanner) *models.PromotionalBanner {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.DestinationCategoryID != nil {
+		v := *src.DestinationCategoryID
+		cp.DestinationCategoryID = &v
+	}
+	if src.StartsAt != nil {
+		v := *src.StartsAt
+		cp.StartsAt = &v
+	}
+	if src.EndsAt != nil {
+		v := *src.EndsAt
+		cp.EndsAt = &v
+	}
+	if src.CreatedBy != nil {
+		v := *src.CreatedBy
+		cp.CreatedBy = &v
+	}
+	if src.UpdatedBy != nil {
+		v := *src.UpdatedBy
+		cp.UpdatedBy = &v
+	}
+	if src.DeletedAt != nil {
+		v := *src.DeletedAt
+		cp.DeletedAt = &v
+	}
+	return &cp
+}
+
+func (r *memoryAdminRepo) ListPromotionalBanners(ctx context.Context, includeInactive bool) ([]*models.PromotionalBanner, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var out []*models.PromotionalBanner
+	for _, b := range r.banners {
+		if b.DeletedAt != nil {
+			continue
+		}
+		if !includeInactive && (!b.IsActive || !b.IsPublished) {
+			continue
+		}
+		cp := clonePromotionalBanner(b)
+		if cp.DestinationCategoryID != nil {
+			if c, ok := r.categories[*cp.DestinationCategoryID]; ok && c.DeletedAt == nil {
+				cp.DestinationCategoryName = c.Name
+			}
+		}
+		out = append(out, cp)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].DisplayOrder != out[j].DisplayOrder {
+			return out[i].DisplayOrder < out[j].DisplayOrder
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+func (r *memoryAdminRepo) GetPromotionalBanner(ctx context.Context, id uuid.UUID) (*models.PromotionalBanner, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	b, ok := r.banners[id]
+	if !ok || b.DeletedAt != nil {
+		return nil, ErrNotFound
+	}
+	cp := clonePromotionalBanner(b)
+	if cp.DestinationCategoryID != nil {
+		if c, ok := r.categories[*cp.DestinationCategoryID]; ok && c.DeletedAt == nil {
+			cp.DestinationCategoryName = c.Name
+		}
+	}
+	return cp, nil
+}
+
+func (r *memoryAdminRepo) CreatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.banners == nil {
+		r.banners = make(map[uuid.UUID]*models.PromotionalBanner)
+	}
+	if banner.ID == uuid.Nil {
+		banner.ID = uuid.New()
+	}
+	now := time.Now().UTC()
+	banner.CreatedAt = now
+	banner.UpdatedAt = now
+	r.banners[banner.ID] = clonePromotionalBanner(banner)
+	return nil
+}
+
+func (r *memoryAdminRepo) UpdatePromotionalBanner(ctx context.Context, banner *models.PromotionalBanner) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.banners[banner.ID]
+	if !ok || existing.DeletedAt != nil {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	banner.CreatedAt = existing.CreatedAt
+	banner.CreatedBy = existing.CreatedBy
+	banner.UpdatedAt = now
+	r.banners[banner.ID] = clonePromotionalBanner(banner)
+	return nil
+}
+
+func (r *memoryAdminRepo) SoftDeletePromotionalBanner(ctx context.Context, id uuid.UUID, adminID *uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.banners[id]
+	if !ok || existing.DeletedAt != nil {
+		return ErrNotFound
+	}
+	now := time.Now().UTC()
+	existing.IsActive = false
+	existing.IsPublished = false
+	existing.DeletedAt = &now
+	existing.UpdatedAt = now
+	if adminID != nil {
+		v := *adminID
+		existing.UpdatedBy = &v
+	}
+	return nil
+}
+
+func (r *memoryAdminRepo) CountActiveImageURLReferences(ctx context.Context, imageURL string, excludeBannerID *uuid.UUID) (int64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	trimmed := strings.TrimSpace(imageURL)
+	if trimmed == "" {
+		return 0, nil
+	}
+	var count int64
+	for id, b := range r.banners {
+		if b.DeletedAt != nil {
+			continue
+		}
+		if excludeBannerID != nil && id == *excludeBannerID {
+			continue
+		}
+		if strings.TrimSpace(b.ImageURL) == trimmed {
+			count++
+		}
+	}
+	for _, c := range r.categories {
+		if c.DeletedAt == nil && strings.TrimSpace(c.IconURL) == trimmed {
+			count++
+		}
+	}
+	for _, l := range r.listings {
+		if l.DeletedAt != nil {
+			continue
+		}
+		for _, img := range l.Images {
+			if strings.TrimSpace(img) == trimmed {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
+}
+
+func (r *memoryAdminRepo) ListHomeServiceSections(ctx context.Context, sectionType string) ([]*models.HomeServiceSectionItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]*models.HomeServiceSectionItem, 0)
+	for sec, items := range r.homeSections {
+		if sectionType != "" && sec != sectionType {
+			continue
+		}
+		for _, item := range items {
+			c, ok := r.categories[item.CategoryID]
+			if !ok || c.DeletedAt != nil {
+				continue
+			}
+			cp := *item
+			cp.Name = c.Name
+			cp.Slug = c.Slug
+			cp.IconURL = c.IconURL
+			cp.BookingRules = c.BookingRules
+			cp.CategoryActive = c.IsActive && c.ArchivedAt == nil && c.DeletedAt == nil
+			out = append(out, &cp)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].SectionType != out[j].SectionType {
+			return out[i].SectionType < out[j].SectionType
+		}
+		if out[i].DisplayOrder != out[j].DisplayOrder {
+			return out[i].DisplayOrder < out[j].DisplayOrder
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+func (r *memoryAdminRepo) ReplaceHomeServiceSection(ctx context.Context, sectionType string, items []*models.HomeServiceSectionItem) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.homeSections == nil {
+		r.homeSections = make(map[string][]*models.HomeServiceSectionItem)
+	}
+	now := time.Now().UTC()
+	stored := make([]*models.HomeServiceSectionItem, 0, len(items))
+	for i, it := range items {
+		id := it.ID
+		if id == uuid.Nil {
+			id = uuid.New()
+		}
+		cp := &models.HomeServiceSectionItem{
+			ID:           id,
+			SectionType:  sectionType,
+			CategoryID:   it.CategoryID,
+			DisplayOrder: i,
+			IsActive:     it.IsActive,
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		}
+		stored = append(stored, cp)
+	}
+	r.homeSections[sectionType] = stored
 	return nil
 }
