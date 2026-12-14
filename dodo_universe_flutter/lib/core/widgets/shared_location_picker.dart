@@ -272,16 +272,9 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
             margin: const EdgeInsets.only(top: 6),
             constraints: const BoxConstraints(maxHeight: 190),
             decoration: BoxDecoration(
-              color: AppTheme.surfaceWhite,
+              color: AppTheme.white,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppTheme.borderSubtle),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 3),
-                ),
-              ],
             ),
             child: ListView.separated(
               shrinkWrap: true,
@@ -360,9 +353,8 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
                             point: LatLng(_lat, _lng),
                             radius: _radiusKm * 1000,
                             useRadiusInMeter: true,
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.14),
-                            borderColor: AppTheme.primaryGreen,
+                            color: Colors.transparent,
+                            borderColor: AppTheme.black,
                             borderStrokeWidth: 2,
                           ),
                         ],
@@ -415,8 +407,9 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.92),
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.borderSubtle),
                       ),
                       child: Text(
                         _isReverseGeocoding
@@ -483,16 +476,19 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
 
   Widget _mapZoomButton(IconData icon, VoidCallback onTap) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(6),
-      elevation: 2,
+      color: AppTheme.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: const BorderSide(color: AppTheme.borderSubtle),
+      ),
+      elevation: 0,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: SizedBox(
           width: 30,
           height: 30,
-          child: Icon(icon, size: 18, color: AppTheme.textPrimary),
+          child: Icon(icon, size: 18, color: AppTheme.black),
         ),
       ),
     );

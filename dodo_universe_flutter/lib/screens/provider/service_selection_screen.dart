@@ -171,7 +171,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
               SizedBox(height: isMobileViewport ? 14 : 18),
 
               Text(
-                'Select Main Services to Offer:',
+                'Choose Categories You Want to Sell In',
                 style: TextStyle(
                   fontSize: isMobileViewport ? 14.5 : 16,
                   fontWeight: FontWeight.w700,
@@ -204,7 +204,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Text(
-                      'No active Main Services currently configured by the platform.',
+                      'No active business categories are available right now.',
                       style: TextStyle(color: AppTheme.textSecondary),
                     ),
                   ),
@@ -282,7 +282,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
           child: Container(height: 1, color: AppTheme.borderSubtle),
         ),
         title: const Text(
-          'Stage 2: Main Services',
+          'Business Categories',
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 16,
@@ -332,10 +332,6 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
               );
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh, color: AppTheme.textPrimary),
-            onPressed: _loadData,
-          ),
         ],
       ),
       body: bodyContent,
@@ -353,11 +349,9 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
         vertical: isCompactViewport ? 9 : 11,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1FBF6),
+        color: AppTheme.successBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: AppTheme.primaryGreen.withValues(alpha: 0.28),
-        ),
+        border: Border.all(color: AppTheme.successBorder),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -368,18 +362,15 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
               vertical: isCompactViewport ? 3 : 4,
             ),
             decoration: BoxDecoration(
-              color: AppTheme.primaryGreenLight,
+              color: AppTheme.successGreen,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: AppTheme.primaryGreen.withValues(alpha: 0.35),
-              ),
             ),
             child: Text(
-              'Global Vendor Approved',
+              'Verified Seller',
               style: TextStyle(
                 fontSize: isCompactViewport ? 10.5 : 11.5,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.primaryGreenDark,
+                color: AppTheme.white,
               ),
             ),
           );
@@ -451,19 +442,12 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
       constraints: const BoxConstraints(minHeight: 88),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isQualified ? AppTheme.primaryGreen : AppTheme.borderSubtle,
-          width: isQualified ? 1.5 : 1,
+          color: isQualified ? AppTheme.successBorder : AppTheme.borderSubtle,
+          width: isQualified ? 1.5 : 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -522,7 +506,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
       child: Center(
         child: Icon(
           CategoryVisuals.iconForName(serviceName),
-          color: const Color(0xFF7A869A),
+          color: AppTheme.black,
           size: 26,
         ),
       ),
@@ -569,19 +553,12 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isQualified ? AppTheme.primaryGreen : AppTheme.borderSubtle,
-          width: isQualified ? 1.5 : 1,
+          color: isQualified ? AppTheme.successBorder : AppTheme.borderSubtle,
+          width: isQualified ? 1.5 : 1.0,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -653,7 +630,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
           ),
           child: Icon(
             CategoryVisuals.iconForName(serviceName),
-            color: const Color(0xFF7A869A),
+            color: AppTheme.black,
             size: 26,
           ),
         ),
@@ -723,7 +700,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
           ),
           onPressed: onPressed,
           child: Text(
-            compact ? 'Manage' : 'Manage Products & Pricing',
+            compact ? 'Manage' : 'Manage Items',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: textStyle,
@@ -733,15 +710,13 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
     }
 
     if (status == 'not_applied' || status == 'draft') {
-      final label = status == 'draft'
-          ? (compact ? 'Continue' : 'Continue Application')
-          : 'Apply Now';
+      final label = status == 'draft' ? 'Continue' : 'Apply';
       return wrap(
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-            backgroundColor: const Color(0xFFF1FBF6),
-            foregroundColor: AppTheme.primaryGreenDark,
-            side: const BorderSide(color: AppTheme.primaryGreen),
+            backgroundColor: AppTheme.white,
+            foregroundColor: AppTheme.black,
+            side: const BorderSide(color: AppTheme.black, width: 1.5),
             minimumSize: Size(0, minHeight),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             padding:
@@ -776,7 +751,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
         ),
         onPressed: onPressed,
         child: Text(
-          compact ? 'View' : 'View Application',
+          compact ? 'View' : 'View Status',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: textStyle,
@@ -787,53 +762,53 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
 
   Widget _buildStatusBadge(String status, {bool compact = false}) {
     Color bg;
-    Color border;
     Color fg;
+    Color borderCol;
     String label;
 
     switch (status) {
       case 'draft':
-        bg = const Color(0xFFEFF6FF);
-        border = const Color(0xFFBFDBFE);
-        fg = const Color(0xFF1D4ED8);
-        label = 'Draft Incomplete';
+        bg = AppTheme.purpleBg;
+        fg = AppTheme.purpleAccent;
+        borderCol = AppTheme.borderSubtle;
+        label = 'Draft';
         break;
       case 'approved':
-        bg = AppTheme.primaryGreenLight;
-        border = AppTheme.primaryGreen.withValues(alpha: 0.35);
-        fg = AppTheme.primaryGreenDark;
-        label = 'Qualified';
+        bg = AppTheme.successBg;
+        fg = AppTheme.successGreen;
+        borderCol = AppTheme.successBorder;
+        label = 'Approved';
         break;
       case 'pending':
-        bg = const Color(0xFFFFFBEB);
-        border = const Color(0xFFFCD34D);
-        fg = const Color(0xFF92400E);
-        label = 'Pending';
+        bg = AppTheme.warningBg;
+        fg = AppTheme.warningAmber;
+        borderCol = AppTheme.warningBorder;
+        label = 'Waiting Approval';
         break;
       case 'under_review':
-        bg = const Color(0xFFFFFBEB);
-        border = const Color(0xFFFCD34D);
-        fg = const Color(0xFF92400E);
+        bg = AppTheme.infoBg;
+        fg = AppTheme.infoBlue;
+        borderCol = AppTheme.infoBorder;
         label = 'Under Review';
         break;
       case 'info_requested':
-        bg = const Color(0xFFFFF7ED);
-        border = const Color(0xFFFDBA74);
-        fg = const Color(0xFF9A3412);
-        label = 'Info Requested';
+        bg = AppTheme.warningBg;
+        fg = AppTheme.warningAmber;
+        borderCol = AppTheme.warningBorder;
+        label = 'Details Needed';
         break;
       case 'rejected':
-        bg = const Color(0xFFFEF2F2);
-        border = const Color(0xFFFCA5A5);
-        fg = const Color(0xFFB91C1C);
+        bg = AppTheme.errorBg;
+        fg = AppTheme.errorRed;
+        borderCol = AppTheme.errorBorder;
         label = 'Rejected';
         break;
       case 'not_applied':
       default:
         bg = AppTheme.surfaceMuted;
-        border = AppTheme.borderSubtle;
         fg = AppTheme.textSecondary;
-        label = 'Not Applied';
+        borderCol = AppTheme.borderSubtle;
+        label = 'Not Joined';
         break;
     }
 
@@ -845,7 +820,7 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
+        border: Border.all(color: borderCol, width: 1.0),
       ),
       child: Text(
         label,

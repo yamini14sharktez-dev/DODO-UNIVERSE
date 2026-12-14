@@ -222,15 +222,6 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadNotifications,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -254,10 +245,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(10)),
+                        decoration: BoxDecoration(color: AdminTheme.errorBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: AdminTheme.errorBorder)),
                         child: Text(
                           '$unreadCount new',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red.shade900),
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AdminTheme.error),
                         ),
                       ),
                     ],
@@ -352,49 +343,49 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                               final category = _categorizeNotification(item);
 
                               IconData icon = Icons.notifications_outlined;
-                              Color iconColor = AdminTheme.pine700;
-                              Color avatarBg = AdminTheme.pine50;
+                              Color iconColor = AdminTheme.info;
+                              Color avatarBg = AdminTheme.infoBg;
                               String categoryLabel = 'SYSTEM ALERT';
-                              Color categoryBg = Colors.grey.shade100;
-                              Color categoryFg = Colors.grey.shade800;
+                              Color categoryBg = AdminTheme.surfaceAlt;
+                              Color categoryFg = AdminTheme.textSecondary;
                               AdminModule? targetModule;
 
                               if (category == 'orders') {
                                 icon = Icons.receipt_long_outlined;
-                                iconColor = Colors.teal.shade800;
-                                avatarBg = Colors.teal.shade50;
+                                iconColor = AdminTheme.teal;
+                                avatarBg = AdminTheme.tealBg;
                                 categoryLabel = 'ORDER / BOOKING';
-                                categoryBg = Colors.teal.shade50;
-                                categoryFg = Colors.teal.shade900;
+                                categoryBg = AdminTheme.tealBg;
+                                categoryFg = AdminTheme.teal;
                                 targetModule = AdminModule.orders;
                               } else if (category == 'vendor') {
                                 icon = Icons.badge_outlined;
-                                iconColor = Colors.indigo.shade800;
-                                avatarBg = Colors.indigo.shade50;
+                                iconColor = AdminTheme.info;
+                                avatarBg = AdminTheme.infoBg;
                                 categoryLabel = 'VENDOR ONBOARDING';
-                                categoryBg = Colors.indigo.shade50;
-                                categoryFg = Colors.indigo.shade900;
+                                categoryBg = AdminTheme.infoBg;
+                                categoryFg = AdminTheme.info;
                                 targetModule = AdminModule.vendorApplications;
                               } else if (category == 'catalog') {
                                 icon = Icons.inventory_2_outlined;
-                                iconColor = Colors.amber.shade900;
-                                avatarBg = Colors.amber.shade50;
+                                iconColor = AdminTheme.warning;
+                                avatarBg = AdminTheme.warningBg;
                                 categoryLabel = 'CATALOG & LISTING';
-                                categoryBg = Colors.amber.shade50;
-                                categoryFg = Colors.amber.shade900;
+                                categoryBg = AdminTheme.warningBg;
+                                categoryFg = AdminTheme.warning;
                                 targetModule = AdminModule.listings;
                               } else if (category == 'finance') {
                                 icon = Icons.account_balance_wallet_outlined;
-                                iconColor = Colors.red.shade800;
-                                avatarBg = Colors.red.shade50;
+                                iconColor = AdminTheme.error;
+                                avatarBg = AdminTheme.errorBg;
                                 categoryLabel = 'FINANCE & ESCROW';
-                                categoryBg = Colors.red.shade50;
-                                categoryFg = Colors.red.shade900;
+                                categoryBg = AdminTheme.errorBg;
+                                categoryFg = AdminTheme.error;
                                 targetModule = AdminModule.paymentsCommission;
                               }
 
                               return Container(
-                                color: item.isRead ? Colors.transparent : Colors.amber.shade50.withValues(alpha: 0.3),
+                                color: item.isRead ? Colors.transparent : AdminTheme.infoBg,
                                 child: ListTile(
                                   onTap: () {
                                     if (!item.isRead) _markRead(item.id);
@@ -413,7 +404,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                         decoration: BoxDecoration(
                                           color: categoryBg,
                                           borderRadius: BorderRadius.circular(4),
-                                          border: Border.all(color: categoryFg.withOpacity(0.3)),
+                                          border: Border.all(color: categoryFg),
                                         ),
                                         child: Text(
                                           categoryLabel,
@@ -434,8 +425,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                       if (!item.isRead) ...[
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(color: Colors.red.shade100, borderRadius: BorderRadius.circular(4)),
-                                          child: Text('NEW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.red.shade900)),
+                                          decoration: BoxDecoration(color: AdminTheme.errorBg, borderRadius: BorderRadius.circular(4), border: Border.all(color: AdminTheme.errorBorder)),
+                                          child: const Text('NEW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AdminTheme.error)),
                                         ),
                                         const SizedBox(width: 8),
                                       ],
@@ -584,9 +575,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       label: Text(label),
       selected: isSelected,
       onSelected: (_) => setState(() => _filterType = value),
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

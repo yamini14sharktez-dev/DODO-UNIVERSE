@@ -113,7 +113,7 @@ void main() {
       expect(find.textContaining('Person Name'), findsWidgets);
       expect(find.textContaining('Brand / Trade Display Name'), findsWidgets);
       expect(find.textContaining('Business Constitution'), findsWidgets);
-      expect(find.textContaining('Operating Headquarters'), findsWidgets);
+      expect(find.textContaining('Shop Location & Delivery Area'), findsWidgets);
       expect(find.textContaining('Custom Field 11'), findsWidgets);
       expect(find.textContaining('KYC Document'), findsWidgets);
 

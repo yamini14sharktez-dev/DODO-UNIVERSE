@@ -743,6 +743,7 @@ type HomeServiceSectionItem struct {
 	CategoryActive bool            `json:"category_is_active"`
 	OptionCount    int             `json:"option_count"`
 	VendorCount    int             `json:"vendor_count"`
+	BookingCount   int             `json:"booking_count,omitempty"`
 	WithinRadius   *bool           `json:"within_radius,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
@@ -752,6 +753,7 @@ type HomeServiceSectionItem struct {
 type HomeServiceSectionsResponse struct {
 	OurServices      []*HomeServiceSectionItem `json:"our_services"`
 	PopularServices  []*HomeServiceSectionItem `json:"popular_services"`
+	PopularSource    string                    `json:"popular_source,omitempty"`
 	LocationVerified bool                      `json:"location_verified"`
 	LocationNotice   string                    `json:"location_notice,omitempty"`
 }

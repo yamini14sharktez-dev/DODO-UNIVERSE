@@ -131,6 +131,32 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     _debounceTimer = Timer(const Duration(milliseconds: 350), _calculateQuote);
   }
 
+  Map<String, dynamic> get _activeCustomerInputs {
+    final activeIds = <String>{};
+    for (final comp in _availableComponents) {
+      final compId = _componentId(comp);
+      final mode = _offeringMode(comp);
+      if (mode == 'NOT_OFFERED' || comp['is_offered'] == false) continue;
+      final isAlwaysOn = mode == 'INCLUDED_IN_BASE' ||
+          mode == 'CUSTOMER_ARRANGED' ||
+          comp['provision_mode'] == 'CUSTOMER_ARRANGED' ||
+          comp['is_mandatory'] == true;
+      if (isAlwaysOn || _selectedComponentIds.contains(compId)) {
+        activeIds.add(compId);
+      }
+    }
+    final filtered = <String, dynamic>{};
+    _customerInputs.forEach((k, v) {
+      for (final id in activeIds) {
+        if (k.startsWith('${id}_')) {
+          filtered[k] = v;
+          break;
+        }
+      }
+    });
+    return filtered;
+  }
+
   Future<void> _calculateQuote() async {
     final listingId = widget.listing['id']?.toString() ?? '';
     if (listingId.isEmpty) return;
@@ -145,7 +171,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         listingId: listingId,
         quantity: _quantity,
         selectedComponentIds: _selectedComponentIds.toList(),
-        customerInputs: _customerInputs,
+        customerInputs: _activeCustomerInputs,
         deliveryDistanceKm: _distanceKm,
       );
 
@@ -228,7 +254,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 content: Text(isBool
                     ? 'Please confirm: $label'
                     : 'Please fill required field: $label'),
-                backgroundColor: Colors.red.shade700,
+                backgroundColor: AppTheme.errorRed,
               ),
             );
             return false;
@@ -247,7 +273,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('$label must be at least $minLen characters'),
-                backgroundColor: Colors.red.shade700,
+                backgroundColor: AppTheme.errorRed,
               ),
             );
             return false;
@@ -256,7 +282,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('$label must be at most $maxLen characters'),
-                backgroundColor: Colors.red.shade700,
+                backgroundColor: AppTheme.errorRed,
               ),
             );
             return false;
@@ -267,7 +293,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text('Please enter a valid $label'),
-                    backgroundColor: Colors.red.shade700,
+                    backgroundColor: AppTheme.errorRed,
                   ),
                 );
                 return false;
@@ -304,7 +330,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       pricingUnit: pricingUnit,
       selectedComponentIds: Set.from(_selectedComponentIds),
       selectedComponents: selComps,
-      customerInputs: Map.from(_customerInputs),
+      customerInputs: _activeCustomerInputs,
       deliveryDistanceKm: _distanceKm,
       latestQuote: _liveQuote,
     );
@@ -476,17 +502,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           // Sticky Footer
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border:
-                  const Border(top: BorderSide(color: AppTheme.borderSubtle)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
-                ),
-              ],
+            decoration: const BoxDecoration(
+              color: AppTheme.white,
+              border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
             ),
             child: SafeArea(
               top: false,
@@ -733,10 +751,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: AppTheme.primaryGreenLight.withValues(alpha: 0.45),
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: AppTheme.primaryGreen.withValues(alpha: 0.4),
+            color: AppTheme.successBorder,
+            width: 1.2,
           ),
         ),
         child: Column(
@@ -752,7 +771,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         ? Icons.local_shipping_outlined
                         : Icons.check_circle_outline_rounded,
                     size: 20,
-                    color: AppTheme.primaryGreenDark,
+                    color: AppTheme.successGreen,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -773,9 +792,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                               ),
                             ),
                             _statusPill(
-                              'Included',
-                              AppTheme.primaryGreenLight,
-                              AppTheme.primaryGreenDark,
+                              'Included in Price',
+                              AppTheme.successBg,
+                              AppTheme.successGreen,
                             ),
                           ],
                         ),
@@ -826,9 +845,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: Colors.blue.shade50.withValues(alpha: 0.4),
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.blue.shade200),
+          border: Border.all(color: AppTheme.black),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -843,7 +862,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         ? Icons.local_shipping_outlined
                         : Icons.person_outline_rounded,
                     size: 20,
-                    color: Colors.blue.shade800,
+                    color: AppTheme.black,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -860,13 +879,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13.5,
-                                color: AppTheme.textPrimary,
+                                color: AppTheme.black,
                               ),
                             ),
                             _statusPill(
                               'Self-arranged',
-                              Colors.blue.shade100,
-                              Colors.blue.shade900,
+                              AppTheme.white,
+                              AppTheme.black,
                             ),
                           ],
                         ),
@@ -875,19 +894,19 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                           'You arrange $name directly (₹0 vendor fee).',
                           style: const TextStyle(
                             fontSize: 11.5,
-                            color: AppTheme.textSecondary,
+                            color: AppTheme.black,
                           ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
+                  const Text(
                     '₹0',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
-                      color: Colors.blue.shade900,
+                      color: AppTheme.black,
                     ),
                   ),
                 ],
@@ -933,69 +952,118 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isSelected
-            ? AppTheme.primaryGreen.withValues(alpha: 0.04)
-            : Colors.white,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
-          width: isSelected ? 1.5 : 1,
+          color: isSelected ? AppTheme.borderFocused : AppTheme.borderSubtle,
+          width: isSelected ? 1.5 : 1.0,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Material(
-            type: MaterialType.transparency,
-            child: CheckboxListTile(
-              value: isSelected,
-              activeColor: AppTheme.primaryGreen,
-              controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-              title: Row(
+          if (isMandatory)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                        color: isSelected
-                            ? AppTheme.primaryGreenDark
-                            : AppTheme.textPrimary,
-                      ),
-                    ),
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 18,
+                    color: AppTheme.infoBlue,
                   ),
-                  const SizedBox(width: 8),
-                  _statusPill(
-                    priceTag,
-                    isSelected
-                        ? AppTheme.primaryGreenLight
-                        : AppTheme.backgroundLight,
-                    isSelected
-                        ? AppTheme.primaryGreenDark
-                        : AppTheme.textPrimary,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            _statusPill(
+                              'Mandatory',
+                              AppTheme.infoBg,
+                              AppTheme.infoBlue,
+                            ),
+                            _statusPill(
+                              priceTag,
+                              AppTheme.surfaceMuted,
+                              AppTheme.textPrimary,
+                            ),
+                          ],
+                        ),
+                        if (desc.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            desc,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ],
               ),
-              subtitle: desc.isNotEmpty
-                  ? Text(
-                      desc,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.textSecondary,
+            )
+          else
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                value: isSelected,
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: AppTheme.textPrimary,
+                        ),
                       ),
-                    )
-                  : null,
-              onChanged: (val) =>
-                  _onComponentToggled(compId, val, isMandatory, offeringMode),
+                    ),
+                    const SizedBox(width: 8),
+                    _statusPill(
+                      priceTag,
+                      isSelected ? AppTheme.successBg : AppTheme.surfaceMuted,
+                      isSelected ? AppTheme.successGreen : AppTheme.textPrimary,
+                    ),
+                  ],
+                ),
+                subtitle: desc.isNotEmpty
+                    ? Text(
+                        desc,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      )
+                    : null,
+                onChanged: (val) =>
+                    _onComponentToggled(compId, val, isMandatory, offeringMode),
+              ),
             ),
-          ),
           if (isSelected && fields.isNotEmpty) ...[
             const Divider(height: 1, color: AppTheme.borderSubtle),
             Padding(
@@ -1068,7 +1136,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               : null,
           value: currentVal,
           dense: true,
-          activeThumbColor: AppTheme.primaryGreen,
           onChanged: (val) => _updateCustomerInput(compId, key, val),
         ),
       );
@@ -1275,7 +1342,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             const SizedBox(height: 6),
             Text(
               _quoteError!,
-              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade900),
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.black,
+              ),
             ),
           ],
           const Divider(height: 18, color: AppTheme.borderSubtle),

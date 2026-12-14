@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/auth/guest_auth_guard.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/header_location_and_search.dart';
@@ -195,6 +196,32 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     }
   }
 
+  Map<String, dynamic> get _activeCustomerInputs {
+    final activeIds = <String>{};
+    for (final comp in _availableComponents) {
+      final compId = _componentId(comp);
+      final mode = _offeringMode(comp);
+      if (mode == 'NOT_OFFERED' || comp['is_offered'] == false) continue;
+      final isAlwaysOn = mode == 'INCLUDED_IN_BASE' ||
+          mode == 'CUSTOMER_ARRANGED' ||
+          comp['provision_mode'] == 'CUSTOMER_ARRANGED' ||
+          comp['is_mandatory'] == true;
+      if (isAlwaysOn || _selectedComponentIds.contains(compId)) {
+        activeIds.add(compId);
+      }
+    }
+    final filtered = <String, dynamic>{};
+    _customerInputs.forEach((k, v) {
+      for (final id in activeIds) {
+        if (k.startsWith('${id}_')) {
+          filtered[k] = v;
+          break;
+        }
+      }
+    });
+    return filtered;
+  }
+
   double _componentEstimatedCost(Map<String, dynamic> comp) {
     final mode = _offeringMode(comp);
     if (mode == 'INCLUDED_IN_BASE' ||
@@ -331,6 +358,13 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
   }
 
   Future<void> _submitBooking() async {
+    if (!GuestAuthGuard.isAuthenticated()) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        actionDescription: 'book this service',
+      );
+      if (!ok || !mounted) return;
+    }
     final addressText = _addressCtrl.text.trim();
     if (addressText.isEmpty) {
       setState(() => _error = 'Service address is required');
@@ -374,6 +408,7 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
           'longitude': _selectedSavedAddress!['longitude'],
       };
 
+      final activeInputs = _activeCustomerInputs;
       final payload = <String, dynamic>{
         'vendor_id': vendorId,
         'listing_id': listingId,
@@ -385,7 +420,7 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
         'special_instructions': _notesCtrl.text.trim(),
         if (_selectedComponentIds.isNotEmpty)
           'selected_component_ids': _selectedComponentIds.toList(),
-        if (_customerInputs.isNotEmpty) 'customer_inputs': _customerInputs,
+        if (activeInputs.isNotEmpty) 'customer_inputs': activeInputs,
         if (_needsDistanceSlider) 'delivery_distance_km': _distanceKm,
       };
 
@@ -533,14 +568,11 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: _isSlotConflict
-                            ? Colors.amber.shade50
-                            : Colors.red.shade50,
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: _isSlotConflict
-                              ? Colors.amber.shade700
-                              : Colors.red.shade300,
+                          color: AppTheme.black,
+                          width: 1.5,
                         ),
                       ),
                       child: Row(
@@ -549,19 +581,15 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
                             _isSlotConflict
                                 ? Icons.event_busy_rounded
                                 : Icons.error_outline_rounded,
-                            color: _isSlotConflict
-                                ? Colors.amber.shade900
-                                : AppTheme.errorRed,
+                            color: AppTheme.black,
                             size: 18,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               _error!,
-                              style: TextStyle(
-                                color: _isSlotConflict
-                                    ? Colors.amber.shade900
-                                    : AppTheme.errorRed,
+                              style: const TextStyle(
+                                color: AppTheme.black,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -816,10 +844,11 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryGreenLight.withValues(alpha: 0.45),
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AppTheme.primaryGreen.withValues(alpha: 0.3),
+                        color: AppTheme.black,
+                        width: 1.5,
                       ),
                     ),
                     child: Column(
@@ -907,17 +936,9 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
           // Sticky Footer
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border:
-                  const Border(top: BorderSide(color: AppTheme.borderSubtle)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, -2),
-                ),
-              ],
+            decoration: const BoxDecoration(
+              color: AppTheme.white,
+              border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
             ),
             child: SafeArea(
               top: false,
@@ -980,11 +1001,13 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
       return const SizedBox.shrink();
     }
 
+    final isMandatory = comp['is_mandatory'] == true;
     final isIncluded = mode == 'INCLUDED_IN_BASE';
     final isCustomerArranged = mode == 'CUSTOMER_ARRANGED' ||
         comp['provision_mode'] == 'CUSTOMER_ARRANGED';
     final isSelected = isIncluded ||
         isCustomerArranged ||
+        isMandatory ||
         _selectedComponentIds.contains(compId);
 
     final allFields = (comp['requirement_fields'] as List? ?? [])
@@ -1001,22 +1024,18 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     }).toList();
 
     if (isIncluded || isCustomerArranged) {
-      final pillBg =
-          isIncluded ? AppTheme.primaryGreenLight : Colors.blue.shade100;
+      final pillBg = isIncluded ? AppTheme.successBg : AppTheme.surfaceMuted;
       final pillFg =
-          isIncluded ? AppTheme.primaryGreenDark : Colors.blue.shade900;
+          isIncluded ? AppTheme.successGreen : AppTheme.textSecondary;
       return Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: isIncluded
-              ? AppTheme.primaryGreenLight.withValues(alpha: 0.4)
-              : Colors.blue.shade50.withValues(alpha: 0.4),
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isIncluded
-                ? AppTheme.primaryGreen.withValues(alpha: 0.35)
-                : Colors.blue.shade200,
+            color: isIncluded ? AppTheme.successBorder : AppTheme.borderSubtle,
+            width: 1.0,
           ),
         ),
         child: Column(
@@ -1043,6 +1062,7 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
                         decoration: BoxDecoration(
                           color: pillBg,
                           borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: AppTheme.black),
                         ),
                         child: Text(
                           isIncluded ? 'Included' : 'Self-arranged',
@@ -1056,12 +1076,12 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
                     ],
                   ),
                 ),
-                Text(
+                const Text(
                   '₹0',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 12.5,
-                    color: pillFg,
+                    color: AppTheme.black,
                   ),
                 ),
               ],
@@ -1082,74 +1102,144 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: isSelected
-            ? AppTheme.primaryGreen.withValues(alpha: 0.04)
-            : Colors.white,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isSelected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
+          color: isSelected ? AppTheme.borderFocused : AppTheme.borderSubtle,
+          width: isSelected ? 1.5 : 1.0,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Material(
-            type: MaterialType.transparency,
-            child: CheckboxListTile(
-              value: isSelected,
-              activeColor: AppTheme.primaryGreen,
-              controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-              title: Row(
+          if (isMandatory)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                    ),
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 18,
+                    color: AppTheme.infoBlue,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    priceTag,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: isSelected
-                          ? AppTheme.primaryGreenDark
-                          : AppTheme.textSecondary,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.infoBg,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Mandatory',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.infoBlue,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              priceTag,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (desc.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            desc,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
               ),
-              subtitle: desc.isNotEmpty
-                  ? Text(
-                      desc,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.textSecondary,
+            )
+          else
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                value: isSelected,
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
                       ),
-                    )
-                  : null,
-              onChanged: (val) {
-                setState(() {
-                  if (val == true) {
-                    _selectedComponentIds.add(compId);
-                  } else {
-                    _selectedComponentIds.remove(compId);
-                  }
-                  _error = null;
-                });
-              },
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      priceTag,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: isSelected
+                            ? AppTheme.successGreen
+                            : AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: desc.isNotEmpty
+                    ? Text(
+                        desc,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      )
+                    : null,
+                onChanged: (val) {
+                  setState(() {
+                    if (val) {
+                      _selectedComponentIds.add(compId);
+                    } else {
+                      _selectedComponentIds.remove(compId);
+                    }
+                    _error = null;
+                  });
+                },
+              ),
             ),
-          ),
           if (isSelected && fields.isNotEmpty) ...[
             const Divider(height: 1, color: AppTheme.borderSubtle),
             Padding(
@@ -1198,7 +1288,6 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
           title: Text('$label${isReq ? ' *' : ''}',
               style: const TextStyle(fontSize: 12.5)),
           value: _customerInputs[inputKey] == true,
-          activeThumbColor: AppTheme.primaryGreen,
           onChanged: (val) => setState(() => _customerInputs[inputKey] = val),
         ),
       );

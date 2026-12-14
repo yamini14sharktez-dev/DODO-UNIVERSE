@@ -1420,13 +1420,298 @@ func (s *serviceMgmt) ListPublicHomeSections(ctx context.Context, lat, lng *floa
 			// regardless of vendor count or customer address.
 			resp.OurServices = append(resp.OurServices, entry)
 		} else if item.SectionType == models.HomeSectionPopularServices {
-			// Popular Services displays every Admin-selected & active Main Service,
-			// independent of customer location, vendor availability, vendor count, or delivery radius.
+			// Admin-curated Popular Services serves as fallback when there are 0 bookings.
 			resp.PopularServices = append(resp.PopularServices, entry)
 		}
 	}
 
+	// Step 1: Rank Popular Services dynamically by real bookings/orders at this location
+	// (or platform-wide when no location coordinates are provided).
+	// If there are 0 qualifying bookings, fall back cleanly to Admin's curated Popular Services list.
+	popularByBookings, source := s.rankPopularMainServicesByBookings(
+		ctx, byID, approvedVendors, eligibleListings, ancestors, optionCounts, vendorSets, lat, lng,
+	)
+	if len(popularByBookings) > 0 {
+		resp.PopularServices = popularByBookings
+		resp.PopularSource = source
+	} else {
+		resp.PopularSource = "admin_curated"
+	}
+
 	return resp, nil
+}
+
+func isCancelledOrFailedOrderStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "cancelled", "canceled", "rejected", "declined", "failed":
+		return true
+	default:
+		return false
+	}
+}
+
+func extractOrderCoords(o *models.AdminOrder) (float64, float64, bool) {
+	if o == nil {
+		return 0, 0, false
+	}
+	checkJSON := func(raw json.RawMessage) (float64, float64, bool) {
+		if len(raw) == 0 {
+			return 0, 0, false
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return 0, 0, false
+		}
+		pairs := [][2]string{
+			{"delivery_lat", "delivery_lng"},
+			{"latitude", "longitude"},
+			{"lat", "lng"},
+		}
+		for _, p := range pairs {
+			latV, ok1 := asFloat64(m[p[0]])
+			lngV, ok2 := asFloat64(m[p[1]])
+			if ok1 && ok2 && (latV != 0 || lngV != 0) {
+				return latV, lngV, true
+			}
+		}
+		if addrRaw, ok := m["delivery_address"].(map[string]interface{}); ok {
+			for _, p := range pairs {
+				latV, ok1 := asFloat64(addrRaw[p[0]])
+				lngV, ok2 := asFloat64(addrRaw[p[1]])
+				if ok1 && ok2 && (latV != 0 || lngV != 0) {
+					return latV, lngV, true
+				}
+			}
+		}
+		return 0, 0, false
+	}
+
+	if latV, lngV, ok := checkJSON(o.OrderDetails); ok {
+		return latV, lngV, true
+	}
+	if o.Booking != nil {
+		if latV, lngV, ok := checkJSON(o.Booking.ServiceAddress); ok {
+			return latV, lngV, true
+		}
+	}
+	return 0, 0, false
+}
+
+func extractOrderCategoryID(o *models.AdminOrder, listingByID map[uuid.UUID]*models.ProductListing) (uuid.UUID, bool) {
+	if o == nil {
+		return uuid.Nil, false
+	}
+	if o.ListingID != nil {
+		if l, ok := listingByID[*o.ListingID]; ok && l != nil && l.CategoryID != uuid.Nil {
+			return l.CategoryID, true
+		}
+	}
+	if len(o.OrderDetails) > 0 {
+		var m map[string]interface{}
+		if err := json.Unmarshal(o.OrderDetails, &m); err == nil {
+			for _, key := range []string{"category_id", "main_service_id", "service_category_id"} {
+				if raw, ok := m[key].(string); ok && strings.TrimSpace(raw) != "" {
+					if parsed, err := uuid.Parse(strings.TrimSpace(raw)); err == nil {
+						return parsed, true
+					}
+				}
+			}
+		}
+	}
+	return uuid.Nil, false
+}
+
+func (s *serviceMgmt) rankPopularMainServicesByBookings(
+	ctx context.Context,
+	byID map[uuid.UUID]*models.ServiceCategory,
+	approvedVendors map[uuid.UUID]*models.GlobalVendorRegistration,
+	eligibleListings []*models.ProductListing,
+	ancestors map[uuid.UUID][]uuid.UUID,
+	optionCounts map[uuid.UUID]int,
+	vendorSets map[uuid.UUID]map[uuid.UUID]bool,
+	lat, lng *float64,
+) ([]*models.HomeServiceSectionItem, string) {
+	orders, _, err := s.store.Admin().ListOrders(ctx, "", "", 2000, 0)
+	if err != nil {
+		orders = nil
+	}
+
+	listingByID := make(map[uuid.UUID]*models.ProductListing, len(eligibleListings))
+	for _, l := range eligibleListings {
+		listingByID[l.ID] = l
+	}
+
+	hasCoords := lat != nil && lng != nil
+	const localOrderMaxDistanceKM = 50.0
+	localBookingCounts := make(map[uuid.UUID]int)
+	platformBookingCounts := make(map[uuid.UUID]int)
+
+	for _, o := range orders {
+		if o == nil || isCancelledOrFailedOrderStatus(o.Status) {
+			continue
+		}
+		catID, ok := extractOrderCategoryID(o, listingByID)
+		if !ok {
+			continue
+		}
+
+		// Resolve the root Main Service for this order's category
+		var rootCat *models.ServiceCategory
+		for _, ancID := range ancestors[catID] {
+			if c, exists := byID[ancID]; exists && c != nil && c.ParentID == nil {
+				rootCat = c
+				break
+			}
+		}
+		if rootCat == nil || !rootCat.IsActive || rootCat.ArchivedAt != nil || rootCat.DeletedAt != nil {
+			continue
+		}
+
+		platformBookingCounts[rootCat.ID]++
+
+		if hasCoords {
+			// Ensure this Main Service currently has at least one deliverable vendor at the customer's location
+			if len(vendorSets[rootCat.ID]) == 0 {
+				continue
+			}
+
+			// Verify the order itself was placed in / served for this location
+			orderInLocation := false
+			if oLat, oLng, hasOrderCoords := extractOrderCoords(o); hasOrderCoords {
+				if haversineKM(*lat, *lng, oLat, oLng) <= localOrderMaxDistanceKM {
+					orderInLocation = true
+				}
+			} else if reg, ok := approvedVendors[o.VendorID]; ok && reg != nil {
+				geo := extractVendorGeo(reg)
+				if deliverable, _, _, _ := evalVendorDelivery(geo, 0, lat, lng); deliverable {
+					orderInLocation = true
+				}
+			}
+			if !orderInLocation {
+				continue
+			}
+
+			localBookingCounts[rootCat.ID]++
+		}
+	}
+
+	buildEntry := func(cat *models.ServiceCategory, bookingCount int) *models.HomeServiceSectionItem {
+		return &models.HomeServiceSectionItem{
+			ID:             cat.ID,
+			SectionType:    models.HomeSectionPopularServices,
+			CategoryID:     cat.ID,
+			IsActive:       true,
+			Name:           cat.Name,
+			Slug:           cat.Slug,
+			IconURL:        cat.IconURL,
+			BookingRules:   cat.BookingRules,
+			CategoryActive: true,
+			OptionCount:    optionCounts[cat.ID],
+			VendorCount:    len(vendorSets[cat.ID]),
+			BookingCount:   bookingCount,
+			CreatedAt:      cat.CreatedAt,
+			UpdatedAt:      cat.UpdatedAt,
+		}
+	}
+
+	// Step 1: Nearby bookings at the customer's location.
+	if hasCoords && len(localBookingCounts) > 0 {
+		ranked := make([]*models.HomeServiceSectionItem, 0, len(localBookingCounts))
+		for rootID, count := range localBookingCounts {
+			if cat := byID[rootID]; cat != nil {
+				ranked = append(ranked, buildEntry(cat, count))
+			}
+		}
+		sort.Slice(ranked, func(i, j int) bool {
+			if ranked[i].BookingCount != ranked[j].BookingCount {
+				return ranked[i].BookingCount > ranked[j].BookingCount
+			}
+			if ranked[i].VendorCount != ranked[j].VendorCount {
+				return ranked[i].VendorCount > ranked[j].VendorCount
+			}
+			ci := byID[ranked[i].CategoryID]
+			cj := byID[ranked[j].CategoryID]
+			if ci != nil && cj != nil && ci.SortOrder != cj.SortOrder {
+				return ci.SortOrder < cj.SortOrder
+			}
+			return strings.ToLower(ranked[i].Name) < strings.ToLower(ranked[j].Name)
+		})
+		for idx := range ranked {
+			ranked[idx].DisplayOrder = idx
+		}
+		return ranked, "location_bookings"
+	}
+
+	// Step 2: 0 bookings at this location, but active vendors serve this area ->
+	// show locally available Main Services ranked by overall platform popularity & nearby vendor count.
+	if hasCoords {
+		nearby := make([]*models.HomeServiceSectionItem, 0)
+		for _, cat := range byID {
+			if cat == nil || cat.ParentID != nil || !cat.IsActive || cat.ArchivedAt != nil || cat.DeletedAt != nil {
+				continue
+			}
+			if len(vendorSets[cat.ID]) == 0 {
+				continue
+			}
+			nearby = append(nearby, buildEntry(cat, 0))
+		}
+		if len(nearby) > 0 {
+			sort.Slice(nearby, func(i, j int) bool {
+				pi := platformBookingCounts[nearby[i].CategoryID]
+				pj := platformBookingCounts[nearby[j].CategoryID]
+				if pi != pj {
+					return pi > pj
+				}
+				if nearby[i].VendorCount != nearby[j].VendorCount {
+					return nearby[i].VendorCount > nearby[j].VendorCount
+				}
+				if nearby[i].OptionCount != nearby[j].OptionCount {
+					return nearby[i].OptionCount > nearby[j].OptionCount
+				}
+				ci := byID[nearby[i].CategoryID]
+				cj := byID[nearby[j].CategoryID]
+				if ci != nil && cj != nil && ci.SortOrder != cj.SortOrder {
+					return ci.SortOrder < cj.SortOrder
+				}
+				return strings.ToLower(nearby[i].Name) < strings.ToLower(nearby[j].Name)
+			})
+			for idx := range nearby {
+				nearby[idx].DisplayOrder = idx
+			}
+			return nearby, "nearby_platform_popular"
+		}
+		return nil, ""
+	}
+
+	// Guest / no location coords yet: rank by overall platform bookings if available.
+	if len(platformBookingCounts) > 0 {
+		ranked := make([]*models.HomeServiceSectionItem, 0, len(platformBookingCounts))
+		for rootID, count := range platformBookingCounts {
+			if cat := byID[rootID]; cat != nil {
+				ranked = append(ranked, buildEntry(cat, count))
+			}
+		}
+		sort.Slice(ranked, func(i, j int) bool {
+			if ranked[i].BookingCount != ranked[j].BookingCount {
+				return ranked[i].BookingCount > ranked[j].BookingCount
+			}
+			if ranked[i].VendorCount != ranked[j].VendorCount {
+				return ranked[i].VendorCount > ranked[j].VendorCount
+			}
+			ci := byID[ranked[i].CategoryID]
+			cj := byID[ranked[j].CategoryID]
+			if ci != nil && cj != nil && ci.SortOrder != cj.SortOrder {
+				return ci.SortOrder < cj.SortOrder
+			}
+			return strings.ToLower(ranked[i].Name) < strings.ToLower(ranked[j].Name)
+		})
+		for idx := range ranked {
+			ranked[idx].DisplayOrder = idx
+		}
+		return ranked, "platform_bookings"
+	}
+
+	return nil, ""
 }
 
 func (h *Handler) HandleListPublicHomeSections(w http.ResponseWriter, r *http.Request) {

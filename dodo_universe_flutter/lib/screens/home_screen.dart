@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/api/api_client.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/go_auth_service.dart';
+import '../core/auth/guest_auth_guard.dart';
 import '../core/cart/cart_service.dart';
 import '../core/sync/auto_refresh_mixin.dart';
 import '../core/sync/data_sync_service.dart';
@@ -10,6 +11,7 @@ import '../core/widgets/header_location_and_search.dart';
 import '../core/widgets/marketplace_footer.dart';
 import 'account/account_screen.dart';
 import 'auth/auth_gate.dart';
+import 'auth/login_screen.dart';
 import 'cart/multi_vendor_cart_screen.dart';
 import 'catalog/catalog_browse_screen.dart';
 import 'catalog/product_order_sheet.dart';
@@ -56,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Future<void> onAutoRefresh({required bool silent}) async {
+    if (!_isAuthenticated) return;
     await Future.wait([
       _loadNotificationSummary(force: true),
       _loadSavedAddresses(),
@@ -67,8 +70,10 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     _currentIndex = widget.initialIndex;
     _loadedTabs.add(widget.initialIndex);
-    _loadNotificationSummary();
-    _loadSavedAddresses();
+    if (_isAuthenticated) {
+      _loadNotificationSummary();
+      _loadSavedAddresses();
+    }
   }
 
   @override
@@ -78,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadSavedAddresses({bool force = false}) async {
+    if (!_isAuthenticated) return;
     try {
       final parsed = await DataSyncService.instance.fetchAddresses(
         GoAuthService.instance.apiClient,
@@ -133,6 +139,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadNotificationSummary({bool force = false}) async {
+    if (!_isAuthenticated) return;
     try {
       final summary = await DataSyncService.instance.fetchNotificationSummary(
         GoAuthService.instance.apiClient,
@@ -147,7 +154,20 @@ class _HomeScreenState extends State<HomeScreen>
     } catch (_) {}
   }
 
-  void _selectTab(int idx) {
+  Future<void> _selectTab(int idx) async {
+    if (!_isAuthenticated && (idx == 2 || idx == 3 || idx == 4)) {
+      final desc = idx == 2
+          ? 'view your orders and bookings'
+          : idx == 3
+              ? 'access your account and saved addresses'
+              : 'access the Provider Portal';
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        authService: _auth,
+        actionDescription: desc,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _currentIndex = idx;
       _loadedTabs.add(idx);
@@ -217,6 +237,14 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openProviderPortal() async {
+    if (!_isAuthenticated) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        authService: _auth,
+        actionDescription: 'register or manage your Provider Portal',
+      );
+      if (!ok || !mounted) return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => const ProviderGateScreen(),
@@ -226,6 +254,16 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   IAuthService get _auth => widget.authService ?? AuthService.instance;
+
+  bool get _isAuthenticated => _auth.currentUser != null;
+
+  void _openLoginScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LoginScreen(authService: _auth),
+      ),
+    );
+  }
 
   Future<void> _handleLogout() async {
     if (_isLoggingOut) return;
@@ -341,8 +379,8 @@ class _HomeScreenState extends State<HomeScreen>
                 }
                 _selectTab(idx);
               },
-              selectedItemColor: AppTheme.primaryGreen,
-              unselectedItemColor: Colors.grey.shade600,
+              selectedItemColor: AppTheme.black,
+              unselectedItemColor: AppTheme.textSecondary,
               type: BottomNavigationBarType.fixed,
               backgroundColor: Colors.white,
               selectedLabelStyle:
@@ -375,6 +413,14 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _showNotificationsSheet() async {
+    if (!_isAuthenticated) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        authService: _auth,
+        actionDescription: 'view your notifications',
+      );
+      if (!ok || !mounted) return;
+    }
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -382,7 +428,15 @@ class _HomeScreenState extends State<HomeScreen>
     _loadNotificationSummary();
   }
 
-  void _openLocationSelector() {
+  Future<void> _openLocationSelector() async {
+    if (!_isAuthenticated) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        authService: _auth,
+        actionDescription: 'save and select your delivery address',
+      );
+      if (!ok || !mounted) return;
+    }
     final isWide = MediaQuery.sizeOf(context).width >= 700;
     final sheet = SavedAddressSelectorSheet(
       apiClient: GoAuthService.instance.apiClient,
@@ -495,7 +549,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _openListingDetailSheet(Map<String, dynamic> listing) {
     final (lat, lng) = ApiClient.extractAddressCoordinates(_selectedAddress);
-    if (lat == null || lng == null) {
+    if (_isAuthenticated && (lat == null || lng == null)) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -570,17 +624,17 @@ class _HomeScreenState extends State<HomeScreen>
             : null,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: AppTheme.primaryGreenLight,
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+            color: AppTheme.borderSubtle,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.location_on_rounded,
-                size: 14, color: AppTheme.primaryGreenDark),
+                size: 14, color: AppTheme.textSecondary),
             const SizedBox(width: 4),
             Flexible(
               child: Text(
@@ -659,7 +713,7 @@ class _HomeScreenState extends State<HomeScreen>
               : AppTheme.primaryGreenLight,
           shape: BoxShape.circle,
           border: Border.all(
-            color: AppTheme.primaryGreen.withValues(alpha: 0.35),
+            color: AppTheme.borderSubtle,
           ),
         ),
         child: Icon(
@@ -738,7 +792,7 @@ class _HomeScreenState extends State<HomeScreen>
             label: Text('$_unreadNotifications',
                 style:
                     const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-            backgroundColor: AppTheme.primaryGreenDark,
+            backgroundColor: AppTheme.errorRed,
             child: const Icon(Icons.notifications_none_rounded,
                 color: AppTheme.primaryGreenDark),
           ),
@@ -747,7 +801,30 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         Padding(
           padding: const EdgeInsets.only(right: 10),
-          child: _buildProfileDropdown(),
+          child: _isAuthenticated
+              ? _buildProfileDropdown()
+              : TextButton.icon(
+                  key: const Key('mobile_header_login_button'),
+                  onPressed: _openLoginScreen,
+                  icon: const Icon(Icons.person_outline_rounded, size: 16),
+                  label: const Text(
+                    'Login',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppTheme.black,
+                    backgroundColor: AppTheme.surfaceMuted,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
         ),
       ],
       bottom: PreferredSize(
@@ -921,7 +998,7 @@ class _HomeScreenState extends State<HomeScreen>
                   label: Text('$_unreadNotifications',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 10)),
-                  backgroundColor: AppTheme.primaryGreenDark,
+                  backgroundColor: AppTheme.errorRed,
                   child: const Icon(Icons.notifications_none_rounded,
                       color: AppTheme.textSecondary),
                 ),
@@ -954,7 +1031,29 @@ class _HomeScreenState extends State<HomeScreen>
                 },
               ),
               const SizedBox(width: 6),
-              _buildProfileDropdown(),
+              if (_isAuthenticated)
+                _buildProfileDropdown()
+              else
+                OutlinedButton.icon(
+                  key: const Key('header_login_button'),
+                  onPressed: _openLoginScreen,
+                  icon: const Icon(Icons.person_outline_rounded, size: 16),
+                  label: const Text(
+                    'Login',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.black,
+                    side: const BorderSide(color: AppTheme.borderFocused),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
             ],
           ),
         ],
@@ -969,23 +1068,28 @@ class _HomeScreenState extends State<HomeScreen>
     int badgeCount = 0,
   }) {
     final isSelected = _currentIndex == index;
+    final fgColor = isSelected ? AppTheme.white : AppTheme.black;
     final iconWidget = badgeCount > 0
         ? Badge(
-            label: Text('$badgeCount',
-                style:
-                    const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-            backgroundColor: Colors.red.shade600,
+            label: Text(
+              '$badgeCount',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: isSelected ? AppTheme.black : AppTheme.white,
+              ),
+            ),
+            backgroundColor: isSelected ? AppTheme.white : AppTheme.black,
             child: Icon(
               icon,
               size: 16,
-              color:
-                  isSelected ? AppTheme.primaryGreen : AppTheme.textSecondary,
+              color: fgColor,
             ),
           )
         : Icon(
             icon,
             size: 16,
-            color: isSelected ? AppTheme.primaryGreen : AppTheme.textSecondary,
+            color: fgColor,
           );
 
     return TextButton.icon(
@@ -996,12 +1100,12 @@ class _HomeScreenState extends State<HomeScreen>
         style: TextStyle(
           fontSize: 13,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-          color: isSelected ? AppTheme.primaryGreen : AppTheme.textSecondary,
+          color: fgColor,
         ),
       ),
       style: TextButton.styleFrom(
-        backgroundColor:
-            isSelected ? AppTheme.primaryGreenLight : Colors.transparent,
+        backgroundColor: isSelected ? AppTheme.black : AppTheme.white,
+        foregroundColor: fgColor,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radiusSmall),

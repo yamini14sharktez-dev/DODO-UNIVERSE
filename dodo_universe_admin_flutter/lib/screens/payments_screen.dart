@@ -188,15 +188,6 @@ class _PaymentsScreenState extends State<PaymentsScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadData,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),

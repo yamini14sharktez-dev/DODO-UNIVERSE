@@ -31,6 +31,7 @@ type Service interface {
 	ApplyService(ctx context.Context, userID uuid.UUID, req *ApplyServiceRequest) (*models.VendorApplication, error)
 	ListServiceApplications(ctx context.Context, userID uuid.UUID) ([]*models.VendorApplication, error)
 	SuggestCategory(ctx context.Context, userID uuid.UUID, req *SuggestCategoryRequest) (*models.VendorCategorySuggestion, error)
+	ListMyCategorySuggestions(ctx context.Context, userID uuid.UUID) ([]*models.VendorCategorySuggestion, error)
 	CreateListing(ctx context.Context, userID uuid.UUID, req *CreateListingRequest) (*models.ProductListing, error)
 	ListListings(ctx context.Context, vendorID uuid.UUID) ([]*models.ProductListing, error)
 	CreateListingUpdateRequest(ctx context.Context, vendorID uuid.UUID, listingID uuid.UUID, req *UpdateListingRequest) (*models.ListingUpdateRequest, error)
@@ -748,7 +749,81 @@ func (s *providerService) ListServiceApplications(ctx context.Context, userID uu
 }
 
 func (s *providerService) SuggestCategory(ctx context.Context, userID uuid.UUID, req *SuggestCategoryRequest) (*models.VendorCategorySuggestion, error) {
-	return nil, errors.New("vendors cannot create new global categories or services; please select from Admin-defined services")
+	if req == nil {
+		return nil, errors.New("invalid proposal request")
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, errors.New("service name is required")
+	}
+	if req.MainServiceID == uuid.Nil {
+		return nil, errors.New("main_service_id is required")
+	}
+
+	// Verify vendor has an approved application under the target Main Service
+	serviceApp, err := s.store.Vendor().GetVendorServiceApplication(ctx, userID, req.MainServiceID)
+	if err != nil || serviceApp == nil || serviceApp.Status != "approved" {
+		return nil, errors.New("you must be approved under this Main Service to propose a new service")
+	}
+	if req.ApplicationID != nil && *req.ApplicationID != uuid.Nil && *req.ApplicationID != serviceApp.ID {
+		return nil, errors.New("application_id does not match your approved service application")
+	}
+
+	offeringType := strings.TrimSpace(req.OfferingType)
+	switch offeringType {
+	case "container", "product_category", "bookable_service", "hybrid":
+		// valid
+	default:
+		offeringType = "bookable_service"
+	}
+
+	slug := strings.ToLower(name)
+	slug = strings.ReplaceAll(slug, " ", "-")
+
+	// Prevent duplicate pending proposals for the same application & slug
+	existing, _ := s.store.Vendor().ListVendorCategorySuggestions(ctx, serviceApp.ID)
+	for _, ex := range existing {
+		if ex != nil && strings.EqualFold(ex.Slug, slug) && ex.Status == "pending" {
+			return nil, errors.New("you already have a pending proposal for this service")
+		}
+	}
+
+	now := time.Now().UTC()
+	sugg := &models.VendorCategorySuggestion{
+		ID:               uuid.New(),
+		ApplicationID:    serviceApp.ID,
+		MainServiceID:    req.MainServiceID,
+		ParentCategoryID: req.ParentCategoryID,
+		Name:             name,
+		Slug:             slug,
+		Description:      strings.TrimSpace(req.Description),
+		OfferingType:     offeringType,
+		Status:           "pending",
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := s.store.Vendor().CreateCategorySuggestion(ctx, sugg); err != nil {
+		return nil, fmt.Errorf("failed to submit service proposal: %w", err)
+	}
+	return sugg, nil
+}
+
+func (s *providerService) ListMyCategorySuggestions(ctx context.Context, userID uuid.UUID) ([]*models.VendorCategorySuggestion, error) {
+	apps, err := s.store.Vendor().ListVendorServiceApplications(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	all := make([]*models.VendorCategorySuggestion, 0)
+	for _, app := range apps {
+		if app == nil {
+			continue
+		}
+		list, lerr := s.store.Vendor().ListVendorCategorySuggestions(ctx, app.ID)
+		if lerr == nil && len(list) > 0 {
+			all = append(all, list...)
+		}
+	}
+	return all, nil
 }
 
 func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, req *CreateListingRequest) (*models.ProductListing, error) {
@@ -1353,6 +1428,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("GET /api/v1/vendor/services/{serviceId}/form", authMiddleware(globalGate(http.HandlerFunc(h.HandleGetServiceForm))))
 	mux.Handle("POST /api/v1/vendor/services/apply", authMiddleware(globalGate(http.HandlerFunc(h.HandleApplyService))))
 	mux.Handle("POST /api/v1/vendor/categories/suggest", authMiddleware(globalGate(http.HandlerFunc(h.HandleSuggestCategory))))
+	mux.Handle("GET /api/v1/vendor/categories/suggestions", authMiddleware(globalGate(http.HandlerFunc(h.HandleListMyCategorySuggestions))))
 	mux.Handle("GET /api/v1/vendor/categories", authMiddleware(globalGate(http.HandlerFunc(h.HandleListVendorCategories))))
 	mux.Handle("POST /api/v1/vendor/categories", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateVendorCategory))))
 	mux.Handle("PUT /api/v1/vendor/categories/reorder", authMiddleware(globalGate(http.HandlerFunc(h.HandleReorderVendorCategories))))
@@ -1517,6 +1593,21 @@ func (h *Handler) HandleSuggestCategory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	response.OK(w, sugg)
+}
+
+func (h *Handler) HandleListMyCategorySuggestions(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	list, err := h.service.ListMyCategorySuggestions(r.Context(), uid)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, list)
 }
 
 func (h *Handler) HandleCreateListing(w http.ResponseWriter, r *http.Request) {

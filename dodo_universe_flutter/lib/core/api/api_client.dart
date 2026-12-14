@@ -570,6 +570,10 @@ class ApiClient {
     return await post('/api/v1/vendor/categories/suggest', body: body);
   }
 
+  Future<dynamic> listMyCategorySuggestions() async {
+    return await get('/api/v1/vendor/categories/suggestions');
+  }
+
   Future<dynamic> listVendorCategories({String? mainServiceId}) async {
     final params = <String, String>{};
     if (mainServiceId != null && mainServiceId.trim().isNotEmpty) {

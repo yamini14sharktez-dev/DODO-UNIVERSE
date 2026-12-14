@@ -120,7 +120,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Error: $_error', style: const TextStyle(color: Colors.red)),
+                              Text('Error: $_error', style: const TextStyle(color: AdminTheme.black)),
                               const SizedBox(height: 12),
                               ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
                             ],
@@ -201,12 +201,6 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               onChanged: (val) => setState(() => _searchQuery = val),
             ),
           ),
-          const SizedBox(width: 12),
-          IconButton(
-            onPressed: _loadData,
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-          ),
         ],
       ),
     );
@@ -266,7 +260,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: AdminTheme.white,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(key, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
@@ -280,7 +274,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     ),
                   ),
                   DataCell(
-                    Text(reqApproval ? 'Yes (Docs Req.)' : 'No', style: TextStyle(fontSize: 13, color: reqApproval ? Colors.amber.shade800 : Colors.grey)),
+                    Text(reqApproval ? 'Yes (Docs Req.)' : 'No', style: TextStyle(fontSize: 13, color: reqApproval ? AdminTheme.black : AdminTheme.black)),
                   ),
                   DataCell(Text(sortOrder)),
                   DataCell(
@@ -293,17 +287,17 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           onPressed: () => _showComponentDialog(component: c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.dynamic_form_outlined, size: 18, color: Colors.blue),
+                          icon: const Icon(Icons.dynamic_form_outlined, size: 18, color: AdminTheme.info),
                           tooltip: 'Dynamic Requirement Fields',
                           onPressed: () => _showRequirementsDialog(c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.link, size: 18, color: Colors.purple),
+                          icon: const Icon(Icons.link, size: 18, color: AdminTheme.purple),
                           tooltip: 'Map to Main Services',
                           onPressed: () => _showServiceMappingDialog(c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          icon: const Icon(Icons.delete_outline, size: 18, color: AdminTheme.error),
                           tooltip: 'Delete / Archive Component',
                           onPressed: () => _confirmDeleteComponent(c),
                         ),
@@ -367,7 +361,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   if (dialogError != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(dialogError!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                      child: Text(dialogError!, style: const TextStyle(color: AdminTheme.black, fontSize: 13)),
                     ),
                   if (!isEdit)
                     TextField(
@@ -621,7 +615,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     Expanded(
                       child: Row(
                         children: [
-                          const Icon(Icons.dynamic_form_outlined, color: Colors.blue, size: 22),
+                          const Icon(Icons.dynamic_form_outlined, color: AdminTheme.black, size: 22),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -647,7 +641,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                 const SizedBox(height: 6),
                 const Text(
                   'Define dynamic fields customers must fill during checkout (e.g. when vendor does not provide transport, customer takes responsibility and enters vehicle & driver details).',
-                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                  style: TextStyle(fontSize: 11, color: AdminTheme.black),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -656,13 +650,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   children: [
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.orange.shade50,
-                        foregroundColor: Colors.orange.shade900,
+                        backgroundColor: AdminTheme.white,
+                        foregroundColor: AdminTheme.black,
                         elevation: 0,
-                        side: BorderSide(color: Colors.orange.shade300),
+                        side: BorderSide(color: AdminTheme.black),
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       ),
-                      icon: const Icon(Icons.bolt, size: 16, color: Colors.orange),
+                      icon: const Icon(Icons.bolt, size: 16, color: AdminTheme.black),
                       label: const Text('Apply Transport Responsibility Template (5 Fields)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                       onPressed: () async {
                         setDialogState(() => isLoadingFields = true);
@@ -680,7 +674,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               child: isLoadingFields
                   ? const Center(child: CircularProgressIndicator())
                   : fieldError != null
-                      ? Center(child: Text('Error: $fieldError', style: const TextStyle(color: Colors.red)))
+                      ? Center(child: Text('Error: $fieldError', style: const TextStyle(color: AdminTheme.black)))
                       : fields.isEmpty
                           ? Center(
                               child: Padding(
@@ -688,7 +682,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.list_alt_outlined, size: 48, color: Colors.grey),
+                                    const Icon(Icons.list_alt_outlined, size: 48, color: AdminTheme.black),
                                     const SizedBox(height: 12),
                                     const Text(
                                       'No dynamic fields defined yet for this component.',
@@ -699,7 +693,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                     const Text(
                                       'Click "Apply Transport Responsibility Template" above to instantly generate Vehicle No, Driver Name, Mobile & Responsibility Agreement, or click "Add Field" to create custom fields.',
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                                      style: TextStyle(color: AdminTheme.black, fontSize: 12),
                                     ),
                                   ],
                                 ),
@@ -718,16 +712,19 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                 final isReq = f['is_required'] == true;
 
                                 final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
-                                Color badgeColor = Colors.blue.shade100;
-                                Color textColor = Colors.blue.shade900;
+                                Color badgeBg = AdminTheme.infoBg;
+                                Color badgeFg = AdminTheme.info;
+                                Color badgeBorder = AdminTheme.infoBorder;
                                 String badgeLabel = 'ALWAYS REQUIRED';
                                 if (appliesTo == 'WHEN_VENDOR_PROVIDES') {
-                                  badgeColor = Colors.green.shade100;
-                                  textColor = Colors.green.shade900;
+                                  badgeBg = AdminTheme.successBg;
+                                  badgeFg = AdminTheme.success;
+                                  badgeBorder = AdminTheme.successBorder;
                                   badgeLabel = 'WHEN VENDOR DELIVERS';
                                 } else if (appliesTo == 'WHEN_CUSTOMER_ARRANGES') {
-                                  badgeColor = Colors.orange.shade100;
-                                  textColor = Colors.orange.shade900;
+                                  badgeBg = AdminTheme.warningBg;
+                                  badgeFg = AdminTheme.warning;
+                                  badgeBorder = AdminTheme.warningBorder;
                                   badgeLabel = 'WHEN CUSTOMER ARRANGES';
                                 }
 
@@ -739,8 +736,12 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                       const SizedBox(width: 8),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(color: badgeColor, borderRadius: BorderRadius.circular(4)),
-                                        child: Text(badgeLabel, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: textColor)),
+                                        decoration: BoxDecoration(
+                                          color: badgeBg,
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: badgeBorder),
+                                        ),
+                                        child: Text(badgeLabel, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: badgeFg)),
                                       ),
                                     ],
                                   ),
@@ -753,7 +754,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                     children: [
                                       if (idx > 0)
                                         IconButton(
-                                          icon: const Icon(Icons.arrow_upward, size: 16, color: Colors.grey),
+                                          icon: const Icon(Icons.arrow_upward, size: 16, color: AdminTheme.black),
                                           tooltip: 'Move Up',
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(),
@@ -769,7 +770,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                       if (idx < fields.length - 1) ...[
                                         const SizedBox(width: 4),
                                         IconButton(
-                                          icon: const Icon(Icons.arrow_downward, size: 16, color: Colors.grey),
+                                          icon: const Icon(Icons.arrow_downward, size: 16, color: AdminTheme.black),
                                           tooltip: 'Move Down',
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(),
@@ -798,7 +799,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                       ),
                                       const SizedBox(width: 6),
                                       IconButton(
-                                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                        icon: const Icon(Icons.delete_outline, size: 18, color: AdminTheme.black),
                                         tooltip: 'Delete Field',
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(),
@@ -875,7 +876,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(err!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+                      child: Text(err!, style: const TextStyle(color: AdminTheme.black, fontSize: 13)),
                     ),
                   TextField(
                     controller: labelCtrl,
@@ -1139,7 +1140,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                 const SizedBox(height: 4),
                 const Text(
                   'Define Admin pricing policies and vendor offering permissions for this service.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(fontSize: 12, color: AdminTheme.black),
                 ),
               ],
             ),
@@ -1154,8 +1155,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       Container(
                         padding: const EdgeInsets.all(10),
                         margin: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.red.shade200)),
-                        child: Text(errorMsg!, style: const TextStyle(color: Colors.red, fontSize: 12)),
+                        decoration: BoxDecoration(color: AdminTheme.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AdminTheme.black)),
+                        child: Text(errorMsg!, style: const TextStyle(color: AdminTheme.black, fontSize: 12)),
                       ),
 
                     if (existingMappings.isNotEmpty) ...[
@@ -1164,16 +1165,16 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         padding: const EdgeInsets.all(12),
                         margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
-                          color: Colors.amber.shade50.withValues(alpha: 0.5),
+                          color: AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.amber.shade300),
+                          border: Border.all(color: AdminTheme.black),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.check_circle_outline, size: 16, color: Colors.amber),
+                                const Icon(Icons.check_circle_outline, size: 16, color: AdminTheme.black),
                                 const SizedBox(width: 8),
                                 Text(
                                   'Already Mapped to ${existingMappings.length} Service${existingMappings.length > 1 ? "s" : ""}:',
@@ -1196,7 +1197,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                                   ),
                                   backgroundColor: Colors.white,
-                                  deleteIcon: const Icon(Icons.close, size: 14, color: Colors.red),
+                                  deleteIcon: const Icon(Icons.close, size: 14, color: AdminTheme.black),
                                   deleteButtonTooltipMessage: 'Remove mapping from $sName',
                                   onDeleted: () async {
                                     try {
@@ -1239,13 +1240,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                   margin: const EdgeInsets.only(left: 8),
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: Colors.green.shade50,
+                                    color: AdminTheme.white,
                                     borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: Colors.green.shade300),
+                                    border: Border.all(color: AdminTheme.black),
                                   ),
                                   child: const Text(
                                     'Already Mapped',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.green),
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.black),
                                   ),
                                 ),
                             ],
@@ -1260,18 +1261,18 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         width: double.infinity,
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
+                          color: AdminTheme.white,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.blue.shade200),
+                          border: Border.all(color: AdminTheme.black),
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.info_outline, size: 16, color: Colors.blue),
+                            Icon(Icons.info_outline, size: 16, color: AdminTheme.black),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 'This component is ALREADY MAPPED to this service. Saving will update its pricing and configuration.',
-                                style: TextStyle(fontSize: 11, color: Colors.blue),
+                                style: TextStyle(fontSize: 11, color: AdminTheme.black),
                               ),
                             ),
                           ],
@@ -1303,7 +1304,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   const SizedBox(height: 6),
                   const Text(
                     'Dictates whether this component can be charged and who controls the price.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(fontSize: 11, color: AdminTheme.black),
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
@@ -1391,7 +1392,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   const SizedBox(height: 6),
                   const Text(
                     'Define what combinations vendors are allowed to choose during listing creation.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(fontSize: 11, color: AdminTheme.black),
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
@@ -1470,7 +1471,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Component mapped with pricing policy successfully!'),
-                              backgroundColor: Colors.green,
+                              backgroundColor: AdminTheme.black,
                             ),
                           );
                         }
@@ -1501,7 +1502,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 24),
+            const Icon(Icons.warning_amber_rounded, color: AdminTheme.black, size: 24),
             const SizedBox(width: 8),
             Text('Delete or Archive "$compName"'),
           ],
@@ -1520,23 +1521,23 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
+                  color: AdminTheme.white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue.shade200),
+                  border: Border.all(color: AdminTheme.black),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Safe Two-Tier Deletion Protection:',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.blue.shade900),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AdminTheme.black),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '• If this component is referenced by existing orders, listings, or mappings, it will be safely soft-archived to preserve historical data integrity.\n'
                       '• If it is a completely unused draft, it will be safely hard-deleted.\n'
                       '• Existing orders and past checkout snapshots will never be affected.',
-                      style: TextStyle(fontSize: 12, color: Colors.blue.shade800),
+                      style: TextStyle(fontSize: 12, color: AdminTheme.black),
                     ),
                   ],
                 ),
@@ -1547,7 +1548,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.black, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Confirm Deletion / Archive'),
           ),
@@ -1563,7 +1564,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(msg),
-              backgroundColor: Colors.green,
+              backgroundColor: AdminTheme.black,
             ),
           );
         }
@@ -1575,7 +1576,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Failed to delete component: $e'),
-              backgroundColor: Colors.red,
+              backgroundColor: AdminTheme.black,
             ),
           );
         }

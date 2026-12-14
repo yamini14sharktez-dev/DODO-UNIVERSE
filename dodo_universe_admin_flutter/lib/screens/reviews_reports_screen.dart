@@ -186,11 +186,6 @@ class _ReviewsReportsScreenState extends State<ReviewsReportsScreen>
               ),
               Row(
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.refresh, color: AdminTheme.pine700),
-                    onPressed: _loadData,
-                  ),
-                  const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: _exportCSV,
                     icon: const Icon(Icons.download, size: 16),

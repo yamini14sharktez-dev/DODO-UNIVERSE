@@ -162,15 +162,6 @@ class _ListingsScreenState extends State<ListingsScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadListings,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -248,7 +239,7 @@ class _ListingsScreenState extends State<ListingsScreen>
                                             'Note: ${item.reviewNotes}',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(fontSize: 10.5, color: Colors.orange.shade800),
+                                            style: const TextStyle(fontSize: 10.5, color: AdminTheme.warning),
                                           ),
                                       ],
                                     )),
@@ -259,7 +250,6 @@ class _ListingsScreenState extends State<ListingsScreen>
                                     DataCell(
                                       Switch(
                                         value: item.isActive,
-                                        activeThumbColor: AdminTheme.pine700,
                                         onChanged: (_) => _toggleActive(item),
                                       ),
                                     ),
@@ -285,7 +275,7 @@ class _ListingsScreenState extends State<ListingsScreen>
                                             IconButton(
                                               icon: const Icon(Icons.edit_note_outlined, size: 18),
                                               tooltip: 'Request Changes',
-                                              color: Colors.orange.shade700,
+                                              color: AdminTheme.warning,
                                               onPressed: () => _promptReviewNotesAndUpdate(item, 'changes_requested', 'Request Changes for "${item.title}"'),
                                             ),
                                           if (item.approvalStatus != 'rejected')
@@ -376,7 +366,7 @@ class _ListingsScreenState extends State<ListingsScreen>
                   ),
                   const SizedBox(height: 16),
                   if (currentImages.isEmpty)
-                    const Text('No images attached to this listing.', style: TextStyle(color: Colors.grey))
+                    const Text('No images attached to this listing.', style: TextStyle(color: AdminTheme.textSecondary))
                   else
                     Wrap(
                       spacing: 10,
@@ -395,7 +385,7 @@ class _ListingsScreenState extends State<ListingsScreen>
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: i == 0 ? AdminTheme.pine700 : Colors.grey.shade300,
+                                      color: i == 0 ? AdminTheme.black : AdminTheme.border,
                                       width: i == 0 ? 2 : 1,
                                     ),
                                   ),
@@ -404,7 +394,7 @@ class _ListingsScreenState extends State<ListingsScreen>
                                     child: Image.network(
                                       img,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: Colors.grey),
+                                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AdminTheme.textMuted),
                                     ),
                                   ),
                                 ),
@@ -529,9 +519,10 @@ class _ListingsScreenState extends State<ListingsScreen>
         setState(() => _statusFilter = value);
         _loadListings();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

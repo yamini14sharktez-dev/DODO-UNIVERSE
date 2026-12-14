@@ -152,7 +152,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AdminTheme.pine100.withValues(alpha: 0.3),
+                          color: AdminTheme.pine100,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: AdminTheme.border),
                         ),
@@ -204,36 +204,37 @@ class _OrdersScreenState extends State<OrdersScreen>
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.blue.shade50.withValues(alpha: 0.5),
+                          color: AdminTheme.infoBg,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.blue.shade200),
+                          border: Border.all(color: AdminTheme.infoBorder),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.lock_clock, size: 16, color: Colors.blue.shade800),
+                                const Icon(Icons.lock_clock, size: 16, color: AdminTheme.info),
                                 const SizedBox(width: 6),
-                                Text(
+                                const Text(
                                   'Frozen Configuration Snapshot',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.blue.shade900),
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.info),
                                 ),
                                 const Spacer(),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: Colors.blue.shade100,
+                                    color: AdminTheme.white,
                                     borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: AdminTheme.infoBorder),
                                   ),
-                                  child: Text('IMMUTABLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
+                                  child: const Text('IMMUTABLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.info)),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 6),
-                            Text(
+                            const Text(
                               'Locked pricing, active component rules, and customer requirements at checkout time.',
-                              style: TextStyle(fontSize: 11, color: Colors.blue.shade800),
+                              style: TextStyle(fontSize: 11, color: AdminTheme.info),
                             ),
                             const SizedBox(height: 8),
                             Container(
@@ -242,7 +243,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.blue.shade100),
+                                border: Border.all(color: AdminTheme.infoBorder),
                               ),
                               child: Text(
                                 fullOrder.configurationSnapshot.toString(),
@@ -405,16 +406,6 @@ class _OrdersScreenState extends State<OrdersScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: _loadOrders,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -532,6 +523,16 @@ class _OrdersScreenState extends State<OrdersScreen>
                                     DataCell(AdminBadge(
                                       label: order.orderType == 'service_booking' ? 'SERVICE' : (order.orderType == 'hybrid' ? 'HYBRID' : 'PRODUCT'),
                                       status: order.orderType == 'service_booking' ? 'info' : 'neutral',
+                                      color: order.orderType == 'service_booking'
+                                          ? AdminTheme.purple
+                                          : (order.orderType == 'hybrid'
+                                              ? AdminTheme.teal
+                                              : AdminTheme.info),
+                                      backgroundColor: order.orderType == 'service_booking'
+                                          ? AdminTheme.purpleBg
+                                          : (order.orderType == 'hybrid'
+                                              ? AdminTheme.tealBg
+                                              : AdminTheme.infoBg),
                                     )),
                                     DataCell(Text(order.customerName ?? order.customerId)),
                                     DataCell(Text(order.vendorName ?? order.vendorId)),
@@ -546,7 +547,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                                           IconButton(
                                             icon: const Icon(Icons.visibility_outlined, size: 18),
                                             tooltip: 'View Order Details',
-                                            color: AdminTheme.pine700,
+                                            color: AdminTheme.info,
                                             onPressed: () => _viewOrder(order),
                                           ),
                                           if (order.status == 'disputed')
@@ -583,9 +584,10 @@ class _OrdersScreenState extends State<OrdersScreen>
       onSelected: (_) {
         setState(() => _typeFilter = value);
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),
@@ -601,9 +603,10 @@ class _OrdersScreenState extends State<OrdersScreen>
         setState(() => _statusFilter = value);
         _loadOrders();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

@@ -68,6 +68,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	// Vendor Category Suggestions
 	mux.Handle("GET /api/v1/admin/category-suggestions", adminAuth(http.HandlerFunc(h.HandleListCategorySuggestions)))
 	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/approve", adminAuth(http.HandlerFunc(h.HandleApproveCategorySuggestion)))
+	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/request-changes", adminAuth(http.HandlerFunc(h.HandleRequestChangesCategorySuggestion)))
 	mux.Handle("POST /api/v1/admin/category-suggestions/{id}/reject", adminAuth(http.HandlerFunc(h.HandleRejectCategorySuggestion)))
 
 	// Private Vendor Document Preview / Signed URL
@@ -1568,6 +1569,14 @@ func (h *Handler) HandleListCategorySuggestions(w http.ResponseWriter, r *http.R
 	})
 }
 
+type approveSuggReq struct {
+	MainServiceID    *uuid.UUID `json:"main_service_id,omitempty"`
+	ParentCategoryID *uuid.UUID `json:"parent_category_id,omitempty"`
+	Name             string     `json:"name,omitempty"`
+	OfferingType     string     `json:"offering_type,omitempty"`
+	Notes            string     `json:"notes,omitempty"`
+}
+
 func (h *Handler) HandleApproveCategorySuggestion(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := uuid.Parse(idStr)
@@ -1575,13 +1584,52 @@ func (h *Handler) HandleApproveCategorySuggestion(w http.ResponseWriter, r *http
 		response.BadRequest(w, "Invalid suggestion ID")
 		return
 	}
+	var req approveSuggReq
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	opts := &database.ApproveSuggestionOptions{
+		MainServiceID:    req.MainServiceID,
+		ParentCategoryID: req.ParentCategoryID,
+		Name:             req.Name,
+		OfferingType:     req.OfferingType,
+		Notes:            req.Notes,
+	}
 	claims, _ := GetAdminClaims(r)
-	cat, err := h.service.ApproveCategorySuggestion(r.Context(), id, claims, r.RemoteAddr)
+	cat, err := h.service.ApproveCategorySuggestion(r.Context(), id, opts, claims, r.RemoteAddr)
 	if err != nil {
+		if errors.Is(err, database.ErrDuplicateCategory) {
+			response.Error(w, http.StatusConflict, "DUPLICATE_CATEGORY", err.Error())
+			return
+		}
 		response.InternalServerError(w, err.Error())
 		return
 	}
 	response.OK(w, cat)
+}
+
+func (h *Handler) HandleRequestChangesCategorySuggestion(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		response.BadRequest(w, "Invalid suggestion ID")
+		return
+	}
+	var req rejectSuggReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.Notes) == "" {
+		response.BadRequest(w, "Feedback notes are required when requesting changes")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	if err := h.service.RequestChangesCategorySuggestion(r.Context(), id, strings.TrimSpace(req.Notes), claims, r.RemoteAddr); err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]string{"message": "Changes requested on category suggestion"})
 }
 
 type rejectSuggReq struct {

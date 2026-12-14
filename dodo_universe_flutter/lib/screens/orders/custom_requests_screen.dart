@@ -99,8 +99,9 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen>
                     padding: const EdgeInsets.all(8),
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFEBE6),
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.black, width: 1.5),
                     ),
                     child: Text(dialogErr!,
                         style: const TextStyle(
@@ -329,12 +330,6 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen>
         elevation: 0,
         title: const Text('Custom Requests (RFQ)',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadRequests,
-          ),
-        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppTheme.primaryGreen,

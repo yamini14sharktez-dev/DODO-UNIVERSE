@@ -163,16 +163,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: () => _loadMetrics(silent: true, force: true),
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 24),
@@ -182,18 +172,18 @@ class _DashboardScreenState extends State<DashboardScreen>
             spacing: 16,
             runSpacing: 16,
             children: [
-              _buildMetricCard('Total Registered People', '${m.totalPeople}', Icons.people_outline, AdminTheme.pine700),
-              _buildMetricCard('Active Vendor Profiles', '${m.activeVendors}', Icons.storefront_outlined, AdminTheme.pine600),
-              _buildMetricCard('Pending Applications', '${m.pendingVendorApplications}', Icons.pending_actions, AdminTheme.warning),
-              _buildMetricCard('Pending Price Updates', '${m.pendingListingUpdates}', Icons.price_change_outlined, Colors.deepOrange),
-              _buildMetricCard('Category Suggestions', '${m.pendingCategorySuggestions}', Icons.lightbulb_outline, Colors.purple),
-              _buildMetricCard('Total Services', '${m.totalServices}', Icons.layers_outlined, AdminTheme.pine700),
-              _buildMetricCard('Active Listings', '${m.totalListings}', Icons.inventory_2_outlined, AdminTheme.info),
-              _buildMetricCard('Total Orders', '${m.totalOrders}', Icons.shopping_bag_outlined, AdminTheme.pine700),
-              _buildMetricCard('Pending Orders', '${m.pendingOrders}', Icons.hourglass_top, AdminTheme.warning),
-              _buildMetricCard('Completed Orders', '${m.completedOrders}', Icons.check_circle_outline, AdminTheme.success),
-              _buildMetricCard('Pending Quotes', '${m.pendingQuoteRequests}', Icons.request_quote_outlined, AdminTheme.info),
-              _buildMetricCard('Total Payment Volume', '₹${m.totalPaymentVolume.toStringAsFixed(2)}', Icons.payments_outlined, AdminTheme.pine700),
+              _buildMetricCard('Total Registered People', '${m.totalPeople}', Icons.people_outline, AdminTheme.info, AdminTheme.infoBg),
+              _buildMetricCard('Active Vendor Profiles', '${m.activeVendors}', Icons.storefront_outlined, AdminTheme.success, AdminTheme.successBg),
+              _buildMetricCard('Pending Applications', '${m.pendingVendorApplications}', Icons.pending_actions, AdminTheme.warning, AdminTheme.warningBg),
+              _buildMetricCard('Pending Price Updates', '${m.pendingListingUpdates}', Icons.price_change_outlined, AdminTheme.orange, AdminTheme.orangeBg),
+              _buildMetricCard('Category Suggestions', '${m.pendingCategorySuggestions}', Icons.lightbulb_outline, AdminTheme.purple, AdminTheme.purpleBg),
+              _buildMetricCard('Total Services', '${m.totalServices}', Icons.layers_outlined, AdminTheme.teal, AdminTheme.tealBg),
+              _buildMetricCard('Active Listings', '${m.totalListings}', Icons.inventory_2_outlined, AdminTheme.info, AdminTheme.infoBg),
+              _buildMetricCard('Total Orders', '${m.totalOrders}', Icons.shopping_bag_outlined, AdminTheme.purple, AdminTheme.purpleBg),
+              _buildMetricCard('Pending Orders', '${m.pendingOrders}', Icons.hourglass_top, AdminTheme.warning, AdminTheme.warningBg),
+              _buildMetricCard('Completed Orders', '${m.completedOrders}', Icons.check_circle_outline, AdminTheme.success, AdminTheme.successBg),
+              _buildMetricCard('Pending Quotes', '${m.pendingQuoteRequests}', Icons.request_quote_outlined, AdminTheme.orange, AdminTheme.orangeBg),
+              _buildMetricCard('Total Payment Volume', '₹${m.totalPaymentVolume.toStringAsFixed(2)}', Icons.payments_outlined, AdminTheme.success, AdminTheme.successBg),
             ],
           ),
           const SizedBox(height: 32),
@@ -273,14 +263,19 @@ class _DashboardScreenState extends State<DashboardScreen>
       ),
     );
   }
-
-  Widget _buildMetricCard(String title, String value, IconData icon, Color accentColor) {
+  Widget _buildMetricCard(
+    String title,
+    String value,
+    IconData icon,
+    Color accentColor,
+    Color iconBg,
+  ) {
     return Container(
       constraints: const BoxConstraints(minWidth: 180, maxWidth: 240),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AdminTheme.border),
       ),
       child: Column(
@@ -302,7 +297,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              Icon(icon, size: 18, color: accentColor),
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 17, color: accentColor),
+              ),
             ],
           ),
           const SizedBox(height: 12),

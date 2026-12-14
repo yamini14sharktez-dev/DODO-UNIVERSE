@@ -13,11 +13,13 @@ import 'order_view_helpers.dart';
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> initialOrder;
   final VoidCallback? onOrderUpdated;
+  final bool openReviewOnLoad;
 
   const OrderDetailScreen({
     super.key,
     required this.initialOrder,
     this.onOrderUpdated,
+    this.openReviewOnLoad = false,
   });
 
   @override
@@ -57,11 +59,31 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     await _loadOrderFullDetails(silent: true);
   }
 
+  bool _hasTriggeredInitialReview = false;
+
   @override
   void initState() {
     super.initState();
     _syncFromInitialOrder();
-    _loadOrderFullDetails();
+    _loadOrderFullDetails().then((_) {
+      if (mounted &&
+          widget.openReviewOnLoad &&
+          !_hasTriggeredInitialReview) {
+        _hasTriggeredInitialReview = true;
+        final oStatus = _order['status']?.toString() ?? '';
+        final bStatus = _booking?['booking_status']?.toString() ?? '';
+        final phase = classifyOrderActionPhase(
+          oStatus,
+          rawBookingStatus: bStatus,
+          isBooking: _isBooking,
+        );
+        if (phase == OrderActionPhase.completed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showReviewDialog();
+          });
+        }
+      }
+    });
   }
 
   @override
@@ -184,8 +206,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: AppTheme.white,
+              side: const BorderSide(color: AppTheme.errorRed),
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Yes, Cancel'),
@@ -218,7 +241,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               content: Text(_isBooking
                   ? 'Service booking cancelled.'
                   : 'Order cancelled successfully!'),
-              backgroundColor: Colors.orange,
+              backgroundColor: AppTheme.warningAmber,
             ),
           );
           widget.onOrderUpdated?.call();
@@ -229,7 +252,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Failed to cancel: $e'),
-              backgroundColor: Colors.red,
+              backgroundColor: AppTheme.errorRed,
             ),
           );
         }
@@ -359,7 +382,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+            SnackBar(
+                content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
           );
         }
       }
@@ -410,7 +434,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 children: [
                   const Text(
                     'Note: Address can only be modified while pending vendor confirmation. Historical pricing snapshots remain unchanged.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: AppTheme.black),
                   ),
                   const SizedBox(height: 12),
                   if (dialogError != null)
@@ -418,12 +442,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: Colors.red.shade50,
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppTheme.black, width: 1.5),
                       ),
                       child: Text(
                         dialogError!,
-                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                        style: const TextStyle(
+                            color: AppTheme.black, fontSize: 12),
                       ),
                     ),
                   if (savedAddresses.isNotEmpty) ...[
@@ -522,7 +548,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Address updated!'),
-                              backgroundColor: Colors.green,
+                              backgroundColor: AppTheme.successGreen,
                             ),
                           );
                           _loadOrderFullDetails();
@@ -580,7 +606,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                         star <= rating
                             ? Icons.star_rounded
                             : Icons.star_border_rounded,
-                        color: AppTheme.primaryGreen,
+                        color: star <= rating
+                            ? AppTheme.warningAmber
+                            : AppTheme.textMuted,
                         size: 30,
                       ),
                       onPressed: () => setDialogState(() => rating = star),
@@ -782,12 +810,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     final breakdown = extractReliableBreakdown(_order, items);
     final payment = extractOrderPaymentInfo(_order);
 
-    final canCancel = orderStatus == 'pending' || orderStatus == 'confirmed';
+    final phase = classifyOrderActionPhase(
+      orderStatus,
+      rawBookingStatus: bookingStatus,
+      isBooking: _isBooking,
+    );
+    final canCancel = canCustomerCancelOrder(phase);
+    final canTrack = canCustomerTrackOrder(phase);
     final rescheduleCount =
         (_booking?['reschedule_count'] as num?)?.toInt() ?? 0;
     final canReschedule = _isBooking &&
         _booking != null &&
-        (bookingStatus == 'requested' || bookingStatus == 'confirmed') &&
+        (bookingStatus == 'requested' ||
+            bookingStatus == 'confirmed' ||
+            bookingStatus == 'rescheduled') &&
+        phase != OrderActionPhase.cancelledOrRejected &&
+        phase != OrderActionPhase.completed &&
+        phase != OrderActionPhase.inProgress &&
         rescheduleCount < 3;
 
     return Scaffold(
@@ -799,13 +838,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               : 'Order Details #$displayId',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: _loadOrderFullDetails,
-          ),
-        ],
       ),
       body: _isLoading
           ? const Center(
@@ -823,8 +855,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFEBE6),
+                          color: AppTheme.errorBg,
                           borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppTheme.errorBorder),
                         ),
                         child: Text(
                           'Could not refresh latest details: $_error',
@@ -862,12 +895,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                     _buildPriceAndPaymentCard(breakdown, payment),
                     const SizedBox(height: 14),
                     _buildTimelineCard(),
-                    if (orderStatus == 'completed') ...[
+                    if (phase == OrderActionPhase.completed) ...[
                       const SizedBox(height: 14),
                       _buildCompletedActionsCard(),
                     ],
                     const SizedBox(height: 16),
-                    _buildBottomActions(canCancel, canReschedule),
+                    _buildBottomActions(
+                      phase: phase,
+                      canTrack: canTrack,
+                      canCancel: canCancel,
+                      canReschedule: canReschedule,
+                    ),
                     const SizedBox(height: 28),
                   ],
                 ),
@@ -897,16 +935,32 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   ) {
     final visuals = orderStatusVisuals(effectiveStatus);
     String? reasonText;
-    if (effectiveStatus == 'rejected' || effectiveStatus == 'cancelled') {
+    if (effectiveStatus == 'rejected' ||
+        effectiveStatus == 'cancelled' ||
+        effectiveStatus == 'declined') {
       final entry = _history.lastWhere(
         (h) =>
             h is Map &&
-            (h['new_status'] == 'rejected' || h['new_status'] == 'cancelled'),
+            (h['new_status'] == 'rejected' ||
+                h['new_status'] == 'cancelled' ||
+                h['new_status'] == 'declined'),
         orElse: () => null,
       );
       if (entry is Map &&
           (entry['reason']?.toString().trim().isNotEmpty ?? false)) {
         reasonText = entry['reason'].toString().trim();
+      } else {
+        for (final key in const [
+          'cancellation_reason',
+          'rejection_reason',
+          'reason',
+        ]) {
+          final candidate = _order[key]?.toString().trim() ?? '';
+          if (candidate.isNotEmpty) {
+            reasonText = candidate;
+            break;
+          }
+        }
       }
     }
 
@@ -914,9 +968,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: visuals.fg.withValues(alpha: 0.35)),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1228,14 +1282,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: isCustomerArranged
-                    ? AppTheme.surfaceMuted
-                    : AppTheme.primaryGreenLight.withValues(alpha: 0.45),
+                color: AppTheme.white,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: isCustomerArranged
-                      ? AppTheme.borderSubtle
-                      : AppTheme.primaryGreen.withValues(alpha: 0.25),
+                  color: AppTheme.black,
+                  width: isCustomerArranged ? 1.0 : 1.5,
                 ),
               ),
               child: Column(
@@ -1609,10 +1660,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
               Color dotColor = AppTheme.textMuted;
               IconData dotIcon = Icons.circle_outlined;
               if (sStatus == 'completed') {
-                dotColor = AppTheme.primaryGreenDark;
+                dotColor = AppTheme.successGreen;
                 dotIcon = Icons.check_circle_rounded;
               } else if (sStatus == 'active') {
-                dotColor = AppTheme.primaryGreen;
+                dotColor = AppTheme.infoBlue;
                 dotIcon = Icons.play_circle_fill_rounded;
               } else if (sStatus == 'cancelled') {
                 dotColor = AppTheme.errorRed;
@@ -1731,7 +1782,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
                 onPressed: _showReviewDialog,
                 icon: const Icon(Icons.star_outline_rounded, size: 16),
-                label: const Text('Rate Order'),
+                label: const Text('Rate & Review'),
               ),
               OutlinedButton.icon(
                 onPressed: _showReportDialog,
@@ -1745,29 +1796,47 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     );
   }
 
-  Widget _buildBottomActions(bool canCancel, bool canReschedule) {
+  Widget _buildBottomActions({
+    required OrderActionPhase phase,
+    required bool canTrack,
+    required bool canCancel,
+    required bool canReschedule,
+  }) {
+    final isInProgress = phase == OrderActionPhase.inProgress;
+    if (!canTrack && !canReschedule && !canCancel && !isInProgress) {
+      return const SizedBox.shrink();
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 460;
-        final trackBtn = ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryGreen,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-          icon: const Icon(Icons.alt_route, size: 18),
-          label: const Text('Live Tracking & Stages',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => OrderDynamicTrackingScreen(order: _order),
-              ),
-            );
-          },
-        );
+        final trackLabel = phase == OrderActionPhase.inProgress
+            ? 'Track Live'
+            : 'Track Order';
+
+        final trackBtn = canTrack
+            ? ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.alt_route, size: 18),
+                label: Text(trackLabel,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          OrderDynamicTrackingScreen(order: _order),
+                    ),
+                  );
+                },
+              )
+            : null;
 
         final reschedBtn = canReschedule
             ? OutlinedButton.icon(
@@ -1789,8 +1858,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
         final cancelBtn = canCancel
             ? OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red,
-                  side: const BorderSide(color: Colors.red),
+                  foregroundColor: AppTheme.errorRed,
+                  backgroundColor: AppTheme.errorBg,
+                  side: const BorderSide(color: AppTheme.errorBorder, width: 1.2),
                   padding:
                       const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
                   shape: RoundedRectangleBorder(
@@ -1801,7 +1871,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.red),
+                            strokeWidth: 2, color: AppTheme.errorRed),
                       )
                     : const Icon(Icons.cancel_outlined, size: 18),
                 label: Text(
@@ -1810,36 +1880,79 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 ),
                 onPressed: _isCancelling ? null : _handleCancelOrder,
               )
+            : isInProgress
+                ? OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.textMuted,
+                      side: const BorderSide(color: AppTheme.borderSubtle),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 14, horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.cancel_outlined, size: 18),
+                    label: Text(
+                      _isBooking ? 'Cancel Booking' : 'Cancel Order',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: null,
+                  )
+                : null;
+
+        final cancelDisabledNote = isInProgress
+            ? Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_outline_rounded,
+                        size: 15, color: AppTheme.textSecondary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _isBooking
+                            ? 'Cancellation is disabled because this service is already in progress.'
+                            : 'Cancellation is disabled because this order is already in progress or dispatched.',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
             : null;
 
-        if (isNarrow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              trackBtn,
-              if (reschedBtn != null) ...[
-                const SizedBox(height: 10),
-                reschedBtn,
-              ],
-              if (cancelBtn != null) ...[
-                const SizedBox(height: 10),
-                cancelBtn,
-              ],
-            ],
-          );
-        }
+        final buttons = <Widget>[
+          if (trackBtn != null) trackBtn,
+          if (reschedBtn != null) reschedBtn,
+          if (cancelBtn != null) cancelBtn,
+        ];
 
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: trackBtn),
-            if (reschedBtn != null) ...[
-              const SizedBox(width: 10),
-              reschedBtn,
-            ],
-            if (cancelBtn != null) ...[
-              const SizedBox(width: 10),
-              cancelBtn,
-            ],
+            if (isNarrow)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    buttons[i],
+                  ],
+                ],
+              )
+            else
+              Row(
+                children: [
+                  for (var i = 0; i < buttons.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: buttons[i]),
+                  ],
+                ],
+              ),
+            if (cancelDisabledNote != null) cancelDisabledNote,
           ],
         );
       },

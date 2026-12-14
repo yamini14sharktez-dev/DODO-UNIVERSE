@@ -483,12 +483,31 @@ class AdminApiClient {
     return items.map((e) => VendorCategorySuggestionItem.fromJson(e)).toList();
   }
 
-  Future<void> approveCategorySuggestion(String id,
-      {String? parentId, String notes = ''}) async {
+  Future<void> approveCategorySuggestion(
+    String id, {
+    String? mainServiceId,
+    String? parentCategoryId,
+    String? name,
+    String? offeringType,
+    String notes = '',
+  }) async {
     await post('/category-suggestions/$id/approve', {
-      if (parentId != null) 'parent_id': parentId,
+      if (mainServiceId != null && mainServiceId.isNotEmpty)
+        'main_service_id': mainServiceId,
+      if (parentCategoryId != null && parentCategoryId.isNotEmpty)
+        'parent_category_id': parentCategoryId,
+      if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      if (offeringType != null && offeringType.isNotEmpty)
+        'offering_type': offeringType,
       'notes': notes,
     });
+  }
+
+  Future<void> requestChangesCategorySuggestion(
+    String id, {
+    required String notes,
+  }) async {
+    await post('/category-suggestions/$id/request-changes', {'notes': notes});
   }
 
   Future<void> rejectCategorySuggestion(String id, {String notes = ''}) async {

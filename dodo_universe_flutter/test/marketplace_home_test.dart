@@ -24,6 +24,7 @@ void main() {
     },
     List<Map<String, dynamic>>? ourServices,
     List<Map<String, dynamic>>? popularServices,
+    String popularSource = '',
     bool locationVerified = true,
     String locationNotice = '',
   }) {
@@ -86,6 +87,7 @@ void main() {
             'data': {
               'our_services': defaultOurServices,
               'popular_services': defaultPopularServices,
+              if (popularSource.isNotEmpty) 'popular_source': popularSource,
               'location_verified': locationVerified,
               'location_notice': locationNotice,
             },
@@ -590,24 +592,44 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Exact section vertical ordering: Banners -> Our Services -> Popular Services -> Footer.
-      final bannerDy =
-          tester.getTopLeft(find.byType(PromotionalBannerCarousel)).dy;
+      // Exact section vertical ordering: Filter Strip -> Our Services -> Popular Services -> Banners -> Footer.
+      final filterDy =
+          tester.getTopLeft(find.byKey(const Key('home_service_filter_strip'))).dy;
       final ourDy = tester.getTopLeft(find.text('Our Services')).dy;
       final popDy = tester.getTopLeft(find.text('Popular Services')).dy;
+      final bannerDy =
+          tester.getTopLeft(find.byType(PromotionalBannerCarousel)).dy;
+      final howDy =
+          tester.getTopLeft(find.byKey(const Key('home_how_it_works_section'))).dy;
       final footerDy = tester.getTopLeft(find.byType(MarketplaceFooter)).dy;
-      expect(bannerDy < ourDy, isTrue);
+      expect(filterDy < ourDy, isTrue);
       expect(ourDy < popDy, isTrue);
-      expect(popDy < footerDy, isTrue);
+      expect(popDy < bannerDy, isTrue);
+      expect(bannerDy < howDy, isTrue);
+      expect(howDy < footerDy, isTrue);
+      expect(find.text('How DODO Universe Works'), findsOneWidget);
 
-      expect(find.text('Labour'), findsOneWidget);
-      expect(find.text('Auto Mobile'), findsOneWidget);
-      // Same Main Service (Bricks) appears in both Our Services and Popular Services.
-      expect(find.text('Bricks'), findsNWidgets(2));
+      expect(find.byKey(const Key('home_filter_all')), findsOneWidget);
+      expect(find.byKey(const Key('home_filter_cat-bricks')), findsOneWidget);
+      expect(find.text('Labour'), findsNWidgets(2)); // Filter strip + Our Services
+      expect(find.text('Auto Mobile'),
+          findsNWidgets(2)); // Filter strip + Popular Services
+      // Same Main Service (Bricks) appears in Filter strip, Our Services, and Popular Services.
+      expect(find.text('Bricks'), findsNWidgets(3));
       // Subcategories and Predefined Services never appear on Customer Home.
       expect(find.text('Wiring'), findsNothing);
       expect(find.text('Red Bricks'), findsNothing);
     }
+
+    // Tapping a service filter narrows cards; tapping All restores all services.
+    await tester.tap(find.byKey(const Key('home_filter_cat-bricks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Labour'), findsOneWidget); // Only in filter strip
+    expect(find.text('Bricks'), findsNWidgets(3));
+
+    await tester.tap(find.byKey(const Key('home_filter_all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Labour'), findsNWidgets(2));
 
     // Tapping Popular Services card invokes onSelectPopularService.
     await tester.tap(find.text('Bricks').last);
@@ -683,12 +705,125 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Popular Services'), findsOneWidget);
-    expect(find.text('Transportation'), findsOneWidget);
-    expect(find.text('Bricks'), findsNWidgets(2));
+    expect(find.text('Transportation'), findsNWidgets(2));
+    expect(find.text('Bricks'), findsNWidgets(3));
     expect(find.text('Verify Address'), findsNothing);
 
-    await tester.tap(find.text('Transportation'));
+    await tester.tap(find.text('Transportation').last);
     await tester.pumpAndSettle();
     expect(tappedPopular?['id'], 'cat-transport');
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen shows Popular near city pill and booking counts when location_bookings active',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        popularSource: 'location_bookings',
+        ourServices: [
+          {
+            'id': 'our-1',
+            'section_type': 'our_services',
+            'category_id': 'cat-cement',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Cement',
+            'slug': 'cement',
+            'option_count': 2,
+            'vendor_count': 1,
+          },
+        ],
+        popularServices: [
+          {
+            'id': 'cat-cement',
+            'section_type': 'popular_services',
+            'category_id': 'cat-cement',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Cement',
+            'slug': 'cement',
+            'option_count': 2,
+            'vendor_count': 1,
+            'booking_count': 7,
+          },
+        ],
+      ),
+    );
+
+    setSize(tester, const Size(1280, 800));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MarketplaceHomeScreen(
+            selectedAddress: const {
+              'id': 'addr-hyd',
+              'city': 'Hyderabad',
+              'latitude': 17.44,
+              'longitude': 78.39,
+            },
+            onNavigateToExplore: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Popular near Hyderabad'), findsOneWidget);
+    expect(find.text('2 options • 7 booked'), findsOneWidget);
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen shows Available near city pill without fake booking counts for nearby_platform_popular',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        popularSource: 'nearby_platform_popular',
+        ourServices: const [],
+        popularServices: const [
+          {
+            'id': 'cat-plumbing',
+            'section_type': 'popular_services',
+            'category_id': 'cat-plumbing',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Plumbing',
+            'slug': 'plumbing',
+            'option_count': 3,
+            'vendor_count': 2,
+            'booking_count': 0,
+          },
+        ],
+      ),
+    );
+
+    setSize(tester, const Size(1280, 800));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MarketplaceHomeScreen(
+            selectedAddress: const {
+              'id': 'addr-blr',
+              'city': 'Bangalore',
+              'latitude': 12.97,
+              'longitude': 77.59,
+            },
+            onNavigateToExplore: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Available near Bangalore'), findsOneWidget);
+    expect(find.text('3 options'), findsOneWidget);
+    expect(find.textContaining('booked'), findsNothing);
   });
 }

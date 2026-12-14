@@ -161,7 +161,7 @@ void main() {
 
       // Compact Global Vendor Approved banner (no explanatory clutter)
       expect(find.text('Yamini Traders'), findsOneWidget);
-      expect(find.text('Global Vendor Approved'), findsOneWidget);
+      expect(find.text('Verified Seller'), findsOneWidget);
       expect(
         find.textContaining('You are authorized to apply'),
         findsNothing,
@@ -190,22 +190,22 @@ void main() {
 
       // Status badges & actions without internal dividers
       expect(find.text('Bricks'), findsOneWidget);
-      expect(find.text('Qualified'), findsOneWidget);
+      expect(find.text('Approved'), findsOneWidget);
       expect(
-        find.text(isMobile ? 'Manage' : 'Manage Products & Pricing'),
+        find.text(isMobile ? 'Manage' : 'Manage Items'),
         findsOneWidget,
       );
 
       expect(find.text('Cement'), findsOneWidget);
-      expect(find.text('Pending'), findsOneWidget);
+      expect(find.text('Waiting Approval'), findsOneWidget);
       expect(
-        find.text(isMobile ? 'View' : 'View Application'),
+        find.text(isMobile ? 'View' : 'View Status'),
         findsOneWidget,
       );
 
       expect(find.text('Labour'), findsOneWidget);
-      expect(find.text('Not Applied'), findsOneWidget);
-      expect(find.text('Apply Now'), findsOneWidget);
+      expect(find.text('Not Joined'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
 
       expect(find.byType(Divider), findsNothing);
 
@@ -259,17 +259,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Apply Now'));
+    await tester.ensureVisible(find.text('Apply'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Apply Now'));
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect(find.byType(DynamicFormScreen), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Manage Products & Pricing'));
+    await tester.ensureVisible(find.text('Manage Items'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Manage Products & Pricing'));
+    await tester.tap(find.text('Manage Items'));
     await tester.pumpAndSettle();
     expect(find.byType(VendorListingsScreen), findsOneWidget);
   });
@@ -296,7 +296,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Trade Access'));
+    await tester.tap(find.text('Categories'));
     await tester.pumpAndSettle();
 
     final grid = tester.widget<GridView>(find.byType(GridView));

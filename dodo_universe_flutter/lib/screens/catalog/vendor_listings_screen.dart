@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/auth/guest_auth_guard.dart';
 import '../../core/catalog/vendor_category_tree.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
@@ -181,6 +182,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   }
 
   Future<void> _openAddressPicker() async {
+    if (!GuestAuthGuard.isAuthenticated()) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        actionDescription: 'select a saved delivery address',
+      );
+      if (!ok || !mounted) return;
+    }
     final isWide = MediaQuery.sizeOf(context).width >= 700;
     final sheet = SavedAddressSelectorSheet(
       apiClient: _api,
@@ -235,11 +243,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   }
 
   void _openListingSheet(Map<String, dynamic> listing) {
-    if (!_locationVerified) {
+    final isAuth = GuestAuthGuard.isAuthenticated();
+    if (isAuth && !_locationVerified) {
       _openAddressPicker();
       return;
     }
-    if (!_canOrderListing(listing)) return;
+    if (isAuth && !_canOrderListing(listing)) return;
 
     final type = listing['listing_type']?.toString().toLowerCase() ?? 'service';
     final isService = type.contains('service') || type == 'bookable_service';
@@ -349,16 +358,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final String bannerMsg;
 
     if (!_locationVerified) {
-      bannerBg = const Color(0xFFFFF8E1);
-      bannerBorder = const Color(0xFFFFD54F);
-      bannerText = const Color(0xFF92400E);
+      bannerBg = AppTheme.warningBg;
+      bannerBorder = AppTheme.warningBorder;
+      bannerText = AppTheme.warningAmber;
       bannerIcon = Icons.location_searching_rounded;
       bannerMsg =
           'Delivery availability unverified. Select a saved address with map location to order or book.';
     } else if (_vendorWithinRadius) {
-      bannerBg = AppTheme.primaryGreenLight;
-      bannerBorder = AppTheme.primaryGreen.withValues(alpha: 0.4);
-      bannerText = AppTheme.primaryGreenDark;
+      bannerBg = AppTheme.successBg;
+      bannerBorder = AppTheme.successBorder;
+      bannerText = AppTheme.successGreen;
       bannerIcon = Icons.verified_rounded;
       final distPart = dist != null ? '${dist.toStringAsFixed(1)} km away' : '';
       final radPart = covRad != null
@@ -370,8 +379,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         radPart,
       ].join(' • ');
     } else {
-      bannerBg = const Color(0xFFFFEBE6);
-      bannerBorder = const Color(0xFFFFB4A2);
+      bannerBg = AppTheme.errorBg;
+      bannerBorder = AppTheme.errorBorder;
       bannerText = AppTheme.errorRed;
       bannerIcon = Icons.block_rounded;
       final distPart = dist != null ? '${dist.toStringAsFixed(1)} km away' : '';
@@ -840,9 +849,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         color: AppTheme.surfaceWhite,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isMatched
-              ? AppTheme.primaryGreen.withValues(alpha: 0.45)
-              : AppTheme.borderSubtle,
+          color: AppTheme.black,
+          width: isMatched ? 2.0 : 1.0,
         ),
       ),
       child: Column(
@@ -976,15 +984,14 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                   ? () => _openListingSheet(item)
                   : null,
               style: ElevatedButton.styleFrom(
-                backgroundColor: (!_locationVerified)
-                    ? AppTheme.primaryGreenLight
-                    : AppTheme.primaryGreen,
-                foregroundColor: (!_locationVerified)
-                    ? AppTheme.primaryGreenDark
-                    : Colors.white,
-                disabledBackgroundColor: const Color(0xFFF3F4F6),
-                disabledForegroundColor: AppTheme.textMuted,
+                backgroundColor:
+                    (!_locationVerified) ? AppTheme.white : AppTheme.black,
+                foregroundColor:
+                    (!_locationVerified) ? AppTheme.black : AppTheme.white,
+                disabledBackgroundColor: AppTheme.white,
+                disabledForegroundColor: AppTheme.black,
                 elevation: 0,
+                side: const BorderSide(color: AppTheme.black),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),

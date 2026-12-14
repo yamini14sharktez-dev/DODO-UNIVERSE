@@ -47,6 +47,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
 
   List<Map<String, dynamic>> _ourServices = [];
   List<Map<String, dynamic>> _popularServices = [];
+  String _popularSource = '';
+  String? _selectedServiceFilterId; // null == 'All'
   List<PromotionalBannerModel> _banners = [];
   BannerCarouselConfigModel _carouselConfig = const BannerCarouselConfigModel();
   bool _bannersLoaded = false;
@@ -164,6 +166,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
       setState(() {
         _ourServices = rawOur;
         _popularServices = rawPop;
+        _popularSource = sectionsRes['popular_source']?.toString() ?? '';
         _banners = parsedBanners;
         _carouselConfig = parsedCfg;
         _isLoading = false;
@@ -175,6 +178,165 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
         _isLoading = false;
       });
     }
+  }
+
+  Widget? _buildPopularSourcePill() {
+    String? label;
+    IconData? icon;
+    final city = widget.selectedAddress?['city']?.toString().trim() ?? '';
+    if (_popularSource == 'location_bookings') {
+      label = city.isNotEmpty ? 'Popular near $city' : 'Popular near you';
+      icon = Icons.location_on_outlined;
+    } else if (_popularSource == 'nearby_platform_popular') {
+      label = city.isNotEmpty ? 'Available near $city' : 'Popular nearby';
+      icon = Icons.near_me_outlined;
+    } else if (_popularSource == 'platform_bookings') {
+      label = 'Most booked';
+      icon = Icons.trending_up_rounded;
+    }
+    if (label == null || icon == null) return null;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppTheme.textSecondary),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> get _serviceFilterItems {
+    final seen = <String>{};
+    final combined = <Map<String, dynamic>>[];
+    for (final item in [..._ourServices, ..._popularServices]) {
+      final id = item['id']?.toString() ?? '';
+      final name = item['name']?.toString().trim() ?? '';
+      if (id.isNotEmpty && name.isNotEmpty && seen.add(id)) {
+        combined.add(item);
+      }
+    }
+    return combined;
+  }
+
+  List<Map<String, dynamic>> _applyServiceFilter(
+    List<Map<String, dynamic>> source,
+  ) {
+    final selectedId = _selectedServiceFilterId;
+    if (selectedId == null || selectedId.isEmpty) return source;
+    return source
+        .where((item) => item['id']?.toString() == selectedId)
+        .toList();
+  }
+
+  Widget _buildServiceFilterStrip(double hPad) {
+    final items = _serviceFilterItems;
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    Widget buildTab({
+      required String label,
+      required IconData icon,
+      required bool selected,
+      required VoidCallback onTap,
+      Key? key,
+    }) {
+      return InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: selected ? AppTheme.black : Colors.transparent,
+                width: 2.5,
+              ),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? AppTheme.black : AppTheme.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? AppTheme.black : AppTheme.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('home_service_filter_strip'),
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+      ),
+      child: ResponsiveContainer(
+        maxWidth: 1380,
+        padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 2),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              buildTab(
+                key: const Key('home_filter_all'),
+                label: 'All',
+                icon: Icons.grid_view_rounded,
+                selected: _selectedServiceFilterId == null,
+                onTap: () => setState(() => _selectedServiceFilterId = null),
+              ),
+              const SizedBox(width: 4),
+              for (final cat in items) ...[
+                buildTab(
+                  key: Key('home_filter_${cat['id']}'),
+                  label: cat['name']?.toString() ?? 'Service',
+                  icon: CategoryVisuals.iconForName(
+                    cat['name']?.toString() ?? 'Service',
+                  ),
+                  selected: _selectedServiceFilterId == cat['id']?.toString(),
+                  onTap: () {
+                    final id = cat['id']?.toString();
+                    setState(() {
+                      _selectedServiceFilterId =
+                          _selectedServiceFilterId == id ? null : id;
+                    });
+                  },
+                ),
+                const SizedBox(width: 4),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _handleBannerTap(PromotionalBannerModel banner) {
@@ -220,14 +382,15 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
       height: height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F5F7),
+        color: AppTheme.white,
         borderRadius: borderRadius,
+        border: const Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
       ),
       child: Center(
         child: Icon(
           CategoryVisuals.iconForName(title),
           size: 40,
-          color: const Color(0xFF9AA3AF),
+          color: AppTheme.black,
         ),
       ),
     );
@@ -248,6 +411,176 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => fallback,
         ),
+      ),
+    );
+  }
+
+  Widget _buildHowItWorksSection({required bool isDesktop}) {
+    const steps = [
+      (
+        num: '01',
+        title: 'Choose Service',
+        desc: 'Browse materials & services',
+        icon: Icons.search_rounded,
+        color: AppTheme.infoBlue,
+        bg: AppTheme.infoBg,
+      ),
+      (
+        num: '02',
+        title: 'Pick Vendor',
+        desc: 'Compare nearby verified vendors',
+        icon: Icons.storefront_outlined,
+        color: AppTheme.tealAccent,
+        bg: AppTheme.tealBg,
+      ),
+      (
+        num: '03',
+        title: 'Place Order',
+        desc: 'Review pricing & confirm',
+        icon: Icons.verified_outlined,
+        color: AppTheme.purpleAccent,
+        bg: AppTheme.purpleBg,
+      ),
+      (
+        num: '04',
+        title: 'Track & Complete',
+        desc: 'Follow live order updates',
+        icon: Icons.check_circle_outline_rounded,
+        color: AppTheme.successGreen,
+        bg: AppTheme.successBg,
+      ),
+    ];
+
+    Widget buildStepTile(({
+      String num,
+      String title,
+      String desc,
+      IconData icon,
+      Color color,
+      Color bg,
+    }) step) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            step.num,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: step.color,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: step.bg,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppTheme.borderSubtle),
+            ),
+            child: Icon(step.icon, size: 22, color: step.color),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            step.title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            step.desc,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Container(
+      key: const Key('home_how_it_works_section'),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 28 : 18,
+        vertical: isDesktop ? 24 : 20,
+      ),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        children: [
+          const Text(
+            'How DODO Universe Works',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.0,
+              wordSpacing: 1.8,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          SizedBox(height: isDesktop ? 22 : 18),
+          if (isDesktop)
+            Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                // Subtle connecting line across the 4 icon circles
+                const Positioned(
+                  top: 52,
+                  left: 90,
+                  right: 90,
+                  child: Divider(
+                    height: 1,
+                    thickness: 1.5,
+                    color: AppTheme.borderSubtle,
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (int i = 0; i < steps.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 20),
+                      Expanded(child: buildStepTile(steps[i])),
+                    ],
+                  ],
+                ),
+              ],
+            )
+          else
+            Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: buildStepTile(steps[0])),
+                    const SizedBox(width: 16),
+                    Expanded(child: buildStepTile(steps[1])),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: buildStepTile(steps[2])),
+                    const SizedBox(width: 16),
+                    Expanded(child: buildStepTile(steps[3])),
+                  ],
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }
@@ -294,14 +627,14 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF8E1),
+              color: AppTheme.warningBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFFD54F)),
+              border: Border.all(color: AppTheme.warningBorder),
             ),
             child: Row(
               children: [
                 const Icon(Icons.location_searching_rounded,
-                    size: 16, color: Color(0xFF92400E)),
+                    size: 16, color: AppTheme.warningAmber),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -309,7 +642,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF92400E),
+                      color: AppTheme.warningAmber,
                     ),
                   ),
                 ),
@@ -368,12 +701,16 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                     final name = cat['name']?.toString() ?? 'Service';
                     final options = (cat['option_count'] as num?)?.toInt() ?? 0;
 
+                    final bookingCount =
+                        (cat['booking_count'] as num?)?.toInt() ?? 0;
+
                     return SizedBox(
                       width: cardWidth,
                       height: cardHeight,
                       child: _HomeServiceCard(
                         name: name,
                         options: options,
+                        bookingCount: bookingCount,
                         imageHeight: imageHeight,
                         photo: _buildCategoryPhoto(
                           cat,
@@ -481,23 +818,16 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         child: Column(
           children: [
+            _buildServiceFilterStrip(hPad),
             ResponsiveContainer(
               maxWidth: 1380,
-              padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
+              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_banners.isNotEmpty) ...[
-                    PromotionalBannerCarousel(
-                      banners: _banners,
-                      config: _carouselConfig,
-                      onBannerTap: _handleBannerTap,
-                    ),
-                    const SizedBox(height: 22),
-                  ],
                   _buildServiceSection(
                     title: 'Our Services',
-                    items: _ourServices,
+                    items: _applyServiceFilter(_ourServices),
                     scrollController: _ourServicesCtrl,
                     scrollButtonKey: const Key('our_services_scroll_right'),
                     isDesktop: isDesktop,
@@ -509,12 +839,15 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                         widget.onNavigateToExplore();
                       }
                     },
-                    emptyMessage: 'No Our Services configured yet.',
+                    emptyMessage: _selectedServiceFilterId != null
+                        ? 'No matching services in Our Services.'
+                        : 'No Our Services configured yet.',
                   ),
                   const SizedBox(height: 28),
                   _buildServiceSection(
                     title: 'Popular Services',
-                    items: _popularServices,
+                    headerTrailing: _buildPopularSourcePill(),
+                    items: _applyServiceFilter(_popularServices),
                     scrollController: _popularServicesCtrl,
                     scrollButtonKey: const Key('popular_services_scroll_right'),
                     isDesktop: isDesktop,
@@ -528,8 +861,20 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                         widget.onNavigateToExplore();
                       }
                     },
-                    emptyMessage: 'No Popular Services configured yet.',
+                    emptyMessage: _selectedServiceFilterId != null
+                        ? 'No matching services in Popular Services.'
+                        : 'No Popular Services configured yet.',
                   ),
+                  if (_banners.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    PromotionalBannerCarousel(
+                      banners: _banners,
+                      config: _carouselConfig,
+                      onBannerTap: _handleBannerTap,
+                    ),
+                  ],
+                  const SizedBox(height: 32),
+                  _buildHowItWorksSection(isDesktop: isDesktop),
                 ],
               ),
             ),
@@ -546,6 +891,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
 class _HomeServiceCard extends StatefulWidget {
   final String name;
   final int options;
+  final int bookingCount;
   final double imageHeight;
   final Widget photo;
   final VoidCallback onTap;
@@ -553,6 +899,7 @@ class _HomeServiceCard extends StatefulWidget {
   const _HomeServiceCard({
     required this.name,
     required this.options,
+    this.bookingCount = 0,
     required this.imageHeight,
     required this.photo,
     required this.onTap,
@@ -576,21 +923,12 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
         curve: Curves.easeOut,
         transform: Matrix4.translationValues(0, _hovered ? -3 : 0, 0),
         decoration: BoxDecoration(
-          color: AppTheme.surfaceWhite,
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: _hovered
-                ? AppTheme.primaryGreen.withValues(alpha: 0.35)
-                : AppTheme.borderSubtle,
+            color: _hovered ? AppTheme.borderFocused : AppTheme.borderSubtle,
+            width: _hovered ? 1.5 : 1.0,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0F172A)
-                  .withValues(alpha: _hovered ? 0.08 : 0.04),
-              blurRadius: _hovered ? 14 : 8,
-              offset: Offset(0, _hovered ? 6 : 3),
-            ),
-          ],
         ),
         child: Material(
           color: Colors.transparent,
@@ -621,7 +959,11 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '$options ${options == 1 ? 'option' : 'options'}',
+                          widget.bookingCount > 0
+                              ? '$options ${options == 1 ? 'option' : 'options'} • ${widget.bookingCount} booked'
+                              : '$options ${options == 1 ? 'option' : 'options'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.textSecondary,
@@ -634,7 +976,7 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                             Text(
                               'View',
                               style: TextStyle(
-                                color: AppTheme.primaryGreen,
+                                color: AppTheme.textSecondary,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13,
                               ),
@@ -643,7 +985,7 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                             Icon(
                               Icons.arrow_forward_rounded,
                               size: 15,
-                              color: AppTheme.primaryGreen,
+                              color: AppTheme.textSecondary,
                             ),
                           ],
                         ),

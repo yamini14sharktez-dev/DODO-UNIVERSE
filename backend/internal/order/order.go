@@ -944,12 +944,14 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("GET /api/v1/orders/{id}/history", authMiddleware(http.HandlerFunc(h.HandleGetStatusHistory)))
 
 	// Cart & Checkout Endpoints (Phase 4)
-	mux.Handle("POST /api/v1/cart/quote", authMiddleware(http.HandlerFunc(h.HandleCalculateQuote)))
+	// Read-only quote preview & listing components are public so guest shoppers
+	// can preview optional component toggles before signing in to checkout.
+	mux.Handle("POST /api/v1/cart/quote", http.HandlerFunc(h.HandleCalculateQuote))
 	mux.Handle("POST /api/v1/cart/revalidate", authMiddleware(http.HandlerFunc(h.HandleRevalidateCart)))
 	mux.Handle("POST /api/v1/orders/checkout", authMiddleware(http.HandlerFunc(h.HandleProcessCheckout)))
 	mux.Handle("GET /api/v1/orders/{id}/components", authMiddleware(http.HandlerFunc(h.HandleGetOrderComponents)))
 	mux.Handle("GET /api/v1/master-orders/{id}", authMiddleware(http.HandlerFunc(h.HandleGetMasterOrder)))
-	mux.Handle("GET /api/v1/listings/{id}/components", authMiddleware(http.HandlerFunc(h.HandleGetListingComponentsWithRequirements)))
+	mux.Handle("GET /api/v1/listings/{id}/components", http.HandlerFunc(h.HandleGetListingComponentsWithRequirements))
 
 	// Dynamic Stages & Fulfillment Trips (Phase 5)
 	mux.Handle("GET /api/v1/orders/{id}/stages", authMiddleware(http.HandlerFunc(h.HandleGetOrderStages)))

@@ -281,4 +281,66 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets(
+      'MarketplaceFooter renders redesigned desktop sections at 1280px and stays hidden on tablet/mobile widths',
+      (tester) async {
+    addTearDown(() => resetLogicalSize(tester));
+    var providerTapped = false;
+    var materialsTapped = false;
+
+    Widget buildFooter() => buildApp(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: MarketplaceFooter(
+                onExploreCategories: () {},
+                onExploreMaterials: () => materialsTapped = true,
+                onExploreServices: () {},
+                onMyOrders: () {},
+                onMyAccount: () {},
+                onBecomeProvider: () => providerTapped = true,
+              ),
+            ),
+          ),
+        );
+
+    // Desktop 1280px: footer visible with all sections and working actions
+    setLogicalSize(tester, const Size(1280, 800));
+    await tester.pumpWidget(buildFooter());
+    await tester.pumpAndSettle();
+
+    expect(find.text('DODO Universe'), findsOneWidget);
+    expect(find.text('EXPLORE'), findsOneWidget);
+    expect(find.text('ACCOUNT'), findsOneWidget);
+    expect(find.text('PARTNER WITH US'), findsOneWidget);
+    expect(find.text('HELP & SUPPORT'), findsOneWidget);
+    expect(find.text('LEGAL'), findsOneWidget);
+    expect(find.text('Sell on DODO'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Materials'));
+    await tester.pump();
+    expect(materialsTapped, isTrue);
+
+    await tester.tap(find.text('Become a Provider'));
+    await tester.pump();
+    expect(providerTapped, isTrue);
+
+    await tester.tap(find.text('Contact Us'));
+    await tester.pumpAndSettle();
+    expect(find.text('Close'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Tablet 768px & Mobile 375px: footer strictly hidden
+    for (final narrow in const [Size(768, 1024), Size(375, 812)]) {
+      setLogicalSize(tester, narrow);
+      await tester.pumpWidget(buildFooter());
+      await tester.pumpAndSettle();
+
+      expect(find.text('EXPLORE'), findsNothing);
+      expect(find.text('DODO Universe'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
 }

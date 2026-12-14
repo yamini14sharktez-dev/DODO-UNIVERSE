@@ -334,12 +334,12 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
         (lat == 0 && lng == 0) ||
         (street.isEmpty && city.isEmpty)) {
       setState(() => _errorMessage =
-          'Mandatory: Please select your business store location on OpenStreetMap and confirm the address.');
+          'Please select your shop location on the map and confirm your address.');
       return;
     }
     if (radius <= 0) {
       setState(() => _errorMessage =
-          'Mandatory: Please select a valid service/delivery coverage radius (> 0 KM) around your store.');
+          'Please choose how far you can deliver (greater than 0 km).');
       return;
     }
 
@@ -425,47 +425,78 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (widget.isEmbedded) ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      // Unified Single Header Card (no duplicate title when embedded)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppTheme.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _formTitle,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 20,
-                                        color: AppTheme.textPrimary),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryGreenLight,
+                                    borderRadius: BorderRadius.circular(10),
                                   ),
-                                  const SizedBox(height: 4),
-                                  const Text(
-                                    'Step 1 of 2: Global Business Identity & Operating Service Area',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary),
+                                  child: const Icon(
+                                      Icons.storefront_outlined,
+                                      color: AppTheme.primaryGreen,
+                                      size: 24),
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _formTitle,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 17,
+                                            color: AppTheme.textPrimary),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      const Text(
+                                        'Enter your business details, shop location, and required documents to start selling.',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: AppTheme.textSecondary),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
+                            if (widget.isEmbedded)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                ),
+                                icon:
+                                    const Icon(Icons.save_outlined, size: 16),
+                                label: const Text('Save Draft',
+                                    style: TextStyle(fontSize: 12)),
+                                onPressed: (_isLoadingForm || _isSubmitting)
+                                    ? null
+                                    : _saveDraft,
                               ),
-                              icon: const Icon(Icons.save_outlined, size: 16),
-                              label: const Text('Save Draft',
-                                  style: TextStyle(fontSize: 12)),
-                              onPressed: (_isLoadingForm || _isSubmitting)
-                                  ? null
-                                  : _saveDraft,
-                            ),
                           ],
                         ),
-                        const SizedBox(height: 16),
-                      ],
+                      ),
+                      const SizedBox(height: 16),
                       // Rejection Alert Banner if previously rejected
                       if (widget.initialData?['rejection_reason'] != null &&
                           widget.initialData!['rejection_reason']
@@ -476,40 +507,41 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           margin: const EdgeInsets.only(bottom: 16),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.red.shade50,
+                            color: AppTheme.white,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.red.shade300),
+                            border: Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.error_outline,
-                                  color: Colors.red.shade800, size: 24),
+                              const Icon(Icons.error_outline,
+                                  color: AppTheme.black, size: 24),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
+                                    const Text(
                                       'Registration Needs Correction',
                                       style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
-                                          color: Colors.red.shade900),
+                                          color: AppTheme.black),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Reason from Admin: ${widget.initialData!['rejection_reason']}',
-                                      style: TextStyle(
+                                      'Reason: ${widget.initialData!['rejection_reason']}',
+                                      style: const TextStyle(
                                           fontSize: 13,
-                                          color: Colors.red.shade800,
+                                          color: AppTheme.black,
                                           height: 1.3),
                                     ),
                                     const SizedBox(height: 4),
                                     const Text(
-                                      'Please review and update the relevant details below, then click "Submit for Admin Approval" to resubmit.',
+                                      'Please update the details below and submit again.',
                                       style: TextStyle(
-                                          fontSize: 11, color: Colors.black87),
+                                          fontSize: 11.5,
+                                          color: AppTheme.black),
                                     ),
                                   ],
                                 ),
@@ -528,33 +560,33 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           margin: const EdgeInsets.only(bottom: 16),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
+                            color: AppTheme.white,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.amber.shade400),
+                            border: Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.rule_folder_outlined,
-                                  color: Colors.amber.shade900, size: 24),
+                              const Icon(Icons.rule_folder_outlined,
+                                  color: AppTheme.black, size: 24),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      'Field Corrections Requested',
+                                    const Text(
+                                      'Changes Requested',
                                       style: TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
-                                          color: Colors.amber.shade900),
+                                          color: AppTheme.black),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Admin Notes: ${widget.initialData!['correction_notes']}',
-                                      style: TextStyle(
+                                      'Notes: ${widget.initialData!['correction_notes']}',
+                                      style: const TextStyle(
                                           fontSize: 13,
-                                          color: Colors.amber.shade900,
+                                          color: AppTheme.black,
                                           height: 1.3),
                                     ),
                                   ],
@@ -564,52 +596,6 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           ),
                         ),
                       ],
-                      // Header card
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppTheme.primaryGreenLight,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Icon(Icons.verified_user_outlined,
-                                  color: AppTheme.primaryGreen, size: 28),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _formTitle,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 18,
-                                        color: AppTheme.textPrimary),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Published Version v$_formVersion • Complete your legal business profile to qualify as a DODO Universe Vendor.',
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
 
                       // Error banner
                       if (_errorMessage != null)
@@ -617,19 +603,19 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           margin: const EdgeInsets.only(bottom: 20),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.red.shade50,
+                            color: AppTheme.white,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.red.shade200),
+                            border: Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             children: [
                               const Icon(Icons.error_outline,
-                                  color: Colors.red, size: 20),
+                                  color: AppTheme.black, size: 20),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(_errorMessage!,
                                     style: const TextStyle(
-                                        color: Colors.red, fontSize: 13)),
+                                        color: AppTheme.black, fontSize: 13)),
                               ),
                             ],
                           ),
@@ -639,9 +625,9 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                       Container(
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.white,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(color: AppTheme.borderSubtle),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -891,7 +877,7 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade400),
+                  border: Border.all(color: AppTheme.borderSubtle),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Column(
@@ -903,7 +889,7 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                         isSelected
                             ? Icons.radio_button_checked
                             : Icons.radio_button_unchecked,
-                        color: isSelected ? AppTheme.primaryGreen : Colors.grey,
+                        color: AppTheme.black,
                       ),
                       title: Text(opt, style: const TextStyle(fontSize: 14)),
                       onTap: () {
@@ -923,7 +909,7 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
           padding: const EdgeInsets.only(bottom: 16),
           child: Container(
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppTheme.borderSubtle),
               borderRadius: BorderRadius.circular(6),
             ),
             child: CheckboxListTile(
@@ -1095,7 +1081,7 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                 padding: const EdgeInsets.only(bottom: 12, left: 4),
                 child: Text(
                   '* $label document upload is required for submission',
-                  style: TextStyle(color: Colors.red.shade700, fontSize: 11),
+                  style: const TextStyle(color: AppTheme.black, fontSize: 11),
                 ),
               ),
           ],

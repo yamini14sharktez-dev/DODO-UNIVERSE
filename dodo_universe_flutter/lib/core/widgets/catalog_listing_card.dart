@@ -85,14 +85,15 @@ class _CatalogListingCardState extends State<CatalogListingCard> {
             child: Container(
               width: btnSize,
               height: btnSize,
-              decoration: const BoxDecoration(
-                color: AppTheme.primaryGreenLight,
+              decoration: BoxDecoration(
+                color: AppTheme.white,
                 shape: BoxShape.circle,
+                border: Border.all(color: AppTheme.black),
               ),
               child: Icon(
                 Icons.remove_rounded,
                 size: compact ? 15 : 16,
-                color: AppTheme.primaryGreenDark,
+                color: AppTheme.black,
               ),
             ),
           ),
@@ -113,14 +114,15 @@ class _CatalogListingCardState extends State<CatalogListingCard> {
             child: Container(
               width: btnSize,
               height: btnSize,
-              decoration: const BoxDecoration(
-                color: AppTheme.primaryGreenLight,
+              decoration: BoxDecoration(
+                color: AppTheme.white,
                 shape: BoxShape.circle,
+                border: Border.all(color: AppTheme.black),
               ),
               child: Icon(
                 Icons.add_rounded,
                 size: compact ? 15 : 16,
-                color: AppTheme.primaryGreenDark,
+                color: AppTheme.black,
               ),
             ),
           ),
@@ -133,7 +135,7 @@ class _CatalogListingCardState extends State<CatalogListingCard> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: const BoxDecoration(
-        color: AppTheme.primaryGreen,
+        color: AppTheme.successGreen,
         shape: BoxShape.circle,
       ),
       child: const Icon(
@@ -160,13 +162,6 @@ class _CatalogListingCardState extends State<CatalogListingCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppTheme.borderSubtle),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 10,
-                offset: Offset(0, 3),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(10),
           child: Column(
@@ -288,13 +283,6 @@ class _CatalogListingCardState extends State<CatalogListingCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppTheme.borderSubtle),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 10,
-                offset: Offset(0, 3),
-              ),
-            ],
           ),
           padding: const EdgeInsets.all(12),
           child: LayoutBuilder(

@@ -383,8 +383,9 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                           Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
+                              color: AdminTheme.surfaceAlt,
                               borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: AdminTheme.border),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -473,7 +474,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                         const SizedBox(height: 12),
                         SelectableText(
                           activeSignedUrl,
-                          style: const TextStyle(fontSize: 11, color: Colors.black54),
+                          style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
                         ),
                       ],
                     ),
@@ -694,7 +695,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
             },
           ),
           OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AdminTheme.error,
+              side: const BorderSide(color: AdminTheme.errorBorder),
+            ),
             icon: const Icon(Icons.delete_outline, size: 16),
             label: const Text('Delete Record'),
             onPressed: () {
@@ -713,7 +717,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
             child: const Text('Re-Approve Qualification', style: TextStyle(color: Colors.white)),
           ),
           OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AdminTheme.error,
+              side: const BorderSide(color: AdminTheme.errorBorder),
+            ),
             icon: const Icon(Icons.delete_outline, size: 16),
             label: const Text('Delete Record'),
             onPressed: () {
@@ -849,7 +856,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.error),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete Record', style: TextStyle(color: Colors.white)),
           ),
@@ -917,29 +924,240 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
   // ---------------------------------------------------------------------------
 
   Future<void> _approveSuggestion(VendorCategorySuggestionItem sugg) async {
+    List<ServiceCategoryItem> allMainServices = [];
+    try {
+      allMainServices = (await _client.getCategories())
+          .where((c) => !c.isArchived)
+          .toList();
+    } catch (_) {}
+
+    if (!mounted) return;
+    final nameController = TextEditingController(text: sugg.name);
+    final notesController = TextEditingController();
+    String selectedMainId = sugg.mainServiceId;
+    if (allMainServices.isNotEmpty &&
+        !allMainServices.any((m) => m.id == selectedMainId)) {
+      selectedMainId = allMainServices.first.id;
+    }
+    String? selectedParentId = sugg.parentCategoryId;
+    String selectedType = const [
+      'bookable_service',
+      'product_category',
+      'hybrid',
+      'container',
+    ].contains(sugg.offeringType)
+        ? sugg.offeringType
+        : 'bookable_service';
+
+    List<ServiceCategoryItem> collectSubcategories(
+      List<ServiceCategoryItem> nodes,
+    ) {
+      final result = <ServiceCategoryItem>[];
+      for (final n in nodes) {
+        if (n.categoryType == 'container' || n.categoryType == 'category_only') {
+          result.add(n);
+        }
+        result.addAll(collectSubcategories(n.children));
+      }
+      return result;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final currentMain = allMainServices
+              .where((m) => m.id == selectedMainId)
+              .firstOrNull;
+          final subcats = currentMain != null
+              ? collectSubcategories(currentMain.children)
+              : const <ServiceCategoryItem>[];
+          final validParentId =
+              subcats.any((s) => s.id == selectedParentId) ? selectedParentId : null;
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: const Text('Approve & Assign Service Proposal'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Assign "${sugg.name}" to the right Main Service and category before publishing it to the global catalogue.',
+                      style: const TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Global Service / Category Name *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (allMainServices.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedMainId,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Target Main Service',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: allMainServices
+                            .map((m) => DropdownMenuItem<String>(
+                                  value: m.id,
+                                  child: Text(m.name),
+                                ))
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setDialogState(() {
+                              selectedMainId = val;
+                              selectedParentId = null;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (subcats.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: validParentId ?? '',
+                        isDense: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Parent Subcategory (Optional)',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('Directly under Main Service'),
+                          ),
+                          ...subcats.map((s) => DropdownMenuItem<String>(
+                                value: s.id,
+                                child: Text(s.name),
+                              )),
+                        ],
+                        onChanged: (val) => setDialogState(() {
+                          selectedParentId = (val == null || val.isEmpty) ? null : val;
+                        }),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedType,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Service Type',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'bookable_service', child: Text('Predefined Service · Bookable')),
+                        DropdownMenuItem(value: 'product_category', child: Text('Predefined Service · Product')),
+                        DropdownMenuItem(value: 'hybrid', child: Text('Predefined Service · Hybrid')),
+                        DropdownMenuItem(value: 'container', child: Text('Subcategory (Container)')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedType = val);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: notesController,
+                      decoration: const InputDecoration(
+                        labelText: 'Admin Review Note (optional)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Approve & Promote', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        await _client.approveCategorySuggestion(
+          sugg.id,
+          mainServiceId: selectedMainId,
+          parentCategoryId: selectedParentId,
+          name: nameController.text.trim(),
+          offeringType: selectedType,
+          notes: notesController.text.trim(),
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Suggestion "${nameController.text.trim()}" approved and promoted into catalog taxonomy.'),
+              backgroundColor: AdminTheme.success,
+            ),
+          );
+          _invalidateVendorReviewTopics();
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e'), backgroundColor: AdminTheme.error),
+          );
+        }
+      }
+    }
+    nameController.dispose();
+    notesController.dispose();
+  }
+
+  Future<void> _requestChangesSuggestion(VendorCategorySuggestionItem sugg) async {
     final notesController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Promote Suggestion to Category'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Promoting "${sugg.name}" (${sugg.offeringType}) into official platform category taxonomy under Main Service.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: notesController,
-              decoration: const InputDecoration(labelText: 'Admin Review Note (optional)', border: OutlineInputBorder()),
-            ),
-          ],
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text('Request Changes on Proposal'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Tell the vendor what to adjust for "${sugg.name}":'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: notesController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Feedback Notes *',
+                  hintText: 'e.g., Clarify service scope or check existing Electrical Services',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Approve & Promote', style: TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.warning),
+            onPressed: () {
+              if (notesController.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Request Changes', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -947,19 +1165,28 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
 
     if (confirmed == true) {
       try {
-        await _client.approveCategorySuggestion(sugg.id, notes: notesController.text.trim());
+        await _client.requestChangesCategorySuggestion(
+          sugg.id,
+          notes: notesController.text.trim(),
+        );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Suggestion "${sugg.name}" approved and promoted into catalog taxonomy.')),
+            const SnackBar(
+              content: Text('Changes requested on service proposal.'),
+              backgroundColor: AdminTheme.warning,
+            ),
           );
           _invalidateVendorReviewTopics();
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: AdminTheme.error));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error: $e'), backgroundColor: AdminTheme.error),
+          );
         }
       }
     }
+    notesController.dispose();
   }
 
   Future<void> _rejectSuggestion(VendorCategorySuggestionItem sugg) async {
@@ -1046,11 +1273,6 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                       Text('Two-stage verification workflow: Global identity review & per-service qualifications.', style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13)),
                     ],
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh, color: AdminTheme.pine700),
-                  tooltip: 'Refresh All',
-                  onPressed: _loadAll,
                 ),
               ],
             ),
@@ -1152,7 +1374,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                         IconButton(
                                           icon: const Icon(Icons.visibility_outlined, size: 18),
                                           tooltip: 'Inspect Registration & KYC',
-                                          color: AdminTheme.pine700,
+                                          color: AdminTheme.info,
                                           onPressed: () => _inspectGlobalRegistration(reg),
                                         ),
                                         if (reg.status != 'approved')
@@ -1204,9 +1426,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         setState(() => _filterGlobal = value);
         _loadGlobalRegistrations();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),
@@ -1273,7 +1496,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                         IconButton(
                                           icon: const Icon(Icons.visibility_outlined, size: 18),
                                           tooltip: 'Inspect Application & Dynamic Answers',
-                                          color: AdminTheme.pine700,
+                                          color: AdminTheme.info,
                                           onPressed: () => _inspectServiceApplication(app),
                                         ),
                                         if (app.status == 'approved') ...[
@@ -1286,7 +1509,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                           IconButton(
                                             icon: const Icon(Icons.delete_outline, size: 18),
                                             tooltip: 'Delete Qualification Record',
-                                            color: Colors.red,
+                                            color: AdminTheme.error,
                                             onPressed: () => _deleteService(app),
                                           ),
                                         ],
@@ -1300,7 +1523,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                           IconButton(
                                             icon: const Icon(Icons.delete_outline, size: 18),
                                             tooltip: 'Delete Qualification Record',
-                                            color: Colors.red,
+                                            color: AdminTheme.error,
                                             onPressed: () => _deleteService(app),
                                           ),
                                         ],
@@ -1346,9 +1569,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         setState(() => _filterService = value);
         _loadServiceApplications();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),
@@ -1363,14 +1587,14 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          child: Row(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               _filterChipSuggestions('All', ''),
-              const SizedBox(width: 8),
               _filterChipSuggestions('Pending', 'pending'),
-              const SizedBox(width: 8),
+              _filterChipSuggestions('Changes Requested', 'changes_requested'),
               _filterChipSuggestions('Approved', 'approved'),
-              const SizedBox(width: 8),
               _filterChipSuggestions('Rejected', 'rejected'),
             ],
           ),
@@ -1420,12 +1644,18 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (sugg.status == 'pending') ...[
+                                        if (sugg.status == 'pending' || sugg.status == 'changes_requested') ...[
                                           IconButton(
-                                            icon: const Icon(Icons.arrow_upward, size: 18),
-                                            tooltip: 'Promote to Platform Taxonomy',
+                                            icon: const Icon(Icons.check_circle_outline, size: 18),
+                                            tooltip: 'Approve & Assign to Catalogue',
                                             color: AdminTheme.success,
                                             onPressed: () => _approveSuggestion(sugg),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.edit_note_rounded, size: 19),
+                                            tooltip: 'Request Changes',
+                                            color: AdminTheme.warning,
+                                            onPressed: () => _requestChangesSuggestion(sugg),
                                           ),
                                           IconButton(
                                             icon: const Icon(Icons.cancel_outlined, size: 18),
@@ -1456,9 +1686,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
         setState(() => _filterSuggestions = value);
         _loadCategorySuggestions();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

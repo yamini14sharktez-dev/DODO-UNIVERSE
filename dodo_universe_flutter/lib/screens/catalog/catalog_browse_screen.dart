@@ -6,6 +6,7 @@ import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
+import '../../core/widgets/empty_state_view.dart';
 import 'product_order_sheet.dart';
 import 'service_booking_sheet.dart';
 
@@ -777,13 +778,16 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
                         TextButton(
                           onPressed: () => _openOrderSheet(item),
                           style: TextButton.styleFrom(
-                            foregroundColor: AppTheme.primaryGreenDark,
+                            foregroundColor: AppTheme.textSecondary,
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 8),
                           ),
                           child: const Text(
                             'View Details',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.textSecondary,
+                            ),
                           ),
                         ),
                         ElevatedButton.icon(
@@ -870,54 +874,33 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
         if (listings.isEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
               color: AppTheme.surfaceWhite,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppTheme.borderSubtle),
             ),
-            child: Column(
-              children: [
-                const Icon(Icons.inventory_2_outlined,
-                    size: 40, color: AppTheme.primaryGreen),
-                const SizedBox(height: 10),
-                const Text(
-                  'No listings found',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
+            child: EmptyStateView(
+              icon: Icons.inventory_2_outlined,
+              title: 'No listings found',
+              subtitle:
                   'Try clearing your filters or choosing another category.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                ),
-                if (_navStack.isNotEmpty ||
-                    _searchQuery.isNotEmpty ||
-                    _typeFilter != 'all') ...[
-                  const SizedBox(height: 10),
-                  TextButton(
-                    onPressed: () {
+              actionLabel: (_navStack.isNotEmpty ||
+                      _searchQuery.isNotEmpty ||
+                      _typeFilter != 'all')
+                  ? 'Reset Filters'
+                  : null,
+              onAction: (_navStack.isNotEmpty ||
+                      _searchQuery.isNotEmpty ||
+                      _typeFilter != 'all')
+                  ? () {
                       _searchCtrl.clear();
                       setState(() {
                         _navStack.clear();
                         _searchQuery = '';
                         _typeFilter = 'all';
                       });
-                    },
-                    child: const Text(
-                      'Reset Filters',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryGreen,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+                    }
+                  : null,
             ),
           )
         else

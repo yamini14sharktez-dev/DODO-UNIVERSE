@@ -93,13 +93,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(listingsCalls, 1);
-      expect(find.text('Live Offerings'), findsOneWidget);
+      expect(find.text('Live Items'), findsOneWidget);
 
       // Invalidate vendorListings -> VendorHubScreen silently reloads without wiping Overview
       DataSyncService.instance.invalidate(const [SyncTopic.vendorListings]);
       await tester.pumpAndSettle();
       expect(listingsCalls, 2);
-      expect(find.text('Live Offerings'), findsOneWidget);
+      expect(find.text('Live Items'), findsOneWidget);
     });
 
     testWidgets(

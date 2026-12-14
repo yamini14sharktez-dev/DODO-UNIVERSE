@@ -12,7 +12,6 @@ import 'package:dodo_universe/core/auth/go_auth_service.dart';
 import 'package:dodo_universe/core/sync/data_sync_service.dart';
 import 'package:dodo_universe/core/theme/app_theme.dart';
 import 'package:dodo_universe/screens/auth/auth_gate.dart';
-import 'package:dodo_universe/screens/auth/welcome_screen.dart';
 import 'package:dodo_universe/screens/catalog/catalog_browse_screen.dart';
 import 'package:dodo_universe/screens/home_screen.dart';
 import 'package:dodo_universe/screens/provider/global_registration_screen.dart';
@@ -236,12 +235,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(auth.signOutCalled, isTrue);
-      expect(find.byType(HomeScreen), findsNothing);
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
+      expect(find.text('Login'), findsOneWidget);
     });
 
     testWidgets(
-        '4. Tapping body logout button invokes signOut and redirects to AuthGate',
+        '4. Tapping body logout button invokes signOut and redirects to Guest HomeScreen',
         (tester) async {
       final user = createTestUser();
       final auth = MockHomeScreenAuth(user: user);
@@ -270,8 +270,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(auth.signOutCalled, isTrue);
-      expect(find.byType(HomeScreen), findsNothing);
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
+      expect(find.text('Login'), findsOneWidget);
     });
   });
 
@@ -394,7 +395,7 @@ void main() {
           tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
       expect(
         vendorNavBar.items.map((i) => i.label).toList(),
-        equals(['Overview', 'Trade Access', 'My Offerings']),
+        equals(['Overview', 'Orders', 'My Items', 'Categories', 'Earnings']),
       );
 
       // 3. Returning via Back restores previous Customer App tab (Orders)
@@ -446,13 +447,13 @@ void main() {
       await tester.tap(find.text('Provide'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Stage 1 Global Registration Submitted'),
+        find.text('Business Registration Submitted'),
         findsOneWidget,
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(
-        find.text('Stage 1 Global Registration Submitted'),
+        find.text('Business Registration Submitted'),
         findsNothing,
       );
     });

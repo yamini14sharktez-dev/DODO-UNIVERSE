@@ -13,9 +13,20 @@ import (
 var (
 	ErrNotFound                 = errors.New("record not found")
 	ErrAlreadyExists            = errors.New("record already exists")
+	ErrDuplicateCategory        = errors.New("an active global category or service with this name or slug already exists")
 	ErrChallengeAlreadyConsumed = errors.New("challenge already consumed, expired or locked out")
 	ErrSessionAlreadyRevoked    = errors.New("session already revoked or expired")
 )
+
+// ApproveSuggestionOptions allows Admin to reassign or refine a vendor's
+// service proposal before promoting it to the global Admin catalogue.
+type ApproveSuggestionOptions struct {
+	MainServiceID    *uuid.UUID
+	ParentCategoryID *uuid.UUID
+	Name             string
+	OfferingType     string
+	Notes            string
+}
 
 // Store defines the aggregated data store interface.
 type Store interface {
@@ -120,7 +131,8 @@ type AdminRepository interface {
 	ListGlobalVendorHistory(ctx context.Context, registrationID uuid.UUID) ([]*models.GlobalVendorRegistrationHistory, error)
 	TriggerGlobalFormReverification(ctx context.Context, formVersion int, deadline *time.Time, reason string, adminID uuid.UUID) (int, error)
 	ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error)
-	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error)
+	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, opts *ApproveSuggestionOptions, adminID uuid.UUID) (*models.ServiceCategory, error)
+	RequestChangesCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error
 	RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error
 
 	// 5. Services & Categories (Unlimited depth hierarchy)

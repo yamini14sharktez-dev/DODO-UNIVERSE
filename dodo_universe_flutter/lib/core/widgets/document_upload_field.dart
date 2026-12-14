@@ -121,7 +121,10 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
       final msg = e.toString().replaceAll('Exception: ', '');
       setState(() => _uploadError = msg);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(msg, style: const TextStyle(color: AppTheme.white)),
+          backgroundColor: AppTheme.errorRed,
+        ),
       );
       return;
     }
@@ -140,7 +143,10 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
           'Unsupported file type. Allowed: ${extensions.map((e) => e.toUpperCase()).join(', ')}';
       setState(() => _uploadError = msg);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(msg, style: const TextStyle(color: AppTheme.white)),
+          backgroundColor: AppTheme.errorRed,
+        ),
       );
       return;
     }
@@ -150,7 +156,10 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
       const msg = 'Selected file is empty.';
       setState(() => _uploadError = msg);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(msg), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text(msg, style: TextStyle(color: AppTheme.white)),
+          backgroundColor: AppTheme.errorRed,
+        ),
       );
       return;
     }
@@ -160,7 +169,10 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
       const msg = 'File size exceeds 10MB limit.';
       setState(() => _uploadError = msg);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(msg), backgroundColor: Colors.red),
+        const SnackBar(
+          content: Text(msg, style: TextStyle(color: AppTheme.white)),
+          backgroundColor: AppTheme.errorRed,
+        ),
       );
       return;
     }
@@ -216,7 +228,7 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
         SnackBar(
           content:
               Text('Document "${widget.label}" uploaded ($uploadedFilename)'),
-          backgroundColor: AppTheme.primaryGreen,
+          backgroundColor: AppTheme.successGreen,
           duration: const Duration(seconds: 2),
         ),
       );
@@ -231,8 +243,11 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to upload "${widget.label}": $msg'),
-          backgroundColor: Colors.red,
+          content: Text(
+            'Failed to upload "${widget.label}": $msg',
+            style: const TextStyle(color: AppTheme.white),
+          ),
+          backgroundColor: AppTheme.errorRed,
         ),
       );
     }
@@ -268,17 +283,16 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: _uploadError != null
-                  ? Colors.red.shade50
-                  : (hasUploaded
-                      ? AppTheme.primaryGreenLight.withValues(alpha: 0.3)
-                      : Colors.grey.shade50),
+                  ? AppTheme.errorBg
+                  : (hasUploaded ? AppTheme.successBg : AppTheme.white),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: _uploadError != null
-                    ? Colors.red.shade400
+                    ? AppTheme.errorRed
                     : (hasUploaded
-                        ? AppTheme.primaryGreen
-                        : Colors.grey.shade300),
+                        ? AppTheme.successGreen
+                        : AppTheme.borderSubtle),
+                width: (_uploadError != null || hasUploaded) ? 1.5 : 1.0,
               ),
             ),
             child: Column(
@@ -304,8 +318,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                             ? Icons.check_circle
                             : Icons.upload_file_outlined,
                         color: hasUploaded
-                            ? AppTheme.primaryGreen
-                            : Colors.grey.shade600,
+                            ? AppTheme.successGreen
+                            : AppTheme.black,
                         size: 28,
                       ),
                     const SizedBox(width: 12),
@@ -327,7 +341,7 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                                   : FontWeight.normal,
                               fontSize: 13,
                               color: hasUploaded
-                                  ? AppTheme.primaryGreenDark
+                                  ? AppTheme.successGreen
                                   : AppTheme.textPrimary,
                             ),
                           ),
@@ -347,7 +361,8 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                               _uploadError!,
                               style: const TextStyle(
                                 fontSize: 11,
-                                color: Colors.red,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.errorRed,
                               ),
                             ),
                           ],
@@ -371,18 +386,20 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                     if (_isUploading)
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          side: BorderSide(color: Colors.red.shade400),
+                          foregroundColor: AppTheme.black,
+                          backgroundColor: AppTheme.white,
+                          side: const BorderSide(color: AppTheme.black),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
                           ),
                         ),
-                        icon: Icon(Icons.close,
-                            size: 16, color: Colors.red.shade700),
-                        label: Text(
+                        icon: const Icon(Icons.close,
+                            size: 16, color: AppTheme.black),
+                        label: const Text(
                           'Cancel',
                           style: TextStyle(
-                            color: Colors.red.shade700,
+                            color: AppTheme.black,
                             fontWeight: FontWeight.bold,
                             fontSize: 12,
                           ),
@@ -418,20 +435,21 @@ class _DocumentUploadFieldState extends State<DocumentUploadField> {
                       if (hasUploaded)
                         TextButton.icon(
                           style: TextButton.styleFrom(
+                            foregroundColor: AppTheme.black,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 8,
                             ),
                           ),
-                          icon: Icon(
+                          icon: const Icon(
                             Icons.delete_outline,
                             size: 16,
-                            color: Colors.red.shade700,
+                            color: AppTheme.black,
                           ),
-                          label: Text(
+                          label: const Text(
                             'Remove',
                             style: TextStyle(
-                              color: Colors.red.shade700,
+                              color: AppTheme.black,
                               fontWeight: FontWeight.w600,
                               fontSize: 12,
                             ),

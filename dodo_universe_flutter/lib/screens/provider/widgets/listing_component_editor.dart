@@ -219,8 +219,7 @@ class _ListingComponentEditorDialogState
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content:
-                  Text('Package components & pricing updated successfully!')),
+              content: Text('Delivery & extra services updated!')),
         );
       }
     } catch (e) {
@@ -254,7 +253,7 @@ class _ListingComponentEditorDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Configure Dynamic Service Package',
+                          'Delivery & Extra Services',
                           style: Theme.of(context)
                               .textTheme
                               .titleLarge
@@ -263,8 +262,8 @@ class _ListingComponentEditorDialogState
                         const SizedBox(height: 4),
                         Text(
                           title,
-                          style: TextStyle(
-                              color: Colors.grey.shade600, fontSize: 13),
+                          style: const TextStyle(
+                              color: AppTheme.black, fontSize: 13),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -283,12 +282,13 @@ class _ListingComponentEditorDialogState
                   padding: const EdgeInsets.all(12),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppTheme.white,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.shade200),
+                    border: Border.all(color: AppTheme.black, width: 1.5),
                   ),
                   child: Text(_error!,
-                      style: const TextStyle(color: Colors.red, fontSize: 13)),
+                      style: const TextStyle(
+                          color: AppTheme.black, fontSize: 13)),
                 ),
               Expanded(
                 child: _isLoading
@@ -296,9 +296,9 @@ class _ListingComponentEditorDialogState
                     : _permittedMappings.isEmpty
                         ? const Center(
                             child: Text(
-                              'No service components configured by Admin for this Main Service yet.',
+                              'No extra services available for this category.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.grey),
+                              style: TextStyle(color: AppTheme.black),
                             ),
                           )
                         : ListView.separated(
@@ -332,7 +332,7 @@ class _ListingComponentEditorDialogState
                             height: 18,
                             child: CircularProgressIndicator(
                                 strokeWidth: 2, color: Colors.white))
-                        : const Text('Save Package Configuration',
+                        : const Text('Save Changes',
                             style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ],
@@ -376,23 +376,11 @@ class _ListingComponentEditorDialogState
 
     return Container(
       decoration: BoxDecoration(
-        color: isIncluded
-            ? Colors.green.shade50.withValues(alpha: 0.3)
-            : isOptional
-                ? Colors.teal.shade50.withValues(alpha: 0.3)
-                : isCustomerArranged
-                    ? Colors.blue.shade50.withValues(alpha: 0.3)
-                    : Colors.grey.shade50,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isIncluded
-              ? AppTheme.primaryColor
-              : isOptional
-                  ? Colors.teal.shade400
-                  : isCustomerArranged
-                      ? Colors.blue.shade300
-                      : Colors.grey.shade300,
-          width: isIncluded || isOptional || isCustomerArranged ? 1.5 : 1,
+          color: AppTheme.black,
+          width: isIncluded || isOptional || isCustomerArranged ? 1.5 : 1.0,
         ),
       ),
       padding: const EdgeInsets.all(16),
@@ -416,13 +404,14 @@ class _ListingComponentEditorDialogState
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                                color: Colors.amber.shade100,
-                                borderRadius: BorderRadius.circular(4)),
-                            child: const Text('Mandatory for Service',
+                              color: AppTheme.black,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text('Required',
                                 style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.brown)),
+                                    color: AppTheme.white)),
                           ),
                         ],
                         if (priceControl == 'ADMIN_FIXED') ...[
@@ -431,16 +420,16 @@ class _ListingComponentEditorDialogState
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                                color: Colors.purple.shade50,
-                                borderRadius: BorderRadius.circular(4),
-                                border:
-                                    Border.all(color: Colors.purple.shade200)),
+                              color: AppTheme.white,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: AppTheme.black),
+                            ),
                             child: Text(
-                                'Admin Fixed: ₹${adminFixedPrice.toStringAsFixed(2)}',
-                                style: TextStyle(
+                                'Fixed Price: ₹${adminFixedPrice.toStringAsFixed(2)}',
+                                style: const TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.purple.shade700)),
+                                    color: AppTheme.black)),
                           ),
                         ],
                       ],
@@ -448,8 +437,8 @@ class _ListingComponentEditorDialogState
                     if (desc.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(desc,
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey.shade600)),
+                          style: const TextStyle(
+                              fontSize: 12, color: AppTheme.black)),
                     ],
                   ],
                 ),
@@ -465,15 +454,18 @@ class _ListingComponentEditorDialogState
             children: [
               if (allowInclusion)
                 ChoiceChip(
-                  label: const Text('Included in Base',
+                  label: const Text('Included in Price',
                       style: TextStyle(fontSize: 12)),
                   selected: isIncluded,
                   avatar: Icon(Icons.all_inclusive,
                       size: 14,
-                      color: isIncluded ? Colors.white : Colors.grey.shade700),
-                  selectedColor: AppTheme.primaryColor,
+                      color: isIncluded ? AppTheme.white : AppTheme.black),
+                  backgroundColor: AppTheme.white,
+                  selectedColor: AppTheme.black,
+                  checkmarkColor: AppTheme.white,
+                  side: const BorderSide(color: AppTheme.black),
                   labelStyle: TextStyle(
-                      color: isIncluded ? Colors.white : Colors.black87,
+                      color: isIncluded ? AppTheme.white : AppTheme.black,
                       fontWeight:
                           isIncluded ? FontWeight.bold : FontWeight.normal),
                   onSelected: (val) {
@@ -488,15 +480,18 @@ class _ListingComponentEditorDialogState
                 ),
               if (allowOptional)
                 ChoiceChip(
-                  label: const Text('Optional Add-on',
+                  label: const Text('Extra Charge',
                       style: TextStyle(fontSize: 12)),
                   selected: isOptional,
                   avatar: Icon(Icons.add_shopping_cart,
                       size: 14,
-                      color: isOptional ? Colors.white : Colors.grey.shade700),
-                  selectedColor: Colors.teal.shade700,
+                      color: isOptional ? AppTheme.white : AppTheme.black),
+                  backgroundColor: AppTheme.white,
+                  selectedColor: AppTheme.black,
+                  checkmarkColor: AppTheme.white,
+                  side: const BorderSide(color: AppTheme.black),
                   labelStyle: TextStyle(
-                      color: isOptional ? Colors.white : Colors.black87,
+                      color: isOptional ? AppTheme.white : AppTheme.black,
                       fontWeight:
                           isOptional ? FontWeight.bold : FontWeight.normal),
                   onSelected: (val) {
@@ -511,17 +506,20 @@ class _ListingComponentEditorDialogState
                 ),
               if (allowCustomerArranged)
                 ChoiceChip(
-                  label: const Text('Customer Arranged',
+                  label: const Text('Customer Arranges',
                       style: TextStyle(fontSize: 12)),
                   selected: isCustomerArranged,
                   avatar: Icon(Icons.person_pin_circle_outlined,
                       size: 14,
-                      color: isCustomerArranged
-                          ? Colors.white
-                          : Colors.grey.shade700),
-                  selectedColor: Colors.blue.shade700,
+                      color:
+                          isCustomerArranged ? AppTheme.white : AppTheme.black),
+                  backgroundColor: AppTheme.white,
+                  selectedColor: AppTheme.black,
+                  checkmarkColor: AppTheme.white,
+                  side: const BorderSide(color: AppTheme.black),
                   labelStyle: TextStyle(
-                      color: isCustomerArranged ? Colors.white : Colors.black87,
+                      color:
+                          isCustomerArranged ? AppTheme.white : AppTheme.black,
                       fontWeight: isCustomerArranged
                           ? FontWeight.bold
                           : FontWeight.normal),
@@ -537,16 +535,18 @@ class _ListingComponentEditorDialogState
                 ),
               if (allowExclusion)
                 ChoiceChip(
-                  label:
-                      const Text('Not Offered', style: TextStyle(fontSize: 12)),
+                  label: const Text('Not Available',
+                      style: TextStyle(fontSize: 12)),
                   selected: isNotOffered,
                   avatar: Icon(Icons.block_outlined,
                       size: 14,
-                      color:
-                          isNotOffered ? Colors.white : Colors.grey.shade700),
-                  selectedColor: Colors.grey.shade700,
+                      color: isNotOffered ? AppTheme.white : AppTheme.black),
+                  backgroundColor: AppTheme.white,
+                  selectedColor: AppTheme.black,
+                  checkmarkColor: AppTheme.white,
+                  side: const BorderSide(color: AppTheme.black),
                   labelStyle: TextStyle(
-                      color: isNotOffered ? Colors.white : Colors.black87,
+                      color: isNotOffered ? AppTheme.white : AppTheme.black,
                       fontWeight:
                           isNotOffered ? FontWeight.bold : FontWeight.normal),
                   onSelected: (val) {
@@ -568,24 +568,24 @@ class _ListingComponentEditorDialogState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.green.shade50,
+                color: AppTheme.white,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.green.shade200),
+                border: Border.all(color: AppTheme.black),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  const Row(
                     children: [
-                      const Icon(Icons.check_circle_outline,
-                          size: 18, color: AppTheme.primaryColor),
-                      const SizedBox(width: 8),
+                      Icon(Icons.check_circle_outline,
+                          size: 18, color: AppTheme.black),
+                      SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Included in your base listing price. Customer pays ₹0 extra at checkout.',
+                          'Included in the item\'s base price. Customer pays ₹0 extra.',
                           style: TextStyle(
                               fontSize: 12,
-                              color: Colors.green.shade900,
+                              color: AppTheme.black,
                               fontWeight: FontWeight.bold),
                         ),
                       ),
@@ -619,21 +619,21 @@ class _ListingComponentEditorDialogState
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Colors.purple.shade50,
+                  color: AppTheme.white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.purple.shade200),
+                  border: Border.all(color: AppTheme.black),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.lock_outline,
-                        size: 18, color: Colors.purple.shade700),
+                    const Icon(Icons.lock_outline,
+                        size: 18, color: AppTheme.black),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Admin Fixed Price: ₹${adminFixedPrice.toStringAsFixed(2)} added at checkout if selected. Price is locked platform-wide.',
-                        style: TextStyle(
+                        'Fixed price set by DODO: ₹${adminFixedPrice.toStringAsFixed(2)} added at checkout if selected.',
+                        style: const TextStyle(
                             fontSize: 12,
-                            color: Colors.purple.shade900,
+                            color: AppTheme.black,
                             fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -645,21 +645,20 @@ class _ListingComponentEditorDialogState
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Colors.green.shade50,
+                  color: AppTheme.white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.green.shade200),
+                  border: Border.all(color: AppTheme.black),
                 ),
-                child: Row(
+                child: const Row(
                   children: [
-                    const Icon(Icons.card_giftcard,
-                        size: 18, color: AppTheme.primaryColor),
-                    const SizedBox(width: 10),
+                    Icon(Icons.card_giftcard, size: 18, color: AppTheme.black),
+                    SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         'Complimentary Add-on: Provided to customer at ₹0 additional charge.',
                         style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade900,
+                            color: AppTheme.black,
                             fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -722,20 +721,20 @@ class _ListingComponentEditorDialogState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.blue.shade50,
+                color: AppTheme.white,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.blue.shade200),
+                border: Border.all(color: AppTheme.black),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline,
-                      size: 18, color: Colors.blue.shade700),
+                  const Icon(Icons.info_outline,
+                      size: 18, color: AppTheme.black),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Customer will arrange and pay their own $name provider directly outside this order. ₹0 added to vendor total.',
+                      'Customer arranges and pays for $name on their own. ₹0 added to your total.',
                       style:
-                          TextStyle(fontSize: 12, color: Colors.blue.shade900),
+                          const TextStyle(fontSize: 12, color: AppTheme.black),
                     ),
                   ),
                 ],
@@ -749,13 +748,15 @@ class _ListingComponentEditorDialogState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(8)),
-              child: Text(
-                'Not provided. This service is excluded from your listing.',
+                color: AppTheme.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.black),
+              ),
+              child: const Text(
+                'Not offered for this item.',
                 style: TextStyle(
                     fontSize: 12,
-                    color: Colors.grey.shade600,
+                    color: AppTheme.black,
                     fontStyle: FontStyle.italic),
               ),
             ),

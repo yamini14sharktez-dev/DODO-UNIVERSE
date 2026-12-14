@@ -67,7 +67,8 @@ type Service interface {
 
 	// Vendor Category Suggestions
 	ListCategorySuggestions(ctx context.Context, status string, limit, offset int) ([]*models.VendorCategorySuggestion, int64, error)
-	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
+	ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, opts *database.ApproveSuggestionOptions, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error)
+	RequestChangesCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error
 	RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error
 
 	// Categories
@@ -788,13 +789,22 @@ func (s *adminService) ListCategorySuggestions(ctx context.Context, status strin
 	return s.store.Admin().ListCategorySuggestions(ctx, status, limit, offset)
 }
 
-func (s *adminService) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error) {
+func (s *adminService) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, opts *database.ApproveSuggestionOptions, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error) {
 	actorID, _ := uuid.Parse(actor.AdminID)
-	cat, err := s.store.Admin().ApproveCategorySuggestion(ctx, id, actorID)
+	cat, err := s.store.Admin().ApproveCategorySuggestion(ctx, id, opts, actorID)
 	if err == nil {
 		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "APPROVE_CATEGORY_SUGGESTION", "vendor_category_suggestion", id.String(), nil, cat, ip)
 	}
 	return cat, err
+}
+
+func (s *adminService) RequestChangesCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error {
+	actorID, _ := uuid.Parse(actor.AdminID)
+	err := s.store.Admin().RequestChangesCategorySuggestion(ctx, id, notes, actorID)
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REQUEST_CHANGES_CATEGORY_SUGGESTION", "vendor_category_suggestion", id.String(), nil, map[string]string{"notes": notes}, ip)
+	}
+	return err
 }
 
 func (s *adminService) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, actor *models.AdminClaims, ip string) error {
@@ -838,9 +848,55 @@ func (s *adminService) ListCategoriesTree(ctx context.Context) ([]*models.Servic
 }
 
 func (s *adminService) CreateCategory(ctx context.Context, cat *models.ServiceCategory, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error) {
-	if cat.Slug == "" {
-		cat.Slug = strings.ToLower(strings.ReplaceAll(cat.Name, " ", "-"))
+	if strings.TrimSpace(cat.Slug) == "" {
+		cat.Slug = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(cat.Name), " ", "-"))
+	} else {
+		cat.Slug = strings.ToLower(strings.TrimSpace(cat.Slug))
 	}
+
+	allCats, listErr := s.store.Admin().ListCategories(ctx)
+	if listErr == nil {
+		var parentSlug string
+		existingSlugs := make(map[string]bool, len(allCats))
+		for _, p := range allCats {
+			existingSlugs[strings.ToLower(p.Slug)] = true
+
+			// Check if this is the target parent
+			if cat.ParentID != nil && *cat.ParentID != uuid.Nil && p.ID == *cat.ParentID {
+				parentSlug = strings.ToLower(strings.TrimSpace(p.Slug))
+				isRootMain := p.ParentID == nil || *p.ParentID == uuid.Nil
+				isContainer := isRootMain || p.CategoryType == "" || p.CategoryType == "container" || p.CategoryType == "category_only"
+				if !isContainer && p.AllowListings {
+					return nil, errors.New("cannot add subcategories or child items inside a final service/product with cost")
+				}
+			}
+
+			// Block exact duplicate active name under the same parent
+			sameParent := (cat.ParentID == nil && p.ParentID == nil) ||
+				(cat.ParentID != nil && p.ParentID != nil && *cat.ParentID == *p.ParentID)
+			if sameParent && p.DeletedAt == nil && p.ArchivedAt == nil &&
+				strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(cat.Name)) {
+				return nil, fmt.Errorf("a category or service named %q already exists here", strings.TrimSpace(cat.Name))
+			}
+		}
+
+		// Auto-deduplicate global slug (e.g., same service name under two different subcategories)
+		if existingSlugs[cat.Slug] {
+			base := cat.Slug
+			if parentSlug != "" && !existingSlugs[parentSlug+"-"+base] {
+				cat.Slug = parentSlug + "-" + base
+			} else {
+				for i := 2; i <= 1000; i++ {
+					candidate := fmt.Sprintf("%s-%d", base, i)
+					if !existingSlugs[candidate] {
+						cat.Slug = candidate
+						break
+					}
+				}
+			}
+		}
+	}
+
 	err := s.store.Admin().CreateCategory(ctx, cat)
 	if err == nil {
 		actorID, _ := uuid.Parse(actor.AdminID)
@@ -850,6 +906,19 @@ func (s *adminService) CreateCategory(ctx context.Context, cat *models.ServiceCa
 }
 
 func (s *adminService) UpdateCategory(ctx context.Context, cat *models.ServiceCategory, actor *models.AdminClaims, ip string) (*models.ServiceCategory, error) {
+	// Prevent converting a parent folder that already has children into a leaf service/product.
+	isLeafTarget := cat.ParentID != nil && *cat.ParentID != uuid.Nil &&
+		cat.CategoryType != "container" && cat.CategoryType != "category_only"
+	if isLeafTarget {
+		allCats, err := s.store.Admin().ListCategories(ctx)
+		if err == nil {
+			for _, child := range allCats {
+				if child.ParentID != nil && *child.ParentID == cat.ID && child.DeletedAt == nil {
+					return nil, errors.New("cannot convert a subcategory with child items into a final service/product")
+				}
+			}
+		}
+	}
 	err := s.store.Admin().UpdateCategory(ctx, cat)
 	if err == nil {
 		actorID, _ := uuid.Parse(actor.AdminID)
@@ -1996,4 +2065,3 @@ func (s *adminService) UpdateHomeServiceSection(ctx context.Context, sectionType
 	_ = s.logAction(ctx, actorID, actorName, actorRole, "UPDATE", "home_service_section", sec, oldItems, saved, ip)
 	return saved, nil
 }
-

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/auth/guest_auth_guard.dart';
 import '../../core/cart/cart_service.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
+import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/shared_location_picker.dart';
 import 'order_success_screen.dart';
 
@@ -101,6 +103,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     bool force = false,
     bool revalidateAfter = false,
   }) async {
+    if (!GuestAuthGuard.isAuthenticated()) {
+      if (mounted) {
+        setState(() => _loadingAddresses = false);
+      }
+      return;
+    }
     if (_savedAddresses.isEmpty) {
       setState(() => _loadingAddresses = true);
     }
@@ -138,6 +146,15 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
   }
 
   Future<void> _showAddressPickerSheet() async {
+    if (!GuestAuthGuard.isAuthenticated()) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        actionDescription: 'select or add a delivery address',
+      );
+      if (!ok || !mounted) return;
+      await _loadSavedAddresses(force: true, revalidateAfter: true);
+      if (!mounted) return;
+    }
     if (_savedAddresses.isEmpty) {
       await _showAddNewAddressDialog();
       return;
@@ -336,8 +353,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFEBE6),
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppTheme.black, width: 1.5),
                       ),
                       child: Text(
                         dialogError!,
@@ -429,7 +447,6 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                   SwitchListTile(
                     title: const Text('Set as Default Address',
                         style: TextStyle(fontSize: 13)),
-                    activeThumbColor: AppTheme.primaryGreen,
                     value: isDefault,
                     onChanged: (val) => setDialogState(() => isDefault = val),
                     contentPadding: EdgeInsets.zero,
@@ -636,6 +653,15 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
 
   Future<void> _processCheckout() async {
     if (_cart.isEmpty) return;
+    if (!GuestAuthGuard.isAuthenticated()) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        actionDescription: 'complete checkout and place your order',
+      );
+      if (!ok || !mounted) return;
+      await _loadSavedAddresses(force: true, revalidateAfter: true);
+      if (!mounted) return;
+    }
     if (_hasBlockingIssues) {
       setState(() => _error =
           'Please resolve the cart issues above before confirming your order.');
@@ -769,61 +795,14 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
         ],
       ),
       body: _cart.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: const BoxDecoration(
-                        color: AppTheme.primaryGreenLight,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.shopping_cart_outlined,
-                        size: 52,
-                        color: AppTheme.primaryGreen,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Your cart is empty',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Browse materials and services to add items to your cart.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 13, color: AppTheme.textSecondary),
-                    ),
-                    const SizedBox(height: 20),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text(
-                        'Browse Catalogue',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          ? EmptyStateView(
+              icon: Icons.shopping_cart_outlined,
+              title: 'Your cart is empty',
+              subtitle:
+                  'Browse materials and services to add items to your cart.',
+              actionLabel: 'Browse Catalogue',
+              actionIcon: Icons.explore_outlined,
+              onAction: () => Navigator.pop(context),
             )
           : SingleChildScrollView(
               child: ResponsiveContainer(
@@ -872,20 +851,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: hasAddress
-              ? AppTheme.borderSubtle
-              : AppTheme.primaryGreen.withValues(alpha: 0.45),
+          color: AppTheme.black,
+          width: hasAddress ? 1.0 : 1.5,
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
       ),
       child: Row(
         children: [
@@ -975,14 +946,12 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 14),
             decoration: BoxDecoration(
-              color: _hasBlockingIssues
-                  ? const Color(0xFFFFEBE6)
-                  : Colors.amber.shade50,
+              color: _hasBlockingIssues ? AppTheme.errorBg : AppTheme.infoBg,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: _hasBlockingIssues
-                    ? AppTheme.errorRed.withValues(alpha: 0.45)
-                    : Colors.amber.shade400,
+                    ? AppTheme.errorBorder
+                    : AppTheme.infoBorder,
               ),
             ),
             child: Column(
@@ -996,7 +965,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                           : Icons.info_outline_rounded,
                       color: _hasBlockingIssues
                           ? AppTheme.errorRed
-                          : Colors.amber.shade900,
+                          : AppTheme.infoBlue,
                       size: 18,
                     ),
                     const SizedBox(width: 8),
@@ -1010,7 +979,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                           fontSize: 13,
                           color: _hasBlockingIssues
                               ? AppTheme.errorRed
-                              : Colors.amber.shade900,
+                              : AppTheme.infoBlue,
                         ),
                       ),
                     ),
@@ -1026,7 +995,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                         fontSize: 12,
                         color: _hasBlockingIssues
                             ? AppTheme.errorRed
-                            : Colors.amber.shade900,
+                            : AppTheme.textPrimary,
                       ),
                     ),
                   ),
@@ -1045,16 +1014,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             margin: const EdgeInsets.only(bottom: 14),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppTheme.surfaceWhite,
+              color: AppTheme.white,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppTheme.borderSubtle),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x06000000),
-                  blurRadius: 8,
-                  offset: Offset(0, 2),
-                ),
-              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1345,16 +1307,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.borderSubtle),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: AppTheme.black),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1454,8 +1409,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFEBE6),
+                color: AppTheme.errorBg,
                 borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.errorBorder),
               ),
               child: Text(
                 _error!,
@@ -1499,15 +1455,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
 
     return Container(
       decoration: const BoxDecoration(
-        color: AppTheme.surfaceWhite,
+        color: AppTheme.white,
         border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 12,
-            offset: Offset(0, -3),
-          ),
-        ],
       ),
       child: SafeArea(
         top: false,
@@ -1554,10 +1503,11 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                       height: 46,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryGreen,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: Colors.grey.shade300,
-                          disabledForegroundColor: Colors.grey.shade600,
+                          backgroundColor: AppTheme.black,
+                          foregroundColor: AppTheme.white,
+                          disabledBackgroundColor: AppTheme.white,
+                          disabledForegroundColor: AppTheme.black,
+                          side: const BorderSide(color: AppTheme.black),
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),

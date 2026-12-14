@@ -3,6 +3,7 @@ import '../api/api_client.dart';
 import '../sync/data_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'category_visuals.dart';
+import 'empty_state_view.dart';
 import 'shared_location_picker.dart';
 
 /// Displays the customer's real saved addresses from the Go backend, allows
@@ -165,7 +166,7 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
         messenger?.showSnackBar(
           const SnackBar(
             content: Text('Address saved!'),
-            backgroundColor: AppTheme.primaryGreen,
+            backgroundColor: AppTheme.successGreen,
           ),
         );
         Navigator.pop(context);
@@ -197,11 +198,11 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryGreenLight,
+                    color: AppTheme.surfaceMuted,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(Icons.location_on_rounded,
-                      color: AppTheme.primaryGreen, size: 20),
+                      color: AppTheme.textSecondary, size: 20),
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
@@ -227,8 +228,9 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: AppTheme.errorBg,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.errorBorder),
                 ),
                 child: Text(
                   _error!,
@@ -284,11 +286,14 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                                     : (_) => setState(() {
                                           _labelCtrl.text = preset;
                                         }),
-                                selectedColor: AppTheme.primaryGreenLight,
+                                backgroundColor: AppTheme.white,
+                                selectedColor: AppTheme.black,
+                                checkmarkColor: AppTheme.white,
+                                side: const BorderSide(color: AppTheme.black),
                                 labelStyle: TextStyle(
                                   color: selected
-                                      ? AppTheme.primaryGreenDark
-                                      : AppTheme.textSecondary,
+                                      ? AppTheme.white
+                                      : AppTheme.black,
                                   fontWeight: selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -430,15 +435,12 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Material(
-                                  color: isSelected
-                                      ? AppTheme.primaryGreenLight
-                                      : AppTheme.backgroundLight,
+                                  color: AppTheme.white,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                     side: BorderSide(
-                                      color: isSelected
-                                          ? AppTheme.primaryGreen
-                                          : AppTheme.borderSubtle,
+                                      color: AppTheme.black,
+                                      width: isSelected ? 2.0 : 1.0,
                                     ),
                                   ),
                                   child: ListTile(
@@ -669,12 +671,11 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: hasCoords ? AppTheme.primaryGreenLight : const Color(0xFFFFF8E1),
+        color: hasCoords ? AppTheme.successBg : AppTheme.warningBg,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: hasCoords
-              ? AppTheme.primaryGreen.withValues(alpha: 0.35)
-              : const Color(0xFFFFD54F),
+          color: hasCoords ? AppTheme.successBorder : AppTheme.warningBorder,
+          width: 1.0,
         ),
       ),
       child: Row(
@@ -684,8 +685,7 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                 ? Icons.location_on_rounded
                 : Icons.location_searching_rounded,
             size: 17,
-            color:
-                hasCoords ? AppTheme.primaryGreenDark : const Color(0xFF92400E),
+            color: hasCoords ? AppTheme.successGreen : AppTheme.warningAmber,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -698,9 +698,8 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: hasCoords
-                    ? AppTheme.primaryGreenDark
-                    : const Color(0xFF92400E),
+                color:
+                    hasCoords ? AppTheme.successGreen : AppTheme.warningAmber,
               ),
             ),
           ),
@@ -795,18 +794,21 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
                           ),
                         )
                       : !hasResults
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text(
-                                  _locationVerified
-                                      ? 'No eligible businesses or offerings found within delivery radius of your selected address.'
-                                      : 'No matching businesses, categories, or offerings found.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      color: AppTheme.textSecondary),
-                                ),
-                              ),
+                          ? EmptyStateView(
+                              icon: Icons.search_off_rounded,
+                              title: 'No results found',
+                              subtitle: _locationVerified
+                                  ? 'No eligible businesses or offerings found within delivery radius of your selected address.'
+                                  : 'No matching businesses, categories, or offerings found.',
+                              actionLabel: _ctrl.text.trim().isNotEmpty
+                                  ? 'Clear Search'
+                                  : null,
+                              onAction: _ctrl.text.trim().isNotEmpty
+                                  ? () {
+                                      _ctrl.clear();
+                                      _runSearch('');
+                                    }
+                                  : null,
                             )
                           : ListView(
                               children: [

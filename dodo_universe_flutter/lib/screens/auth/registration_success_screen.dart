@@ -47,21 +47,15 @@ class RegistrationSuccessScreen extends StatelessWidget {
                       width: 100,
                       height: 100,
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryGreenLight,
+                        color: AppTheme.successBg,
                         shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppTheme.primaryGreen.withValues(alpha: 0.2),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
+                        border: Border.all(color: AppTheme.successBorder, width: 1.5),
                       ),
                       child: const Center(
                         child: Icon(
                           Icons.check_circle_rounded,
                           size: 60,
-                          color: AppTheme.primaryGreen,
+                          color: AppTheme.successGreen,
                         ),
                       ),
                     ),
