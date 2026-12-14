@@ -593,14 +593,16 @@ void main() {
       await tester.pumpAndSettle();
 
       // Exact section vertical ordering: Filter Strip -> Our Services -> Popular Services -> Banners -> Footer.
-      final filterDy =
-          tester.getTopLeft(find.byKey(const Key('home_service_filter_strip'))).dy;
+      final filterDy = tester
+          .getTopLeft(find.byKey(const Key('home_service_filter_strip')))
+          .dy;
       final ourDy = tester.getTopLeft(find.text('Our Services')).dy;
       final popDy = tester.getTopLeft(find.text('Popular Services')).dy;
       final bannerDy =
           tester.getTopLeft(find.byType(PromotionalBannerCarousel)).dy;
-      final howDy =
-          tester.getTopLeft(find.byKey(const Key('home_how_it_works_section'))).dy;
+      final howDy = tester
+          .getTopLeft(find.byKey(const Key('home_how_it_works_section')))
+          .dy;
       final footerDy = tester.getTopLeft(find.byType(MarketplaceFooter)).dy;
       expect(filterDy < ourDy, isTrue);
       expect(ourDy < popDy, isTrue);
@@ -611,7 +613,8 @@ void main() {
 
       expect(find.byKey(const Key('home_filter_all')), findsOneWidget);
       expect(find.byKey(const Key('home_filter_cat-bricks')), findsOneWidget);
-      expect(find.text('Labour'), findsNWidgets(2)); // Filter strip + Our Services
+      expect(
+          find.text('Labour'), findsNWidgets(2)); // Filter strip + Our Services
       expect(find.text('Auto Mobile'),
           findsNWidgets(2)); // Filter strip + Popular Services
       // Same Main Service (Bricks) appears in Filter strip, Our Services, and Popular Services.

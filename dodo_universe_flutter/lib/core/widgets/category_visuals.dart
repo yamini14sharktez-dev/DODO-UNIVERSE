@@ -160,7 +160,8 @@ class CategoryVisuals {
       (bg: AppTheme.tealBg, fg: AppTheme.tealAccent),
       (bg: AppTheme.warningBg, fg: AppTheme.warningAmber),
     ];
-    final idx = lower.codeUnits.fold<int>(0, (acc, c) => acc + c) % palette.length;
+    final idx =
+        lower.codeUnits.fold<int>(0, (acc, c) => acc + c) % palette.length;
     return palette[idx];
   }
 

@@ -67,7 +67,8 @@ class OrderSuccessScreen extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: AppTheme.successBg,
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppTheme.successBorder, width: 1.5),
+                      border:
+                          Border.all(color: AppTheme.successBorder, width: 1.5),
                     ),
                     child: const Icon(
                       Icons.check_rounded,

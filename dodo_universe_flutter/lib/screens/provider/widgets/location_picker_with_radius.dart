@@ -390,8 +390,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                 controller: _searchCtrl,
                 decoration: InputDecoration(
                   hintText: 'Search your area or address...',
-                  hintStyle: const TextStyle(
-                      fontSize: 13, color: AppTheme.textMuted),
+                  hintStyle:
+                      const TextStyle(fontSize: 13, color: AppTheme.textMuted),
                   prefixIcon: _isSearching
                       ? const Padding(
                           padding: EdgeInsets.all(12),
@@ -419,17 +419,15 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                   filled: true,
                   fillColor: AppTheme.backgroundLight,
                   isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 10),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide:
-                        const BorderSide(color: AppTheme.borderSubtle),
+                    borderSide: const BorderSide(color: AppTheme.borderSubtle),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide:
-                        const BorderSide(color: AppTheme.borderSubtle),
+                    borderSide: const BorderSide(color: AppTheme.borderSubtle),
                   ),
                 ),
               );
@@ -705,8 +703,8 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                             '© OpenStreetMap contributors',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 10, color: AppTheme.black),
+                            style:
+                                TextStyle(fontSize: 10, color: AppTheme.black),
                           ),
                         ),
                       ),

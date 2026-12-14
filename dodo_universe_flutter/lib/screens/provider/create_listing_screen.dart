@@ -214,7 +214,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       _selectedVendorCategoryId =
           (rawVcId != null && rawVcId.isNotEmpty) ? rawVcId : null;
       if (existing['service_rules'] is Map) {
-        final rules = Map<String, dynamic>.from(existing['service_rules'] as Map);
+        final rules =
+            Map<String, dynamic>.from(existing['service_rules'] as Map);
         if (rules.containsKey('is_available')) {
           _isAvailable = rules['is_available'] != false;
         }
@@ -235,7 +236,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             (rules['available_days'] as List).isNotEmpty) {
           _availableDays
             ..clear()
-            ..addAll((rules['available_days'] as List).map((e) => e.toString()));
+            ..addAll(
+                (rules['available_days'] as List).map((e) => e.toString()));
         }
         if (rules['available_slots'] is List &&
             (rules['available_slots'] as List).isNotEmpty) {
@@ -252,8 +254,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           _serviceAreaCtrl.text = rules['service_area'].toString();
         }
         if (rules['customer_requirements'] != null) {
-          _customerInfoReqCtrl.text =
-              rules['customer_requirements'].toString();
+          _customerInfoReqCtrl.text = rules['customer_requirements'].toString();
         }
         if (rules['rental_duration'] != null &&
             rules['rental_duration'].toString().isNotEmpty) {
@@ -475,8 +476,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
         final saved = existingConfigured[compId];
         final savedMode = saved?['offering_mode']?.toString();
-        final resolvedMode =
-            (savedMode != null && savedMode.isNotEmpty) ? savedMode : defaultMode;
+        final resolvedMode = (savedMode != null && savedMode.isNotEmpty)
+            ? savedMode
+            : defaultMode;
         final savedPricing = saved?['pricing_config'] is Map
             ? Map<String, dynamic>.from(saved!['pricing_config'] as Map)
             : <String, dynamic>{};
@@ -491,8 +493,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         final initialRate =
             (savedPricing['per_km_rate'] ?? savedPricing['unit_rate'] ?? 0)
                 .toString();
-        final initialRadius =
-            (saved?['service_radius_km'] ?? 25).toString();
+        final initialRadius = (saved?['service_radius_km'] ?? 25).toString();
 
         _componentState[compId] = {
           'mapping': m,
@@ -905,8 +906,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 Expanded(flex: 3, child: _buildStepCard(steps)),
                 const SizedBox(width: 24),
                 Expanded(
-                    flex: 2,
-                    child: _buildPreviewPanel(steps[_currentStep].id)),
+                    flex: 2, child: _buildPreviewPanel(steps[_currentStep].id)),
               ],
             ),
           ),
@@ -1008,7 +1008,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 border: Border.all(color: AppTheme.black, width: 1.5),
               ),
               child: Text(_error!,
-                  style: const TextStyle(color: AppTheme.black, fontSize: 12.5)),
+                  style:
+                      const TextStyle(color: AppTheme.black, fontSize: 12.5)),
             ),
           if (stepId == 'basic') _buildStep1BasicAndType(),
           if (stepId == 'details') _buildStep2ServiceDetails(),
@@ -1382,8 +1383,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
-                      labelText: 'Price (₹) *',
-                      border: OutlineInputBorder()),
+                      labelText: 'Price (₹) *', border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
@@ -1420,8 +1420,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       labelText: 'Discount', border: OutlineInputBorder()),
                   items: const [
                     DropdownMenuItem(value: 'none', child: Text('No Discount')),
-                    DropdownMenuItem(
-                        value: 'percentage', child: Text('% Off')),
+                    DropdownMenuItem(value: 'percentage', child: Text('% Off')),
                     DropdownMenuItem(value: 'fixed', child: Text('₹ Off')),
                   ],
                   onChanged: (v) => setState(() => _discountType = v ?? 'none'),
@@ -1454,8 +1453,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                      labelText: 'Minimum Order',
-                      border: OutlineInputBorder()),
+                      labelText: 'Minimum Order', border: OutlineInputBorder()),
                 ),
               ),
               Expanded(
@@ -1591,8 +1589,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           TextField(
             controller: _serviceAreaCtrl,
             decoration: const InputDecoration(
-                labelText: 'Areas You Serve',
-                border: OutlineInputBorder()),
+                labelText: 'Areas You Serve', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -1621,8 +1618,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 child: DropdownButtonFormField<String>(
                   initialValue: _rentalDuration,
                   decoration: const InputDecoration(
-                      labelText: 'Charged Per',
-                      border: OutlineInputBorder()),
+                      labelText: 'Charged Per', border: OutlineInputBorder()),
                   items: const [
                     DropdownMenuItem(value: 'hour', child: Text('Per Hour')),
                     DropdownMenuItem(value: 'day', child: Text('Per Day')),
@@ -1660,8 +1656,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           color: Colors.transparent,
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(availabilityLabel,
-                style: const TextStyle(fontSize: 13)),
+            title:
+                Text(availabilityLabel, style: const TextStyle(fontSize: 13)),
             value: _isAvailable,
             onChanged: (v) => setState(() => _isAvailable = v),
           ),
@@ -1861,7 +1857,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
   String _formatReviewPrice() {
     if (_selectedListingType == 'direct_enquiry') {
-      if (_enquiryPricingMethod == 'starting_price' && _computedFinalPrice > 0) {
+      if (_enquiryPricingMethod == 'starting_price' &&
+          _computedFinalPrice > 0) {
         return 'Starts at ₹${_computedFinalPrice.toStringAsFixed(2)}';
       }
       return 'Custom Quote';

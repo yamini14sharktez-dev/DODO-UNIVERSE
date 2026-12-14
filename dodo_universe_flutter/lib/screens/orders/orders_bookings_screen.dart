@@ -446,7 +446,8 @@ class _OrdersBookingsScreenState extends State<OrdersBookingsScreen>
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
+            SnackBar(
+                content: Text('Error: $e'), backgroundColor: AppTheme.errorRed),
           );
         }
       }

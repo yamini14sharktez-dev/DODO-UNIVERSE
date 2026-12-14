@@ -384,8 +384,7 @@ void main() {
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(
-          find.text('Transportation & Freight (+₹250)'), findsOneWidget);
+      expect(find.text('Transportation & Freight (+₹250)'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Submit for Approval'));
       await tester.tap(find.text('Submit for Approval'));
@@ -424,7 +423,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-          find.text('Selling Type: Product + Setup — Product with installation'),
+          find.text(
+              'Selling Type: Product + Setup — Product with installation'),
           findsOneWidget);
 
       await tester.enterText(

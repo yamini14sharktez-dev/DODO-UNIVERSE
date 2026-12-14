@@ -451,14 +451,15 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
       ),
     ];
 
-    Widget buildStepTile(({
-      String num,
-      String title,
-      String desc,
-      IconData icon,
-      Color color,
-      Color bg,
-    }) step) {
+    Widget buildStepTile(
+        ({
+          String num,
+          String title,
+          String desc,
+          IconData icon,
+          Color color,
+          Color bg,
+        }) step) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [

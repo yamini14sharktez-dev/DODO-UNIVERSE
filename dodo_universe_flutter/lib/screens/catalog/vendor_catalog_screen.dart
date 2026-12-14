@@ -716,8 +716,8 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
         final ratingNum =
             (v['average_rating'] ?? v['rating'] ?? v['avg_rating']) as num?;
         final withinRadius = v['within_radius'] != false;
-        final isOnline = v['is_online'] == true ||
-            (_locationVerified && withinRadius);
+        final isOnline =
+            v['is_online'] == true || (_locationVerified && withinRadius);
 
         return Material(
           color: AppTheme.surfaceWhite,

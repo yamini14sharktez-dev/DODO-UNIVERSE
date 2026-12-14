@@ -833,9 +833,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                         selectedColor: AppTheme.black,
                         checkmarkColor: AppTheme.white,
                         side: BorderSide(
-                          color: selected
-                              ? AppTheme.black
-                              : AppTheme.borderSubtle,
+                          color:
+                              selected ? AppTheme.black : AppTheme.borderSubtle,
                         ),
                         labelStyle: TextStyle(
                           color: selected ? AppTheme.white : AppTheme.black,
@@ -1030,7 +1029,9 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
+            SnackBar(
+                content: Text('Failed: $e'),
+                backgroundColor: AppTheme.errorRed),
           );
         }
       }
@@ -1053,7 +1054,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+              content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
         );
       }
     }
@@ -1198,7 +1200,8 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                       borderRadius:
                           BorderRadius.circular(AppTheme.radiusMedium),
                       border: Border.all(
-                        color: isDefault ? AppTheme.black : AppTheme.borderSubtle,
+                        color:
+                            isDefault ? AppTheme.black : AppTheme.borderSubtle,
                         width: isDefault ? 1.5 : 1.0,
                       ),
                     ),

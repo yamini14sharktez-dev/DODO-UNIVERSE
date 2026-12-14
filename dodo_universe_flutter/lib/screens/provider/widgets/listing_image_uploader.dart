@@ -344,8 +344,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                 Expanded(
                   child: Text(
                     _error!,
-                    style:
-                        const TextStyle(color: AppTheme.black, fontSize: 12),
+                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
                   ),
                 ),
                 IconButton(

@@ -39,8 +39,7 @@ class ListingLivePreviewPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayTitle =
-        title.trim().isEmpty ? 'Your Item Name' : title.trim();
+    final displayTitle = title.trim().isEmpty ? 'Your Item Name' : title.trim();
     final path = subcategoryName.isNotEmpty
         ? (subcategoryName.startsWith(categoryName) || categoryName.isEmpty
             ? subcategoryName
@@ -165,8 +164,8 @@ class ListingLivePreviewPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(path,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppTheme.black)),
+                    style:
+                        const TextStyle(fontSize: 12, color: AppTheme.black)),
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -204,8 +203,8 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     description.trim(),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 12.5, color: AppTheme.black),
+                    style:
+                        const TextStyle(fontSize: 12.5, color: AppTheme.black),
                   ),
                 ],
                 if (showComponents && configuredComponents.isNotEmpty) ...[

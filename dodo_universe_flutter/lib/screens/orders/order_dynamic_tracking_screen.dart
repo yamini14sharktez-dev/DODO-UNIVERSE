@@ -537,8 +537,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                     SizedBox(height: 4),
                     Text(
                       'A transit incident or vehicle breakdown was reported. Trip deliveries are temporarily on hold while assistance is arranged.',
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.textPrimary),
+                      style:
+                          TextStyle(fontSize: 12, color: AppTheme.textPrimary),
                     ),
                   ],
                 ),
@@ -567,7 +567,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
-                icon: const Icon(Icons.handyman, size: 14, color: AppTheme.black),
+                icon:
+                    const Icon(Icons.handyman, size: 14, color: AppTheme.black),
                 label: const Text('Book Verified Mechanic',
                     style:
                         TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -587,8 +588,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
-                icon: const Icon(Icons.settings,
-                    size: 14, color: AppTheme.black),
+                icon:
+                    const Icon(Icons.settings, size: 14, color: AppTheme.black),
                 label: const Text('Emergency Spare Parts',
                     style:
                         TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
@@ -687,7 +688,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
+                content: Text('Failed: $e'),
+                backgroundColor: AppTheme.errorRed),
           );
           setState(() => _isLoading = false);
         }
@@ -803,8 +805,7 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                 const SizedBox(height: 2),
                 const Text(
                   'Provide this code to the driver upon delivery to confirm handover.',
-                  style:
-                      TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Container(
@@ -888,8 +889,7 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
     final upperStatus = status.toUpperCase();
     final isCompleted = upperStatus == 'COMPLETED';
     final isActive = upperStatus == 'ACTIVE' || upperStatus == 'IN_PROGRESS';
-    final isCancelled =
-        upperStatus == 'CANCELLED' || upperStatus == 'REJECTED';
+    final isCancelled = upperStatus == 'CANCELLED' || upperStatus == 'REJECTED';
     final isPending = upperStatus == 'PENDING' || upperStatus == 'WAITING';
 
     Color circleColor = AppTheme.textMuted;
@@ -1139,7 +1139,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
               const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.emergency_outlined, size: 20, color: AppTheme.black),
+                  Icon(Icons.emergency_outlined,
+                      size: 20, color: AppTheme.black),
                   SizedBox(width: 8),
                   Flexible(
                     child: Text(
@@ -1197,9 +1198,8 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
             content: Text(action == 'APPROVE'
                 ? 'Additional fee approved. Fulfillment will resume.'
                 : 'Additional fee declined.'),
-            backgroundColor: action == 'APPROVE'
-                ? AppTheme.successGreen
-                : AppTheme.errorRed,
+            backgroundColor:
+                action == 'APPROVE' ? AppTheme.successGreen : AppTheme.errorRed,
           ),
         );
         await _loadTrackingData();

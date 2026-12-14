@@ -449,10 +449,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                     color: AppTheme.primaryGreenLight,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const Icon(
-                                      Icons.storefront_outlined,
-                                      color: AppTheme.primaryGreen,
-                                      size: 24),
+                                  child: const Icon(Icons.storefront_outlined,
+                                      color: AppTheme.primaryGreen, size: 24),
                                 ),
                                 const SizedBox(width: 12),
                                 Flexible(
@@ -485,8 +483,7 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 8),
                                 ),
-                                icon:
-                                    const Icon(Icons.save_outlined, size: 16),
+                                icon: const Icon(Icons.save_outlined, size: 16),
                                 label: const Text('Save Draft',
                                     style: TextStyle(fontSize: 12)),
                                 onPressed: (_isLoadingForm || _isSubmitting)
@@ -509,7 +506,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           decoration: BoxDecoration(
                             color: AppTheme.white,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppTheme.black, width: 1.5),
+                            border:
+                                Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,7 +560,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           decoration: BoxDecoration(
                             color: AppTheme.white,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppTheme.black, width: 1.5),
+                            border:
+                                Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -605,7 +604,8 @@ class _GlobalRegistrationScreenState extends State<GlobalRegistrationScreen> {
                           decoration: BoxDecoration(
                             color: AppTheme.white,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppTheme.black, width: 1.5),
+                            border:
+                                Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             children: [

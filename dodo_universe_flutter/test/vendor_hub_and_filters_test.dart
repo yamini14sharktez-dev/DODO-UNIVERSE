@@ -154,7 +154,8 @@ void main() {
       // Navigate to Categories tab
       await tester.tap(find.text('Categories'));
       await tester.pumpAndSettle();
-      expect(find.text('Choose Categories You Want to Sell In'), findsOneWidget);
+      expect(
+          find.text('Choose Categories You Want to Sell In'), findsOneWidget);
 
       // Navigate to My Items tab
       await tester.tap(find.text('My Items'));

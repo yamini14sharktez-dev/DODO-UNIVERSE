@@ -533,8 +533,7 @@ class _VendorCategoryManagerDialogState
                   ),
                   child: Text(
                     _error!,
-                    style:
-                        const TextStyle(color: AppTheme.black, fontSize: 12),
+                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
                   ),
                 ),
               ],
@@ -944,8 +943,7 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                   ),
                   child: Text(
                     _error!,
-                    style:
-                        const TextStyle(color: AppTheme.black, fontSize: 12),
+                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
                   ),
                 ),
               ],

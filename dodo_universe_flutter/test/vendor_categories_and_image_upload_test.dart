@@ -434,8 +434,7 @@ void main() {
     expect(find.textContaining('1 sub-folder'), findsOneWidget);
     expect(find.textContaining('1 item'), findsOneWidget);
     expect(
-      find.textContaining(
-          'No folders, items, or past orders will be deleted'),
+      find.textContaining('No folders, items, or past orders will be deleted'),
       findsOneWidget,
     );
 

@@ -57,6 +57,18 @@ void main() {
         baseUrl: 'http://localhost:8080',
         tokenStorage: InMemoryTokenStorage(),
         httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/auth/me') {
+            return http.Response(
+              jsonEncode({
+                'id': '11111111-1111-4111-8111-111111111111',
+                'phone': '+919876543210',
+                'email': 'tester@dodo.edu',
+                'full_name': 'Test User',
+                'is_registration_complete': true,
+              }),
+              200,
+            );
+          }
           if (req.url.path == '/api/v1/customer/addresses') {
             return http.Response(
               jsonEncode({
@@ -127,7 +139,12 @@ void main() {
         }),
       );
 
+      await client.tokenStorage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
       GoAuthService.instance = GoAuthService(apiClient: client);
+      await GoAuthService.instance.restoreSession();
       setSize(tester, const Size(360, 780));
       addTearDown(() => resetSize(tester));
 
@@ -177,6 +194,18 @@ void main() {
         baseUrl: 'http://localhost:8080',
         tokenStorage: InMemoryTokenStorage(),
         httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/auth/me') {
+            return http.Response(
+              jsonEncode({
+                'id': '11111111-1111-4111-8111-111111111111',
+                'phone': '+919876543210',
+                'email': 'tester@dodo.edu',
+                'full_name': 'Test User',
+                'is_registration_complete': true,
+              }),
+              200,
+            );
+          }
           if (req.url.path == '/api/v1/customer/addresses') {
             return http.Response(
               jsonEncode({
@@ -219,7 +248,12 @@ void main() {
         }),
       );
 
+      await client.tokenStorage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
       GoAuthService.instance = GoAuthService(apiClient: client);
+      await GoAuthService.instance.restoreSession();
       setSize(tester, const Size(1280, 800));
       addTearDown(() => resetSize(tester));
 

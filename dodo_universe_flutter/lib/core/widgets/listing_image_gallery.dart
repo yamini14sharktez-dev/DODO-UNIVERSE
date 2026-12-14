@@ -204,7 +204,8 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: selected ? AppTheme.black : AppTheme.borderSubtle,
+                        color:
+                            selected ? AppTheme.black : AppTheme.borderSubtle,
                         width: selected ? 2 : 1,
                       ),
                     ),

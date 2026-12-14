@@ -84,7 +84,8 @@ void main() {
       if (request.url.path.contains('/status') &&
           (request.method == 'PUT' || request.method == 'POST')) {
         final segments = request.url.pathSegments;
-        final orderId = segments.length >= 2 ? segments[segments.length - 2] : '';
+        final orderId =
+            segments.length >= 2 ? segments[segments.length - 2] : '';
         final decoded = jsonDecode(request.body) as Map<String, dynamic>;
         onTransition?.call(orderId, decoded);
         return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
@@ -178,8 +179,7 @@ void main() {
       expect(find.textContaining('1 Dec, 7:20 PM'), findsOneWidget);
       expect(find.textContaining('2026-12-01 19:20:16'), findsNothing);
       expect(find.text('Payment: Not Paid Yet'), findsWidgets);
-      expect(
-          find.textContaining('Payment method not recorded'), findsNothing);
+      expect(find.textContaining('Payment method not recorded'), findsNothing);
       expect(find.text('UPI • Paid'), findsWidgets);
 
       // Pending order shows Details, Reject, and Accept

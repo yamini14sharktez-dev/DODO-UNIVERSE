@@ -218,8 +218,7 @@ class _ListingComponentEditorDialogState
       if (mounted) {
         Navigator.pop(context, true);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Delivery & extra services updated!')),
+          const SnackBar(content: Text('Delivery & extra services updated!')),
         );
       }
     } catch (e) {
@@ -287,8 +286,8 @@ class _ListingComponentEditorDialogState
                     border: Border.all(color: AppTheme.black, width: 1.5),
                   ),
                   child: Text(_error!,
-                      style: const TextStyle(
-                          color: AppTheme.black, fontSize: 13)),
+                      style:
+                          const TextStyle(color: AppTheme.black, fontSize: 13)),
                 ),
               Expanded(
                 child: _isLoading

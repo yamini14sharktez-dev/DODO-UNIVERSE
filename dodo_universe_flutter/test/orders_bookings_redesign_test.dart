@@ -315,7 +315,11 @@ void main() {
         'listing_title': 'Pending Cement',
         'total_amount': 1200.0,
         'created_at': '2026-12-01T10:00:00Z',
-        'order_details': {'quantity': 2, 'pricing_unit': 'bag', 'unit_price': 600.0},
+        'order_details': {
+          'quantity': 2,
+          'pricing_unit': 'bag',
+          'unit_price': 600.0
+        },
       },
       {
         'id': 'ord-confirmed-0002',
@@ -325,7 +329,11 @@ void main() {
         'listing_title': 'Confirmed Bricks',
         'total_amount': 2400.0,
         'created_at': '2026-12-02T10:00:00Z',
-        'order_details': {'quantity': 200, 'pricing_unit': 'piece', 'unit_price': 12.0},
+        'order_details': {
+          'quantity': 200,
+          'pricing_unit': 'piece',
+          'unit_price': 12.0
+        },
       },
       {
         'id': 'ord-dispatched-0003',
@@ -335,7 +343,11 @@ void main() {
         'listing_title': 'Dispatched Steel',
         'total_amount': 5000.0,
         'created_at': '2026-12-03T10:00:00Z',
-        'order_details': {'quantity': 5, 'pricing_unit': 'ton', 'unit_price': 1000.0},
+        'order_details': {
+          'quantity': 5,
+          'pricing_unit': 'ton',
+          'unit_price': 1000.0
+        },
       },
       {
         'id': 'ord-completed-0004',
@@ -345,7 +357,11 @@ void main() {
         'listing_title': 'Completed Sand',
         'total_amount': 3100.0,
         'created_at': '2026-12-04T10:00:00Z',
-        'order_details': {'quantity': 1, 'pricing_unit': 'load', 'unit_price': 3100.0},
+        'order_details': {
+          'quantity': 1,
+          'pricing_unit': 'load',
+          'unit_price': 3100.0
+        },
       },
       {
         'id': 'ord-rejected-0005',
@@ -355,7 +371,11 @@ void main() {
         'listing_title': 'Rejected Tiles',
         'total_amount': 1800.0,
         'created_at': '2026-12-05T10:00:00Z',
-        'order_details': {'quantity': 10, 'pricing_unit': 'box', 'unit_price': 180.0},
+        'order_details': {
+          'quantity': 10,
+          'pricing_unit': 'box',
+          'unit_price': 180.0
+        },
       },
     ];
 
@@ -475,7 +495,8 @@ void main() {
                 'created_at': '2026-12-01T12:00:00Z',
               }
             ];
-            return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+            return http.Response(
+                jsonEncode({'success': true, 'data': {}}), 200);
           }
           for (final id in detailMap.keys) {
             if (p == '/api/v1/orders/$id') {
@@ -511,7 +532,8 @@ void main() {
     await tester.ensureVisible(find.text('Cancel Order'));
     await tester.tap(find.text('Cancel Order'));
     await tester.pumpAndSettle();
-    expect(find.text('Are you sure you want to cancel this order?'), findsOneWidget);
+    expect(find.text('Are you sure you want to cancel this order?'),
+        findsOneWidget);
     await tester.tap(find.text('Yes, Cancel'));
     await tester.pumpAndSettle();
     expect(cancelCalls, 1);
@@ -530,7 +552,8 @@ void main() {
     expect(find.text('Track Live'), findsOneWidget);
     expect(find.text('Cancel Order'), findsOneWidget);
     expect(
-      find.textContaining('Cancellation is disabled because this order is already in progress or dispatched.'),
+      find.textContaining(
+          'Cancellation is disabled because this order is already in progress or dispatched.'),
       findsOneWidget,
     );
     final disabledCancelBtn = tester.widget<OutlinedButton>(
@@ -552,7 +575,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Reason: Out of stock for selected grade'), findsOneWidget);
+    expect(
+        find.text('Reason: Out of stock for selected grade'), findsOneWidget);
     expect(find.text('Track Order'), findsNothing);
     expect(find.text('Track Live'), findsNothing);
     expect(find.text('Cancel Order'), findsNothing);

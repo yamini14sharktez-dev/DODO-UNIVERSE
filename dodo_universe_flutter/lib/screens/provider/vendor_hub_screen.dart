@@ -97,8 +97,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
         if (role == 'customer' || role == 'buyer') {
           continue;
         }
-        final category =
-            n['category']?.toString().toLowerCase().trim() ?? '';
+        final category = n['category']?.toString().toLowerCase().trim() ?? '';
         if (category == 'customer') {
           continue;
         }
@@ -115,10 +114,8 @@ class _VendorHubScreenState extends State<VendorHubScreen>
         if (seenIds.contains(notifId)) continue;
         seenIds.add(notifId);
       }
-      final eventId = (n['event_id'] ??
-                  meta['event_id'] ??
-                  meta['idempotency_key'] ??
-                  '')
+      final eventId =
+          (n['event_id'] ?? meta['event_id'] ?? meta['idempotency_key'] ?? '')
               .toString()
               .trim();
       if (eventId.isNotEmpty) {

@@ -475,7 +475,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           decoration: BoxDecoration(
                             color: AppTheme.white,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppTheme.black, width: 1.5),
+                            border:
+                                Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             children: [
@@ -1857,7 +1858,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               decoration: BoxDecoration(
                                 color: AppTheme.white,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppTheme.borderSubtle),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
                               ),
                               child: Text(
                                 '${actualIds.where((id) => _selectedSubcategories.contains(id)).length}/${actualIds.length}',
@@ -1888,7 +1890,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               decoration: BoxDecoration(
                                 color: AppTheme.white,
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: AppTheme.borderSubtle),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
                               ),
                               child: const Text('Partially selected',
                                   style: TextStyle(

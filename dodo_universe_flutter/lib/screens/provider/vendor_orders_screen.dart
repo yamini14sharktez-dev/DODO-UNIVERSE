@@ -285,8 +285,7 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                                 decoration: BoxDecoration(
                                   color: AppTheme.white,
                                   borderRadius: BorderRadius.circular(8),
-                                  border:
-                                      Border.all(color: AppTheme.black),
+                                  border: Border.all(color: AppTheme.black),
                                 ),
                                 child: Material(
                                   color: Colors.transparent,
@@ -672,10 +671,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
   }
 
   String _formatPaymentLine(OrderPaymentView payment) {
-    final noMethod =
-        payment.methodLabel.toLowerCase().contains('not recorded');
-    final noStatus =
-        payment.statusLabel.toLowerCase().contains('not recorded');
+    final noMethod = payment.methodLabel.toLowerCase().contains('not recorded');
+    final noStatus = payment.statusLabel.toLowerCase().contains('not recorded');
     if (noMethod && noStatus) return 'Payment: Not Paid Yet';
     if (noMethod) return 'Payment: ${payment.statusLabel}';
     if (noStatus) return '${payment.methodLabel} • Not Paid Yet';
@@ -707,9 +704,7 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
         side: BorderSide(
-          color: status == 'pending'
-              ? AppTheme.black
-              : AppTheme.black,
+          color: status == 'pending' ? AppTheme.black : AppTheme.black,
           width: status == 'pending' ? 1.5 : 1,
         ),
       ),
@@ -817,7 +812,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                             OutlinedButton(
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppTheme.infoBlue,
-                                side: const BorderSide(color: AppTheme.infoBorder),
+                                side: const BorderSide(
+                                    color: AppTheme.infoBorder),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 4),
                                 visualDensity: VisualDensity.compact,
@@ -830,7 +826,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                               style: OutlinedButton.styleFrom(
                                 backgroundColor: AppTheme.errorBg,
                                 foregroundColor: AppTheme.errorRed,
-                                side: const BorderSide(color: AppTheme.errorBorder),
+                                side: const BorderSide(
+                                    color: AppTheme.errorBorder),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 4),
                                 visualDensity: VisualDensity.compact,
@@ -846,7 +843,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.successGreen,
                                 foregroundColor: Colors.white,
-                                side: const BorderSide(color: AppTheme.successGreen),
+                                side: const BorderSide(
+                                    color: AppTheme.successGreen),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 4),
                                 visualDensity: VisualDensity.compact,
@@ -867,7 +865,8 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                                 backgroundColor: AppTheme.white,
                                 foregroundColor: AppTheme.infoBlue,
                                 elevation: 0,
-                                side: const BorderSide(color: AppTheme.infoBorder),
+                                side: const BorderSide(
+                                    color: AppTheme.infoBorder),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 4),
                                 visualDensity: VisualDensity.compact,
@@ -897,15 +896,23 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
     Color bg = AppTheme.surfaceMuted;
     Color fg = AppTheme.textSecondary;
     Color borderCol = AppTheme.borderSubtle;
-    if (s == 'completed' || s == 'confirmed' || s == 'delivered' || s == 'accepted') {
+    if (s == 'completed' ||
+        s == 'confirmed' ||
+        s == 'delivered' ||
+        s == 'accepted') {
       bg = AppTheme.successBg;
       fg = AppTheme.successGreen;
       borderCol = AppTheme.successBorder;
-    } else if (s == 'pending' || s == 'pending_vendor_confirmation' || s == 'requested') {
+    } else if (s == 'pending' ||
+        s == 'pending_vendor_confirmation' ||
+        s == 'requested') {
       bg = AppTheme.warningBg;
       fg = AppTheme.warningAmber;
       borderCol = AppTheme.warningBorder;
-    } else if (s == 'processing' || s == 'ready_for_delivery' || s == 'out_for_delivery' || s == 'in_progress') {
+    } else if (s == 'processing' ||
+        s == 'ready_for_delivery' ||
+        s == 'out_for_delivery' ||
+        s == 'in_progress') {
       bg = AppTheme.infoBg;
       fg = AppTheme.infoBlue;
       borderCol = AppTheme.infoBorder;
@@ -1003,7 +1010,8 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
+          SnackBar(
+              content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
         );
       }
     }
@@ -1103,8 +1111,7 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
-                                color: AppTheme.primaryGreen
-                                    ,
+                                color: AppTheme.primaryGreen,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -1174,14 +1181,11 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: isSelf
-                                  ? AppTheme.white
-                                  : AppTheme.white,
+                              color: isSelf ? AppTheme.white : AppTheme.white,
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                  color: isSelf
-                                      ? AppTheme.black
-                                      : AppTheme.black),
+                                  color:
+                                      isSelf ? AppTheme.black : AppTheme.black),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,

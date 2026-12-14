@@ -501,9 +501,7 @@ class _VendorWalletScreenState extends State<VendorWalletScreen>
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: highlight
-                    ? AppTheme.successGreen
-                    : AppTheme.textPrimary,
+                color: highlight ? AppTheme.successGreen : AppTheme.textPrimary,
               )),
           if (subtitle != null) ...[
             const SizedBox(height: 4),

@@ -273,12 +273,14 @@ class AppTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(white),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.selected) ? successGreen : borderSubtle,
+          (states) => states.contains(WidgetState.selected)
+              ? successGreen
+              : borderSubtle,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
-          (states) =>
-              states.contains(WidgetState.selected) ? successGreen : borderSubtle,
+          (states) => states.contains(WidgetState.selected)
+              ? successGreen
+              : borderSubtle,
         ),
       ),
       checkboxTheme: CheckboxThemeData(

@@ -66,9 +66,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     super.initState();
     _syncFromInitialOrder();
     _loadOrderFullDetails().then((_) {
-      if (mounted &&
-          widget.openReviewOnLoad &&
-          !_hasTriggeredInitialReview) {
+      if (mounted && widget.openReviewOnLoad && !_hasTriggeredInitialReview) {
         _hasTriggeredInitialReview = true;
         final oStatus = _order['status']?.toString() ?? '';
         final bStatus = _booking?['booking_status']?.toString() ?? '';
@@ -1810,9 +1808,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 460;
-        final trackLabel = phase == OrderActionPhase.inProgress
-            ? 'Track Live'
-            : 'Track Order';
+        final trackLabel =
+            phase == OrderActionPhase.inProgress ? 'Track Live' : 'Track Order';
 
         final trackBtn = canTrack
             ? ElevatedButton.icon(
@@ -1830,8 +1827,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) =>
-                          OrderDynamicTrackingScreen(order: _order),
+                      builder: (_) => OrderDynamicTrackingScreen(order: _order),
                     ),
                   );
                 },
@@ -1860,7 +1856,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppTheme.errorRed,
                   backgroundColor: AppTheme.errorBg,
-                  side: const BorderSide(color: AppTheme.errorBorder, width: 1.2),
+                  side:
+                      const BorderSide(color: AppTheme.errorBorder, width: 1.2),
                   padding:
                       const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
                   shape: RoundedRectangleBorder(

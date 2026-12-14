@@ -812,8 +812,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   'Physical goods (Bricks, Cement, Sand)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: AppTheme.black),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -871,8 +870,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   'On request (Painting, Construction)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: AppTheme.black),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -932,8 +930,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   'Bookable date & slots (Salon, Repair)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: AppTheme.black),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -1233,7 +1230,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   ? AppTheme.white
                                   : isCustomerArranged
                                       ? AppTheme.white
-                                          
                                       : AppTheme.white,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
@@ -1490,8 +1486,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 decoration: BoxDecoration(
                                   color: AppTheme.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: AppTheme.black),
+                                  border: Border.all(color: AppTheme.black),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1544,14 +1539,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   decoration: BoxDecoration(
                                     color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                        color: AppTheme.black),
+                                    border: Border.all(color: AppTheme.black),
                                   ),
                                   child: Row(
                                     children: [
                                       const Icon(Icons.lock_outline,
-                                          size: 16,
-                                          color: AppTheme.black),
+                                          size: 16, color: AppTheme.black),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -1572,8 +1565,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   decoration: BoxDecoration(
                                     color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                        color: AppTheme.black),
+                                    border: Border.all(color: AppTheme.black),
                                   ),
                                   child: const Row(
                                     children: [
@@ -1683,8 +1675,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 decoration: BoxDecoration(
                                   color: AppTheme.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: AppTheme.black),
+                                  border: Border.all(color: AppTheme.black),
                                 ),
                                 child: Row(
                                   children: [
@@ -2323,8 +2314,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                           color: AppTheme.white,
                           borderRadius: BorderRadius.circular(6)),
                       child: Text(dialogError!,
-                          style:
-                              const TextStyle(color: AppTheme.black, fontSize: 12)),
+                          style: const TextStyle(
+                              color: AppTheme.black, fontSize: 12)),
                     ),
                   TextField(
                       controller: titleCtrl,
@@ -2956,14 +2947,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         decoration: BoxDecoration(
                                           color: isSelected
                                               ? AppTheme.primaryGreenLight
-                                                  
                                               : Colors.transparent,
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           border: isSelected
                                               ? Border.all(
-                                                  color: AppTheme.primaryGreen
-                                                      )
+                                                  color: AppTheme.primaryGreen)
                                               : null,
                                         ),
                                         child: Row(
@@ -3088,9 +3077,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         decoration: BoxDecoration(
                           color: meta['bg'] as Color,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                              color: (meta['fg'] as Color)
-                                  ),
+                          border: Border.all(color: (meta['fg'] as Color)),
                         ),
                         child: Row(
                           children: [
@@ -3351,7 +3338,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     border: Border.all(
                                       color: isEnabled
                                           ? AppTheme.primaryGreen
-                                              
                                           : AppTheme.black,
                                     ),
                                   ),
@@ -3725,7 +3711,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         Expanded(
                           child: Text(
                             'Notice: Price changes require Admin approval. Your current live customer price (₹) remains active until reviewed and approved.',
-                            style: TextStyle(fontSize: 12, color: AppTheme.black),
+                            style:
+                                TextStyle(fontSize: 12, color: AppTheme.black),
                           ),
                         ),
                       ],
@@ -3991,8 +3978,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(dialogError!,
-                        style:
-                            const TextStyle(color: AppTheme.black, fontSize: 12)),
+                        style: const TextStyle(
+                            color: AppTheme.black, fontSize: 12)),
                   ),
                 ],
                 DropdownButtonFormField<String?>(
