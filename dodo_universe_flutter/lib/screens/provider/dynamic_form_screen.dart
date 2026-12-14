@@ -423,7 +423,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(color: AppTheme.borderSubtle),
                         ),
                         child: Row(
                           children: [
@@ -473,19 +473,20 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           margin: const EdgeInsets.only(bottom: 20),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.red.shade50,
+                            color: AppTheme.white,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.red.shade200),
+                            border:
+                                Border.all(color: AppTheme.black, width: 1.5),
                           ),
                           child: Row(
                             children: [
                               const Icon(Icons.error_outline,
-                                  color: Colors.red, size: 20),
+                                  color: AppTheme.black, size: 20),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(_error!,
                                     style: const TextStyle(
-                                        color: Colors.red, fontSize: 13)),
+                                        color: AppTheme.black, fontSize: 13)),
                               ),
                             ],
                           ),
@@ -502,7 +503,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             padding: const EdgeInsets.all(20),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey.shade300),
+                              border: Border.all(color: AppTheme.borderSubtle),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -550,7 +551,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               color: Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(color: Colors.grey.shade300),
+                                side: const BorderSide(color: AppTheme.black),
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.all(20),
@@ -562,8 +563,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                         Container(
                                           padding: const EdgeInsets.all(8),
                                           decoration: BoxDecoration(
-                                            color: AppTheme.primaryGreenLight
-                                                .withValues(alpha: 0.5),
+                                            color: AppTheme.white,
+                                            border: Border.all(
+                                                color: AppTheme.black),
                                             borderRadius:
                                                 BorderRadius.circular(8),
                                           ),
@@ -655,17 +657,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: isActive
-                ? AppTheme.primaryGreenLight.withValues(alpha: 0.45)
-                : (isCompleted ? Colors.green.shade50 : Colors.white),
+            color: isActive ? AppTheme.black : AppTheme.white,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isActive
-                  ? AppTheme.primaryGreen
-                  : (isCompleted
-                      ? AppTheme.primaryGreen.withValues(alpha: 0.5)
-                      : Colors.grey.shade300),
-              width: isActive ? 1.5 : 1,
+              color: AppTheme.black,
+              width: (isActive || isCompleted) ? 1.5 : 1.0,
             ),
           ),
           child: Row(
@@ -673,17 +669,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             children: [
               CircleAvatar(
                 radius: 12,
-                backgroundColor: isActive || isCompleted
-                    ? AppTheme.primaryGreen
-                    : Colors.grey.shade300,
+                backgroundColor: isActive ? AppTheme.white : AppTheme.black,
                 child: isCompleted
-                    ? const Icon(Icons.check, size: 14, color: Colors.white)
+                    ? Icon(Icons.check,
+                        size: 14,
+                        color: isActive ? AppTheme.black : AppTheme.white)
                     : Text(
                         number,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: isActive ? Colors.white : Colors.black87,
+                          color: isActive ? AppTheme.black : AppTheme.white,
                         ),
                       ),
               ),
@@ -694,9 +690,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   style: TextStyle(
                     fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
                     fontSize: 13,
-                    color: isActive
-                        ? AppTheme.primaryGreenDark
-                        : AppTheme.textPrimary,
+                    color: isActive ? AppTheme.white : AppTheme.black,
                   ),
                 ),
               ),
@@ -712,7 +706,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Wrap(
         spacing: 12,
@@ -826,7 +820,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              side: BorderSide(color: Colors.grey.shade400),
+              side: const BorderSide(color: AppTheme.black),
             ),
             icon: const Icon(Icons.arrow_back, size: 18),
             label: const Text('Back to Step 1',
@@ -991,7 +985,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               const SizedBox(height: 8),
               Container(
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade400),
+                  border: Border.all(color: AppTheme.borderSubtle),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Column(
@@ -1003,7 +997,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         isSelected
                             ? Icons.radio_button_checked
                             : Icons.radio_button_unchecked,
-                        color: isSelected ? AppTheme.primaryGreen : Colors.grey,
+                        color: AppTheme.black,
                       ),
                       title: Text(opt, style: const TextStyle(fontSize: 14)),
                       onTap: () {
@@ -1023,7 +1017,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           padding: const EdgeInsets.only(bottom: 16),
           child: Container(
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade300),
+              border: Border.all(color: AppTheme.borderSubtle),
               borderRadius: BorderRadius.circular(6),
             ),
             child: CheckboxListTile(
@@ -1239,9 +1233,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       return Container(
         margin: EdgeInsets.only(left: depth * 12.0, bottom: 8),
         decoration: BoxDecoration(
-          color: Colors.grey.shade50,
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey.shade300),
+          border: Border.all(color: AppTheme.borderSubtle),
         ),
         child: Column(
           children: [
@@ -1282,14 +1276,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade200,
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: AppTheme.borderSubtle),
                       ),
                       child: Text(
                         '${children.length} items',
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 10,
-                            color: Colors.grey.shade700,
+                            color: AppTheme.black,
                             fontWeight: FontWeight.bold),
                       ),
                     ),
@@ -1299,7 +1294,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           ? Icons.keyboard_arrow_up
                           : Icons.keyboard_arrow_down,
                       size: 18,
-                      color: Colors.grey.shade600,
+                      color: AppTheme.black,
                     ),
                   ],
                 ),
@@ -1339,21 +1334,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final finP = rules['final_price'];
 
     String badgeText = 'DIRECT ORDER';
-    Color badgeBg = Colors.amber.shade100;
-    Color badgeFg = Colors.amber.shade900;
+    const Color badgeBg = AppTheme.white;
+    const Color badgeFg = AppTheme.black;
 
     if (normType == 'appointment_booking') {
       badgeText = slot != null ? 'SERVICE (${slot}m slot)' : 'SERVICE';
-      badgeBg = Colors.green.shade100;
-      badgeFg = Colors.green.shade800;
     } else if (normType == 'direct_enquiry') {
       badgeText = 'ENQUIRY SERVICE';
-      badgeBg = Colors.teal.shade100;
-      badgeFg = Colors.teal.shade800;
     } else if (normType == 'product_installation') {
       badgeText = 'PRODUCT + SERVICE';
-      badgeBg = Colors.indigo.shade100;
-      badgeFg = Colors.indigo.shade800;
     }
 
     final isChecked = _selectedSubcategories.contains(itemId);
@@ -1363,13 +1352,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Container(
       margin: EdgeInsets.only(left: depth * 12.0, bottom: 8),
       decoration: BoxDecoration(
-        color: isChecked
-            ? AppTheme.primaryGreenLight.withValues(alpha: 0.25)
-            : Colors.white,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
-          width: isChecked ? 1.5 : 1,
+          color: AppTheme.black,
+          width: isChecked ? 2.0 : 1.0,
         ),
       ),
       child: Column(
@@ -1395,7 +1382,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   decoration: BoxDecoration(
                       color: badgeBg, borderRadius: BorderRadius.circular(4)),
                   child: Text(badgeText,
-                      style: TextStyle(
+                      style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: badgeFg)),
@@ -1412,7 +1399,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 const SizedBox(height: 2),
                 Text(
                   'Admin Reference: ₹${finP ?? regP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: const TextStyle(fontSize: 11, color: AppTheme.black),
                 ),
               ],
             ),
@@ -1438,9 +1425,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.5)),
+                        border: Border.all(color: AppTheme.borderSubtle),
                       ),
                       child: Row(
                         children: [
@@ -1549,13 +1534,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.grey.shade50,
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppTheme.borderSubtle),
         ),
         child: const Center(
           child: Text(
             'No predefined services currently listed by DODO for this category.',
-            style: TextStyle(fontSize: 13, color: Colors.grey),
+            style: TextStyle(fontSize: 13, color: AppTheme.black),
           ),
         ),
       );
@@ -1574,9 +1560,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             // View Mode Toggle (Normal Tree View vs Card View)
             Container(
               decoration: BoxDecoration(
-                color: Colors.grey.shade100,
+                color: AppTheme.white,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: AppTheme.borderSubtle),
               ),
               padding: const EdgeInsets.all(2),
               child: Row(
@@ -1590,16 +1576,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: !_isPredefinedCardView
-                            ? Colors.white
-                            : Colors.transparent,
+                            ? AppTheme.black
+                            : AppTheme.white,
                         borderRadius: BorderRadius.circular(6),
-                        boxShadow: !_isPredefinedCardView
-                            ? [
-                                BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.06),
-                                    blurRadius: 3)
-                              ]
-                            : null,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -1608,8 +1587,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             Icons.account_tree_outlined,
                             size: 14,
                             color: !_isPredefinedCardView
-                                ? AppTheme.primaryGreenDark
-                                : Colors.grey.shade700,
+                                ? AppTheme.white
+                                : AppTheme.black,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -1618,8 +1597,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                               color: !_isPredefinedCardView
-                                  ? AppTheme.primaryGreenDark
-                                  : Colors.grey.shade700,
+                                  ? AppTheme.white
+                                  : AppTheme.black,
                             ),
                           ),
                         ],
@@ -1634,16 +1613,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: _isPredefinedCardView
-                            ? Colors.white
-                            : Colors.transparent,
+                            ? AppTheme.black
+                            : AppTheme.white,
                         borderRadius: BorderRadius.circular(6),
-                        boxShadow: _isPredefinedCardView
-                            ? [
-                                BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.06),
-                                    blurRadius: 3)
-                              ]
-                            : null,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -1652,8 +1624,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             Icons.grid_view_outlined,
                             size: 14,
                             color: _isPredefinedCardView
-                                ? AppTheme.primaryGreenDark
-                                : Colors.grey.shade700,
+                                ? AppTheme.white
+                                : AppTheme.black,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -1662,8 +1634,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                               color: _isPredefinedCardView
-                                  ? AppTheme.primaryGreenDark
-                                  : Colors.grey.shade700,
+                                  ? AppTheme.white
+                                  : AppTheme.black,
                             ),
                           ),
                         ],
@@ -1719,10 +1691,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     icon: const Icon(Icons.unfold_less,
-                        size: 15, color: Colors.grey),
-                    label: Text('Collapse All',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.grey.shade700)),
+                        size: 15, color: AppTheme.black),
+                    label: const Text('Collapse All',
+                        style: TextStyle(fontSize: 11, color: AppTheme.black)),
                     onPressed: () =>
                         setState(() => _expandedCatalogueNodes.clear()),
                   ),
@@ -1732,9 +1703,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: _selectedSubcategories.isEmpty
-                        ? Colors.grey.shade100
-                        : AppTheme.primaryGreenLight,
+                        ? AppTheme.white
+                        : AppTheme.black,
                     borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppTheme.borderSubtle),
                   ),
                   child: Text(
                     '${_selectedSubcategories.length} / ${_countAllActualServices()} Services Selected',
@@ -1742,8 +1714,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
                       color: _selectedSubcategories.isEmpty
-                          ? Colors.grey.shade700
-                          : AppTheme.primaryGreenDark,
+                          ? AppTheme.black
+                          : AppTheme.white,
                     ),
                   ),
                 ),
@@ -1758,7 +1730,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.grey.shade200),
+              border: Border.all(color: AppTheme.borderSubtle),
             ),
             child: Column(
               children: _predefinedSubcategories
@@ -1775,7 +1747,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               child: Center(
                 child: Text(
                     'No selectable products or bookable services in this category yet.',
-                    style: TextStyle(fontSize: 13, color: Colors.grey)),
+                    style: TextStyle(fontSize: 13, color: AppTheme.black)),
               ),
             )
           else
@@ -1796,7 +1768,6 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     final isExpanded = _expandedCatalogueNodes.contains(itemId);
     final actualIds = _getDescendantActualServiceIds(item);
     final triState = _getNodeTriState(item);
-    final isChecked = triState == true;
     final isPartial = triState == null;
 
     final rules =
@@ -1809,25 +1780,19 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
 
     // Pill style matching Admin Panel
     String pillText = 'Product';
-    Color pillBg = Colors.green.shade50;
-    Color pillFg = Colors.green.shade800;
+    const Color pillBg = AppTheme.white;
+    const Color pillFg = AppTheme.black;
     IconData leadingIcon = Icons.inventory_2_outlined;
 
     if (isContainer) {
       pillText = depth == 0 ? 'Category' : 'Subcategory';
-      pillBg = Colors.blue.shade50;
-      pillFg = Colors.blue.shade700;
       leadingIcon =
           isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined;
     } else if (isBookable) {
       pillText = 'Bookable';
-      pillBg = Colors.teal.shade50;
-      pillFg = Colors.teal.shade800;
       leadingIcon = Icons.handyman_outlined;
     } else if (rawType == 'custom_quote' || rawType == 'direct_enquiry') {
       pillText = 'Quote';
-      pillBg = Colors.amber.shade50;
-      pillFg = Colors.amber.shade900;
       leadingIcon = Icons.request_quote_outlined;
     }
 
@@ -1848,13 +1813,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
               : () => _toggleNodeSelection(item),
           child: Container(
             padding: EdgeInsets.fromLTRB(12.0 + (depth * 24.0), 10, 12, 10),
-            decoration: BoxDecoration(
-              color: isChecked
-                  ? AppTheme.primaryGreenLight.withValues(alpha: 0.15)
-                  : (isPartial
-                      ? Colors.amber.shade50.withValues(alpha: 0.35)
-                      : Colors.transparent),
-              border: Border(bottom: BorderSide(color: Colors.grey.shade100)),
+            decoration: const BoxDecoration(
+              color: AppTheme.white,
+              border: Border(bottom: BorderSide(color: AppTheme.black)),
             ),
             child: Row(
               children: [
@@ -1864,16 +1825,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         ? Icons.keyboard_arrow_down
                         : Icons.keyboard_arrow_right,
                     size: 18,
-                    color: Colors.grey.shade600,
+                    color: AppTheme.black,
                   )
                 else
                   const SizedBox(width: 18),
                 const SizedBox(width: 6),
-                Icon(leadingIcon,
-                    size: 18,
-                    color: isContainer
-                        ? Colors.grey.shade700
-                        : AppTheme.primaryGreenDark),
+                Icon(leadingIcon, size: 18, color: AppTheme.black),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -1891,7 +1848,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                   ? FontWeight.w600
                                   : FontWeight.bold,
                               fontSize: 13,
-                              color: AppTheme.textPrimary,
+                              color: AppTheme.black,
                             ),
                           ),
                           if (isContainer && actualIds.isNotEmpty)
@@ -1899,14 +1856,17 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 1),
                               decoration: BoxDecoration(
-                                  color: Colors.grey.shade200,
-                                  borderRadius: BorderRadius.circular(10)),
+                                color: AppTheme.white,
+                                borderRadius: BorderRadius.circular(10),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
+                              ),
                               child: Text(
                                 '${actualIds.where((id) => _selectedSubcategories.contains(id)).length}/${actualIds.length}',
-                                style: TextStyle(
+                                style: const TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.grey.shade700),
+                                    color: AppTheme.black),
                               ),
                             ),
                           Container(
@@ -1915,11 +1875,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             decoration: BoxDecoration(
                               color: pillBg,
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color: pillFg.withValues(alpha: 0.2)),
+                              border: Border.all(color: AppTheme.borderSubtle),
                             ),
                             child: Text('• $pillText',
-                                style: TextStyle(
+                                style: const TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w600,
                                     color: pillFg)),
@@ -1929,14 +1888,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: Colors.amber.shade100,
+                                color: AppTheme.white,
                                 borderRadius: BorderRadius.circular(12),
+                                border:
+                                    Border.all(color: AppTheme.borderSubtle),
                               ),
-                              child: Text('Partially selected',
+                              child: const Text('Partially selected',
                                   style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
-                                      color: Colors.amber.shade900)),
+                                      color: AppTheme.black)),
                             ),
                           if (!isContainer)
                             Text(
@@ -1950,9 +1911,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                 fontWeight: hasCustom
                                     ? FontWeight.bold
                                     : FontWeight.normal,
-                                color: hasCustom
-                                    ? AppTheme.primaryGreenDark
-                                    : Colors.grey.shade600,
+                                color: AppTheme.black,
                               ),
                             ),
                         ],
@@ -2007,16 +1966,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         rules['image_url'];
 
     String badgeText = 'PRODUCT';
-    Color badgeBg = Colors.green.shade50;
-    Color badgeFg = Colors.green.shade800;
+    const Color badgeBg = AppTheme.white;
+    const Color badgeFg = AppTheme.black;
     if (rawType == 'bookable_service' || rawType == 'appointment_booking') {
       badgeText = 'BOOKABLE SERVICE';
-      badgeBg = Colors.teal.shade50;
-      badgeFg = Colors.teal.shade800;
     } else if (rawType == 'custom_quote') {
       badgeText = 'CUSTOM QUOTE';
-      badgeBg = Colors.amber.shade50;
-      badgeFg = Colors.amber.shade900;
     }
 
     final compChips = _buildComponentChips(item);
@@ -2024,13 +1979,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isChecked
-            ? AppTheme.primaryGreenLight.withValues(alpha: 0.15)
-            : Colors.white,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isChecked ? AppTheme.primaryGreen : Colors.grey.shade300,
-          width: isChecked ? 1.5 : 1,
+          color: AppTheme.black,
+          width: isChecked ? 2.0 : 1.0,
         ),
       ),
       child: Padding(
@@ -2046,17 +1999,21 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   child: Container(
                     width: 48,
                     height: 48,
-                    color: Colors.grey.shade100,
+                    decoration: BoxDecoration(
+                      color: AppTheme.white,
+                      border: Border.all(color: AppTheme.borderSubtle),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                     child: imgUrl != null && imgUrl.toString().trim().isNotEmpty
                         ? Image.network(
                             imgUrl.toString().trim(),
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(
                                 Icons.inventory_2_outlined,
-                                color: AppTheme.primaryGreen),
+                                color: AppTheme.black),
                           )
                         : const Icon(Icons.inventory_2_outlined,
-                            color: AppTheme.primaryGreen, size: 24),
+                            color: AppTheme.black, size: 24),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -2068,10 +2025,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           .isNotEmpty) ...[
                         Text(
                           item['_category_path'].toString(),
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
-                              color: Colors.grey.shade600),
+                              color: AppTheme.black),
                         ),
                         const SizedBox(height: 2),
                       ],
@@ -2085,16 +2042,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 14,
-                                color: AppTheme.textPrimary),
+                                color: AppTheme.black),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                                color: badgeBg,
-                                borderRadius: BorderRadius.circular(6)),
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: AppTheme.borderSubtle),
+                            ),
                             child: Text('• $badgeText',
-                                style: TextStyle(
+                                style: const TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
                                     color: badgeFg)),
@@ -2108,16 +2067,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textSecondary),
+                              fontSize: 11, color: AppTheme.black),
                         ),
                       ],
                       const SizedBox(height: 4),
                       Text(
                         'Admin Reference: ₹${finP ?? '0'}/$unit${moq != null ? " • Suggested MOQ: $moq" : ""}',
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade800),
+                            color: AppTheme.black),
                       ),
                     ],
                   ),
@@ -2178,14 +2137,11 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: isMandatory
-              ? Colors.red.shade50
-              : (isIncluded ? Colors.blue.shade50 : Colors.teal.shade50),
+          color: AppTheme.white,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: isMandatory
-                ? Colors.red.shade200
-                : (isIncluded ? Colors.blue.shade200 : Colors.teal.shade200),
+            color: AppTheme.black,
+            width: isMandatory ? 1.5 : 1.0,
           ),
         ),
         child: Row(
@@ -2198,21 +2154,15 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                       ? Icons.check_circle
                       : Icons.add_circle_outline),
               size: 11,
-              color: isMandatory
-                  ? Colors.red.shade800
-                  : (isIncluded ? Colors.blue.shade800 : Colors.teal.shade800),
+              color: AppTheme.black,
             ),
             const SizedBox(width: 4),
             Text(
               '$name (${mode[0].toUpperCase()}${mode.substring(1)})',
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.bold,
-                color: isMandatory
-                    ? Colors.red.shade900
-                    : (isIncluded
-                        ? Colors.blue.shade900
-                        : Colors.teal.shade900),
+                color: AppTheme.black,
               ),
             ),
           ],
@@ -2239,12 +2189,12 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
           padding: EdgeInsets.only(left: depth * 16.0, top: 3, bottom: 3),
           child: Row(
             children: [
-              Icon(Icons.close, size: 14, color: Colors.grey.shade400),
+              const Icon(Icons.close, size: 14, color: AppTheme.black),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   '$name (Not selected)',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+                  style: const TextStyle(fontSize: 12, color: AppTheme.black),
                 ),
               ),
             ],
@@ -2264,20 +2214,16 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   Icon(
                     isPartial ? Icons.indeterminate_check_box : Icons.check_box,
                     size: 16,
-                    color: isPartial
-                        ? Colors.amber.shade800
-                        : AppTheme.primaryGreenDark,
+                    color: AppTheme.black,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       isPartial ? '$name (Partially selected)' : name,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 12.5,
-                        color: isPartial
-                            ? Colors.amber.shade900
-                            : AppTheme.textPrimary,
+                        color: AppTheme.black,
                       ),
                     ),
                   ),
@@ -2300,7 +2246,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             Icon(
               isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
               size: 14,
-              color: isSelected ? AppTheme.primaryGreen : Colors.grey.shade400,
+              color: AppTheme.black,
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -2309,8 +2255,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 style: TextStyle(
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
                   fontSize: 12.5,
-                  color:
-                      isSelected ? AppTheme.textPrimary : Colors.grey.shade500,
+                  color: AppTheme.black,
                 ),
               ),
             ),
@@ -2329,7 +2274,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ],
             if (isSelected) ...[
               IconButton(
-                icon: const Icon(Icons.close, size: 15, color: Colors.red),
+                icon: const Icon(Icons.close, size: 15, color: AppTheme.black),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 tooltip: 'Unselect',
@@ -2347,10 +2292,10 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
 
     return Material(
-      color: AppTheme.primaryGreenLight.withValues(alpha: 0.3),
+      color: AppTheme.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppTheme.primaryGreen.withValues(alpha: 0.5)),
+        side: const BorderSide(color: AppTheme.black, width: 1.5),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2563,8 +2508,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryGreenLight.withValues(alpha: 0.3),
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.borderSubtle),
                     ),
                     child: const Text(
                       'Your customized prices, discounts, MOQ, and terms apply exclusively to your vendor listings. Base Admin catalogue prices remain unchanged.',
@@ -2826,9 +2772,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         margin: const EdgeInsets.only(bottom: 8),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
+                          color: AppTheme.white,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(color: AppTheme.borderSubtle),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2846,13 +2792,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                        color: Colors.red.shade50,
-                                        borderRadius: BorderRadius.circular(4)),
-                                    child: Text('Mandatory',
+                                      color: AppTheme.black,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text('Mandatory',
                                         style: TextStyle(
                                             fontSize: 9.5,
                                             fontWeight: FontWeight.bold,
-                                            color: Colors.red.shade800)),
+                                            color: AppTheme.white)),
                                   ),
                               ],
                             ),

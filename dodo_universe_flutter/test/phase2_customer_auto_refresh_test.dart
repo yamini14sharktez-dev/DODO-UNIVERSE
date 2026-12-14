@@ -49,6 +49,18 @@ void main() {
         baseUrl: 'http://localhost:8080',
         tokenStorage: InMemoryTokenStorage(),
         httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/auth/me') {
+            return http.Response(
+              jsonEncode({
+                'id': '11111111-1111-4111-8111-111111111111',
+                'phone': '+919876543210',
+                'email': 'tester@dodo.edu',
+                'full_name': 'Test User',
+                'is_registration_complete': true,
+              }),
+              200,
+            );
+          }
           if (req.url.path == '/api/v1/customer/addresses') {
             addressCalls++;
             return http.Response(
@@ -103,7 +115,12 @@ void main() {
         }),
       );
 
+      await api.tokenStorage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
       GoAuthService.instance = GoAuthService(apiClient: api);
+      await GoAuthService.instance.restoreSession();
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -170,7 +187,12 @@ void main() {
         }),
       );
 
+      await api.tokenStorage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
       GoAuthService.instance = GoAuthService(apiClient: api);
+      await GoAuthService.instance.restoreSession();
 
       final isActive = ValueNotifier<bool>(false);
       addTearDown(isActive.dispose);
@@ -249,7 +271,12 @@ void main() {
         }),
       );
 
+      await api.tokenStorage.saveTokens(
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+      );
       GoAuthService.instance = GoAuthService(apiClient: api);
+      await GoAuthService.instance.restoreSession();
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {

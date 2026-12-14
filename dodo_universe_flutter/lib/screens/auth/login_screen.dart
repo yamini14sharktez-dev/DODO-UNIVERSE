@@ -151,30 +151,15 @@ class _LoginScreenState extends State<LoginScreen> {
                         width: 80,
                         height: 80,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              AppTheme.primaryGreen,
-                              AppTheme.accentOrange
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: AppTheme.black,
                           borderRadius:
                               BorderRadius.circular(AppTheme.radiusLarge),
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  AppTheme.primaryGreen.withValues(alpha: 0.25),
-                              blurRadius: 16,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
                         ),
                         child: const Center(
                           child: Icon(
                             Icons.lock_outline_rounded,
                             size: 44,
-                            color: AppTheme.surfaceWhite,
+                            color: AppTheme.white,
                           ),
                         ),
                       ),
@@ -267,7 +252,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             Navigator.pushReplacement(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => const RegisterScreen(),
+                                builder: (context) => RegisterScreen(
+                                  authService: widget.authService,
+                                ),
                               ),
                             );
                           },

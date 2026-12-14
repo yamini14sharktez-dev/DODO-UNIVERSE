@@ -1037,8 +1037,12 @@ func (r *memoryAdminRepo) ListCategorySuggestions(ctx context.Context, status st
 	return []*models.VendorCategorySuggestion{}, 0, nil
 }
 
-func (r *memoryAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error) {
+func (r *memoryAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, opts *ApproveSuggestionOptions, adminID uuid.UUID) (*models.ServiceCategory, error) {
 	return nil, ErrNotFound
+}
+
+func (r *memoryAdminRepo) RequestChangesCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
+	return nil
 }
 
 func (r *memoryAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {

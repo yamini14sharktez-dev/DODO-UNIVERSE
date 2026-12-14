@@ -84,9 +84,9 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
       height: widget.height,
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F5F7),
+        color: AppTheme.surfaceMuted,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -94,15 +94,15 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
           Icon(
             CategoryVisuals.iconForName(widget.fallbackTitle),
             size: 48,
-            color: const Color(0xFF9AA3AF),
+            color: AppTheme.textMuted,
           ),
           const SizedBox(height: 8),
           Text(
             widget.fallbackTitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.grey.shade700,
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
@@ -129,7 +129,7 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
               child: Container(
                 height: widget.height,
                 width: double.infinity,
-                color: const Color(0xFFF3FBF7),
+                color: AppTheme.white,
                 child: PageView.builder(
                   controller: _pageController,
                   itemCount: urls.length,
@@ -165,7 +165,7 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.65),
+                    color: AppTheme.black,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -204,9 +204,8 @@ class _ListingImageGalleryState extends State<ListingImageGallery> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: selected
-                            ? AppTheme.primaryGreen
-                            : Colors.grey.shade300,
+                        color:
+                            selected ? AppTheme.black : AppTheme.borderSubtle,
                         width: selected ? 2 : 1,
                       ),
                     ),

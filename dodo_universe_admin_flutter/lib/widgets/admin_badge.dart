@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/theme.dart';
 
 class AdminBadge extends StatelessWidget {
   final String? label;
@@ -16,32 +17,78 @@ class AdminBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color bg = const Color(0xFFF1F5F9);
-    Color fg = const Color(0xFF475569);
+    Color bg = AdminTheme.white;
+    Color fg = AdminTheme.black;
+    Color borderCol = AdminTheme.black;
 
     final s = status.toLowerCase();
-    if (['approved', 'active', 'completed', 'successful', 'published', 'open', 'success'].contains(s)) {
-      bg = const Color(0xFFECFDF5);
-      fg = const Color(0xFF047857);
-    } else if (['pending', 'under_review', 'info_requested', 'under_investigation', 'warning'].contains(s)) {
-      bg = const Color(0xFFFFFBEB);
-      fg = const Color(0xFFB45309);
-    } else if (['rejected', 'cancelled', 'disputed', 'failed', 'suspended', 'hidden', 'flagged', 'error', 'inactive'].contains(s)) {
-      bg = const Color(0xFFFEF2F2);
-      fg = const Color(0xFFB91C1C);
-    } else if (['super_admin', 'operations_admin', 'finance_admin', 'in_progress', 'draft', 'info'].contains(s)) {
-      bg = const Color(0xFFF0F9FF);
-      fg = const Color(0xFF0369A1);
+    if ([
+      'approved',
+      'active',
+      'completed',
+      'successful',
+      'published',
+      'open',
+      'success',
+      'live',
+      'paid',
+    ].contains(s)) {
+      bg = AdminTheme.successBg;
+      fg = AdminTheme.success;
+      borderCol = AdminTheme.successBorder;
+    } else if ([
+      'pending',
+      'under_review',
+      'info_requested',
+      'under_investigation',
+      'warning',
+      'changes_requested',
+      'waiting',
+    ].contains(s)) {
+      bg = AdminTheme.warningBg;
+      fg = AdminTheme.warning;
+      borderCol = AdminTheme.warningBorder;
+    } else if ([
+      'rejected',
+      'cancelled',
+      'disputed',
+      'failed',
+      'suspended',
+      'hidden',
+      'flagged',
+      'error',
+      'inactive',
+    ].contains(s)) {
+      bg = AdminTheme.errorBg;
+      fg = AdminTheme.error;
+      borderCol = AdminTheme.errorBorder;
+    } else if ([
+      'super_admin',
+      'operations_admin',
+      'finance_admin',
+      'in_progress',
+      'draft',
+      'info',
+    ].contains(s)) {
+      bg = AdminTheme.infoBg;
+      fg = AdminTheme.info;
+      borderCol = AdminTheme.infoBorder;
     }
 
+    final resolvedBg = backgroundColor ?? bg;
+    final resolvedFg = color ?? fg;
+    final resolvedBorder = color ?? borderCol;
     final displayText = label ?? status.toUpperCase();
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: backgroundColor ?? bg,
+        color: resolvedBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: (color ?? fg).withValues(alpha: 0.2)),
+        border: Border.all(
+          color: resolvedBorder,
+          width: 1.0,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -50,7 +97,7 @@ class AdminBadge extends StatelessWidget {
             width: 6,
             height: 6,
             decoration: BoxDecoration(
-              color: color ?? fg,
+              color: resolvedFg,
               shape: BoxShape.circle,
             ),
           ),
@@ -60,7 +107,7 @@ class AdminBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: color ?? fg,
+              color: resolvedFg,
               letterSpacing: 0.2,
             ),
           ),

@@ -428,4 +428,99 @@ func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
 			t.Errorf("expected subtotal 650.0, got %f", quote2.SubTotal)
 		}
 	})
+
+	t.Run("MandatoryEnforcement_And_UnselectedInputExclusion", func(t *testing.T) {
+		catID := uuid.New()
+		listingID := uuid.New()
+		mandatoryCompID := uuid.New()
+		optionalUnloadCompID := uuid.New()
+
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           mandatoryCompID,
+			ComponentKey: "mandatory_safety",
+			DisplayName:  "Safety Inspection",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           optionalUnloadCompID,
+			ComponentKey: "optional_unloading",
+			DisplayName:  "Unloading",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+
+		// Map mandatory component to category
+		_ = store.Packages().MapComponentToService(ctx, &models.ServiceComponentMapping{
+			ID:            uuid.New(),
+			MainServiceID: catID,
+			ComponentID:   mandatoryCompID,
+			IsMandatory:   true,
+		})
+		// Add floor_level requirement field to optional unloading
+		_ = store.Packages().CreateRequirementField(ctx, &models.ComponentRequirementField{
+			ID:          uuid.New(),
+			ComponentID: optionalUnloadCompID,
+			FieldKey:    "floor_level",
+			FieldLabel:  "Floor Level",
+			FieldType:   "number",
+			IsRequired:  true,
+			AppliesTo:   models.AppliesToWhenVendorProvides,
+		})
+
+		_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+			ID:          listingID,
+			VendorID:    vendor1ID,
+			CategoryID:  catID,
+			Title:       "Ceiling Fan Installation",
+			ListingType: "bookable_service",
+			PricingUnit: "visit",
+			UnitPrice:   500.0,
+			IsActive:    true,
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ID:            uuid.New(),
+			ListingID:     listingID,
+			ComponentID:   mandatoryCompID,
+			OfferingMode:  models.OfferingModeOptionalAddon,
+			IsEnabled:     true,
+			PricingConfig: json.RawMessage(`{"base_fee": 100.0}`),
+		})
+		_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+			ID:            uuid.New(),
+			ListingID:     listingID,
+			ComponentID:   optionalUnloadCompID,
+			OfferingMode:  models.OfferingModeOptionalAddon,
+			IsEnabled:     true,
+			PricingConfig: json.RawMessage(`{"base_fee": 80.0}`),
+		})
+
+		// Client omits mandatoryCompID and sends stale floor_level for unselected optionalUnloadCompID
+		q, err := svc.CalculateQuote(ctx, &CartItemQuoteRequest{
+			ListingID:            listingID,
+			Quantity:             1,
+			SelectedComponentIDs: []uuid.UUID{}, // mandatory omitted!
+			CustomerInputs: map[string]any{
+				"floor_level": 5.0,
+				"has_lift":    false,
+			},
+		})
+		if err != nil {
+			t.Fatalf("quote failed: %v", err)
+		}
+		// Mandatory component MUST be enforced (100.0)
+		if q.ComponentCosts["mandatory_safety"] != 100.0 {
+			t.Errorf("expected mandatory component to be enforced at 100.0, got %v", q.ComponentCosts["mandatory_safety"])
+		}
+		// Unselected optional component MUST NOT be charged and its stale floor_level MUST NOT trigger stair surcharge
+		if _, ok := q.ComponentCosts["optional_unloading"]; ok {
+			t.Errorf("expected unselected optional_unloading not to be charged")
+		}
+		if q.Surcharges["stair_climbing_surcharge"] != 0 {
+			t.Errorf("expected stale floor_level from unselected component to be ignored, got surcharge %v", q.Surcharges["stair_climbing_surcharge"])
+		}
+		if q.SubTotal != 600.0 {
+			t.Errorf("expected subtotal 600.0 (500 + 100 mandatory), got %v", q.SubTotal)
+		}
+	})
 }

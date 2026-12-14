@@ -64,20 +64,15 @@ class OrderSuccessScreen extends StatelessWidget {
                   Container(
                     width: 76,
                     height: 76,
-                    decoration: const BoxDecoration(
-                      color: AppTheme.primaryGreen,
+                    decoration: BoxDecoration(
+                      color: AppTheme.successBg,
                       shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x2800875A),
-                          blurRadius: 18,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
+                      border:
+                          Border.all(color: AppTheme.successBorder, width: 1.5),
                     ),
                     child: const Icon(
                       Icons.check_rounded,
-                      color: Colors.white,
+                      color: AppTheme.successGreen,
                       size: 42,
                     ),
                   ),
@@ -115,15 +110,16 @@ class OrderSuccessScreen extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppTheme.primaryGreenLight,
+                              color: AppTheme.successBg,
                               borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: AppTheme.successBorder),
                             ),
                             child: Text(
                               'Status: $statusBadgeText',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryGreenDark,
+                                color: AppTheme.successGreen,
                               ),
                             ),
                           ),
@@ -155,16 +151,9 @@ class OrderSuccessScreen extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: AppTheme.surfaceWhite,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppTheme.borderSubtle),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x08000000),
-                          blurRadius: 10,
-                          offset: Offset(0, 3),
-                        ),
-                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -293,10 +282,10 @@ class OrderSuccessScreen extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryGreenLight,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+                        color: AppTheme.borderSubtle,
                       ),
                     ),
                     child: const Row(

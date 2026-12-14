@@ -1214,7 +1214,7 @@ func (r *pgAdminRepo) ListCategorySuggestions(ctx context.Context, status string
 	return list, total, nil
 }
 
-func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, adminID uuid.UUID) (*models.ServiceCategory, error) {
+func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUID, opts *ApproveSuggestionOptions, adminID uuid.UUID) (*models.ServiceCategory, error) {
 	now := time.Now().UTC()
 	var sugg models.VendorCategorySuggestion
 	var pID *uuid.UUID
@@ -1227,22 +1227,64 @@ func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUI
 		return nil, fmt.Errorf("suggestion not found: %w", err)
 	}
 
-	targetParent := sugg.MainServiceID
-	if pID != nil && *pID != uuid.Nil {
-		targetParent = *pID
+	// Apply optional Admin overrides for target Main Service, Parent Category, Name, OfferingType
+	finalMainID := sugg.MainServiceID
+	finalParentID := pID
+	finalName := strings.TrimSpace(sugg.Name)
+	finalOfferingType := sugg.OfferingType
+	adminNotes := ""
+
+	if opts != nil {
+		if opts.MainServiceID != nil && *opts.MainServiceID != uuid.Nil {
+			finalMainID = *opts.MainServiceID
+		}
+		if opts.ParentCategoryID != nil && *opts.ParentCategoryID != uuid.Nil {
+			finalParentID = opts.ParentCategoryID
+		}
+		if strings.TrimSpace(opts.Name) != "" {
+			finalName = strings.TrimSpace(opts.Name)
+		}
+		if strings.TrimSpace(opts.OfferingType) != "" {
+			finalOfferingType = strings.TrimSpace(opts.OfferingType)
+		}
+		adminNotes = strings.TrimSpace(opts.Notes)
+	}
+
+	targetParent := finalMainID
+	if finalParentID != nil && *finalParentID != uuid.Nil {
+		targetParent = *finalParentID
+	}
+
+	// Generate clean slug from final name
+	finalSlug := strings.ToLower(finalName)
+	finalSlug = strings.ReplaceAll(finalSlug, " ", "-")
+	if finalSlug == "" {
+		finalSlug = sugg.Slug
+	}
+
+	// Duplicate guard: prevent creating duplicate active global categories/services
+	var existingID uuid.UUID
+	dupErr := r.q().QueryRowContext(ctx, `
+		SELECT id FROM public.service_categories
+		WHERE deleted_at IS NULL
+		  AND archived_at IS NULL
+		  AND (LOWER(slug) = LOWER($1) OR (parent_id = $2 AND LOWER(TRIM(name)) = LOWER(TRIM($3))))
+		LIMIT 1
+	`, finalSlug, targetParent, finalName).Scan(&existingID)
+	if dupErr == nil && existingID != uuid.Nil {
+		return nil, ErrDuplicateCategory
 	}
 
 	newCatID := uuid.New()
-	allowListings := sugg.OfferingType != "container"
+	allowListings := finalOfferingType != "container"
 	catQuery := `
 		INSERT INTO public.service_categories (
 			id, parent_id, name, slug, description, is_active, sort_order, category_type, allow_listings, created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, TRUE, 0, $6, $7, $8, $8)
-		ON CONFLICT (slug) DO UPDATE SET is_active = TRUE, updated_at = $8
 		RETURNING id
 	`
 	err = r.q().QueryRowContext(ctx, catQuery,
-		newCatID, targetParent, sugg.Name, sugg.Slug, sugg.Description, sugg.OfferingType, allowListings, now,
+		newCatID, targetParent, finalName, finalSlug, sugg.Description, finalOfferingType, allowListings, now,
 	).Scan(&newCatID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create promoted category: %w", err)
@@ -1250,9 +1292,19 @@ func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUI
 
 	_, err = r.q().ExecContext(ctx, `
 		UPDATE public.vendor_category_suggestions
-		SET status = 'approved', promoted_category_id = $2, reviewed_by = $3, reviewed_at = $4, updated_at = $4
+		SET status = 'approved',
+		    main_service_id = $2,
+		    parent_category_id = $3,
+		    name = $4,
+		    slug = $5,
+		    offering_type = $6,
+		    admin_notes = CASE WHEN $7 <> '' THEN $7 ELSE admin_notes END,
+		    promoted_category_id = $8,
+		    reviewed_by = $9,
+		    reviewed_at = $10,
+		    updated_at = $10
 		WHERE id = $1
-	`, id, newCatID, adminID, now)
+	`, id, finalMainID, finalParentID, finalName, finalSlug, finalOfferingType, adminNotes, newCatID, adminID, now)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update suggestion status: %w", err)
 	}
@@ -1260,15 +1312,28 @@ func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUI
 	return &models.ServiceCategory{
 		ID:            newCatID,
 		ParentID:      &targetParent,
-		Name:          sugg.Name,
-		Slug:          sugg.Slug,
+		Name:          finalName,
+		Slug:          finalSlug,
 		Description:   sugg.Description,
-		CategoryType:  sugg.OfferingType,
+		CategoryType:  finalOfferingType,
 		AllowListings: allowListings,
 		IsActive:      true,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}, nil
+}
+
+func (r *pgAdminRepo) RequestChangesCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
+	now := time.Now().UTC()
+	_, err := r.q().ExecContext(ctx, `
+		UPDATE public.vendor_category_suggestions
+		SET status = 'changes_requested', admin_notes = $2, reviewed_by = $3, reviewed_at = $4, updated_at = $4
+		WHERE id = $1
+	`, id, notes, adminID, now)
+	if err != nil {
+		return fmt.Errorf("failed to request changes on category suggestion: %w", err)
+	}
+	return nil
 }
 
 func (r *pgAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID, notes string, adminID uuid.UUID) error {
@@ -1367,6 +1432,21 @@ func (r *pgAdminRepo) CreateCategory(ctx context.Context, cat *models.ServiceCat
 		_ = r.q().QueryRowContext(ctx, ancestorQuery, *cat.ParentID).Scan(&inactiveAncestorCount)
 		if inactiveAncestorCount > 0 {
 			cat.IsActive = false
+		}
+	}
+
+	// Guarantee globally unique slug even against soft-deleted or archived rows in public.service_categories
+	baseSlug := cat.Slug
+	for attempt := 0; attempt < 20; attempt++ {
+		var exists bool
+		_ = r.q().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM public.service_categories WHERE LOWER(slug) = LOWER($1))`, cat.Slug).Scan(&exists)
+		if !exists {
+			break
+		}
+		if attempt < 18 {
+			cat.Slug = fmt.Sprintf("%s-%d", baseSlug, attempt+2)
+		} else {
+			cat.Slug = fmt.Sprintf("%s-%s", baseSlug, cat.ID.String()[:6])
 		}
 	}
 

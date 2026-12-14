@@ -173,15 +173,6 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadRequests,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -276,9 +267,10 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
         setState(() => _statusFilter = value);
         _loadRequests();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

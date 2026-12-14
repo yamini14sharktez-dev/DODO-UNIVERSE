@@ -96,6 +96,23 @@ type CheckoutResponse struct {
 // Pricing Engine Implementation
 // -----------------------------------------------------------------------------
 
+func (s *orderService) mandatoryComponentIDsForCategory(ctx context.Context, categoryID uuid.UUID) map[uuid.UUID]bool {
+	res := make(map[uuid.UUID]bool)
+	if categoryID == uuid.Nil || s.store == nil || s.store.Packages() == nil {
+		return res
+	}
+	mappings, err := s.store.Packages().ListComponentsForService(ctx, categoryID)
+	if err != nil {
+		return res
+	}
+	for _, m := range mappings {
+		if m != nil && m.IsMandatory {
+			res[m.ComponentID] = true
+		}
+	}
+	return res
+}
+
 func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRequest) (*ItemizedPriceBreakdown, error) {
 	if item.ListingID == uuid.Nil {
 		return nil, errors.New("listing_id is required")
@@ -133,7 +150,11 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 
 	subtotal := breakdown.BaseMaterialPrice
 
-	// Fetch vendor listing components
+	// Fetch vendor listing components and Admin mandatory component mappings
+	mandatorySet := s.mandatoryComponentIDsForCategory(ctx, listing.CategoryID)
+	excludedInputKeys := make(map[string]bool)
+	activeInputKeys := make(map[string]bool)
+
 	vlcList, err := s.store.Packages().ListComponentsForListing(ctx, item.ListingID)
 	if err == nil && len(vlcList) > 0 {
 		for _, vlc := range vlcList {
@@ -159,19 +180,37 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 				vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
 				vlc.ProvisionMode == models.ProvisionModeNotApplicable {
 				breakdown.ComponentCosts[compSlug] = 0.0
+				if fields, ferr := s.store.Packages().ListRequirementFields(ctx, vlc.ComponentID); ferr == nil {
+					for _, f := range fields {
+						activeInputKeys[f.FieldKey] = true
+					}
+				}
 				continue
 			}
 
-			// For OPTIONAL_ADDON, only charge if the customer explicitly selected it
-			isSelected := false
-			for _, selID := range item.SelectedComponentIDs {
-				if selID == vlc.ComponentID {
-					isSelected = true
-					break
+			// For OPTIONAL_ADDON, charge if explicitly selected OR enforced as mandatory by Admin
+			isSelected := mandatorySet[vlc.ComponentID]
+			if !isSelected {
+				for _, selID := range item.SelectedComponentIDs {
+					if selID == vlc.ComponentID {
+						isSelected = true
+						break
+					}
 				}
 			}
 			if !isSelected {
+				// Track requirement keys for switched-OFF optional components so stale inputs are ignored
+				if fields, ferr := s.store.Packages().ListRequirementFields(ctx, vlc.ComponentID); ferr == nil {
+					for _, f := range fields {
+						excludedInputKeys[f.FieldKey] = true
+					}
+				}
 				continue // Do not charge for optional components the customer does not select
+			}
+			if fields, ferr := s.store.Packages().ListRequirementFields(ctx, vlc.ComponentID); ferr == nil {
+				for _, f := range fields {
+					activeInputKeys[f.FieldKey] = true
+				}
 			}
 
 			// Parse pricing_config
@@ -202,7 +241,8 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 	}
 
 	// Calculate conditional requirement surcharges (e.g. Floor level > 2 without lift)
-	if item.CustomerInputs != nil {
+	// Ignore inputs belonging solely to unselected optional components.
+	if item.CustomerInputs != nil && (!excludedInputKeys["floor_level"] || activeInputKeys["floor_level"]) {
 		var floorNum float64
 		if fVal, ok := item.CustomerInputs["floor_level"]; ok {
 			switch v := fVal.(type) {
@@ -356,7 +396,8 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			}
 		}
 
-		// Check required customer inputs for applicable components (both customer-arranged and selected/included vendor-provided)
+		// Check required customer inputs for applicable components (both customer-arranged and selected/included/mandatory vendor-provided)
+		mandatorySet := s.mandatoryComponentIDsForCategory(ctx, listing.CategoryID)
 		selectedSet := make(map[uuid.UUID]bool)
 		for _, sid := range item.SelectedComponentIDs {
 			selectedSet[sid] = true
@@ -367,7 +408,7 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			}
 			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged
 			isIncluded := vlc.OfferingMode == models.OfferingModeIncludedInBase
-			isSelected := selectedSet[vlc.ComponentID]
+			isSelected := selectedSet[vlc.ComponentID] || mandatorySet[vlc.ComponentID]
 			if !isCustomerArranged && !isIncluded && !isSelected {
 				continue
 			}

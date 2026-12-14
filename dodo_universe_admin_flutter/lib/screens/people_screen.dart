@@ -230,15 +230,6 @@ class _PeopleScreenState extends State<PeopleScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadPeople,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -338,7 +329,7 @@ class _PeopleScreenState extends State<PeopleScreen>
                                           IconButton(
                                             icon: const Icon(Icons.visibility_outlined, size: 18),
                                             tooltip: 'View Profile & Activity',
-                                            color: AdminTheme.pine700,
+                                            color: AdminTheme.info,
                                             onPressed: () => _showPersonDetails(person),
                                           ),
                                           IconButton(

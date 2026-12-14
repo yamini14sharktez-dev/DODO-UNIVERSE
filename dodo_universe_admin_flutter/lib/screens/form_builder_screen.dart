@@ -357,10 +357,10 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: selectedType == 'global' ? AdminTheme.pine50 : Colors.grey.shade50,
+                          color: selectedType == 'global' ? AdminTheme.pine50 : AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: selectedType == 'global' ? AdminTheme.pine700 : Colors.grey.shade300,
+                            color: selectedType == 'global' ? AdminTheme.pine700 : AdminTheme.black,
                             width: selectedType == 'global' ? 1.5 : 1,
                           ),
                         ),
@@ -403,10 +403,10 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: selectedType == 'service' ? AdminTheme.pine50 : Colors.grey.shade50,
+                          color: selectedType == 'service' ? AdminTheme.pine50 : AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: selectedType == 'service' ? AdminTheme.pine700 : Colors.grey.shade300,
+                            color: selectedType == 'service' ? AdminTheme.pine700 : AdminTheme.black,
                             width: selectedType == 'service' ? 1.5 : 1,
                           ),
                         ),
@@ -681,12 +681,6 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12)),
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Refresh'),
-                    onPressed: _loadInitialData,
-                  ),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AdminTheme.pine700,
@@ -707,27 +701,27 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AdminTheme.pine50,
+              color: AdminTheme.infoBg,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AdminTheme.pine100),
+              border: Border.all(color: AdminTheme.infoBorder),
             ),
-            child: Row(
+            child: const Row(
               children: [
-                const Icon(Icons.info_outline, color: AdminTheme.pine700, size: 24),
-                const SizedBox(width: 14),
+                Icon(Icons.info_outline, color: AdminTheme.info, size: 24),
+                SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
+                    children: [
                       Text(
                         'Strict 2-Tier Architecture',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine900),
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.info),
                       ),
                       SizedBox(height: 2),
                       Text(
                         '1. Global Vendor Registration: Common form for all vendors upon sign-up.\n'
                         '2. Main Service Verification: One form per Main Service (e.g. Construction, Home Services). All subcategories under a Main Service automatically inherit its verification form.',
-                        style: TextStyle(fontSize: 12, color: AdminTheme.pine800),
+                        style: TextStyle(fontSize: 12, color: AdminTheme.textPrimary),
                       ),
                     ],
                   ),
@@ -813,11 +807,12 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
       label: Text(label),
       selected: isSelected,
       onSelected: (_) => setState(() => _statusFilter = value),
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
         fontSize: 12,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
       ),
     );
   }
@@ -836,12 +831,12 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: isGlobal ? AdminTheme.pine50 : Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(8),
+              color: isGlobal ? AdminTheme.tealBg : AdminTheme.purpleBg,
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
               isGlobal ? Icons.public : Icons.handyman_outlined,
-              color: isGlobal ? AdminTheme.pine700 : Colors.blue.shade700,
+              color: isGlobal ? AdminTheme.teal : AdminTheme.purple,
               size: 22,
             ),
           ),
@@ -865,9 +860,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: AdminTheme.surfaceAlt,
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.grey.shade300),
+                        border: Border.all(color: AdminTheme.border),
                       ),
                       child: Text(
                         'v${form.version}',
@@ -882,17 +877,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isGlobal ? AdminTheme.pine100 : Colors.blue.shade100,
-                        borderRadius: BorderRadius.circular(3),
+                        color: isGlobal ? AdminTheme.tealBg : AdminTheme.purpleBg,
+                        borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
                         isGlobal ? 'GLOBAL REGISTRATION' : 'MAIN SERVICE VERIFICATION',
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.bold,
-                          color: isGlobal ? AdminTheme.pine900 : Colors.blue.shade900,
+                          color: isGlobal ? AdminTheme.teal : AdminTheme.purple,
                         ),
                       ),
                     ),
@@ -908,7 +903,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   const SizedBox(height: 4),
                   Text(
                     form.description!,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    style: const TextStyle(fontSize: 11, color: AdminTheme.black),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -948,7 +943,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               if (!isPublished)
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AdminTheme.pine700,
+                    backgroundColor: AdminTheme.success,
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: AdminTheme.success),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   ),
                   icon: const Icon(Icons.publish, size: 14, color: Colors.white),
@@ -957,7 +954,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 ),
               if (!isArchived)
                 IconButton(
-                  icon: const Icon(Icons.archive_outlined, size: 18, color: Colors.grey),
+                  icon: const Icon(Icons.archive_outlined, size: 18, color: AdminTheme.warning),
                   tooltip: 'Archive Form',
                   onPressed: () => _updateStatus(form.id, 'archived'),
                 ),
@@ -971,27 +968,35 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   Widget _buildStatusBadge(String status) {
     Color bg;
     Color fg;
+    Color borderCol;
     String label = status.toUpperCase();
 
     switch (status) {
       case 'published':
-        bg = AdminTheme.pine100;
-        fg = AdminTheme.pine800;
+        bg = AdminTheme.successBg;
+        fg = AdminTheme.success;
+        borderCol = AdminTheme.successBorder;
         break;
       case 'archived':
-        bg = Colors.grey.shade200;
-        fg = Colors.grey.shade700;
+        bg = AdminTheme.surfaceAlt;
+        fg = AdminTheme.textSecondary;
+        borderCol = AdminTheme.border;
         break;
       case 'draft':
       default:
-        bg = Colors.amber.shade100;
-        fg = Colors.amber.shade900;
+        bg = AdminTheme.warningBg;
+        fg = AdminTheme.warning;
+        borderCol = AdminTheme.warningBorder;
         break;
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: borderCol),
+      ),
       child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg)),
     );
   }
@@ -1056,7 +1061,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: isGlobal ? AdminTheme.pine100 : Colors.blue.shade100,
+                      color: isGlobal ? AdminTheme.pine100 : AdminTheme.white,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -1064,7 +1069,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: isGlobal ? AdminTheme.pine900 : Colors.blue.shade900,
+                        color: isGlobal ? AdminTheme.pine900 : AdminTheme.black,
                       ),
                     ),
                   ),
@@ -1334,12 +1339,12 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade100,
+                    color: AdminTheme.white,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     'CONDITIONAL (if ${field.dependsOnFieldId} == ${field.dependsOnValue})',
-                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AdminTheme.black),
                   ),
                 ),
               ],
@@ -1475,7 +1480,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: AdminTheme.black),
               ),
               child: Row(
                 children: [
@@ -1636,7 +1641,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       Text(f.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                       if (f.required) ...[
                                         const SizedBox(width: 4),
-                                        const Text('*', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                                        const Text('*', style: TextStyle(color: AdminTheme.black, fontWeight: FontWeight.bold)),
                                       ],
                                     ],
                                   ),
@@ -1687,9 +1692,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       width: double.infinity,
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        border: Border.all(color: Colors.grey.shade400),
+                                        border: Border.all(color: AdminTheme.black),
                                         borderRadius: BorderRadius.circular(6),
-                                        color: Colors.grey.shade50,
+                                        color: AdminTheme.white,
                                       ),
                                       child: Row(
                                         children: [

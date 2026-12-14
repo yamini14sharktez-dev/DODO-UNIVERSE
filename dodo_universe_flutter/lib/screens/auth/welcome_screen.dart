@@ -42,30 +42,15 @@ class WelcomeScreen extends StatelessWidget {
                       width: 96,
                       height: 96,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [
-                            AppTheme.primaryGreen,
-                            AppTheme.accentOrange
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+                        color: AppTheme.black,
                         borderRadius:
                             BorderRadius.circular(AppTheme.radiusLarge),
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.25),
-                            blurRadius: 16,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
                       ),
                       child: const Center(
                         child: Icon(
                           Icons.school_rounded,
                           size: 54,
-                          color: AppTheme.surfaceWhite,
+                          color: AppTheme.white,
                         ),
                       ),
                     ),

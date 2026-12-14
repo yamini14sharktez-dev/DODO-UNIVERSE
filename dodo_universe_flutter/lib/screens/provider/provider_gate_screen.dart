@@ -156,14 +156,15 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 48, color: Colors.red),
+              const Icon(Icons.error_outline,
+                  size: 48, color: AppTheme.errorRed),
               const SizedBox(height: 12),
               const Text('Failed to check status',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 8),
               Text(_error!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey, fontSize: 13)),
+                  style: const TextStyle(color: AppTheme.black, fontSize: 13)),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 icon: const Icon(Icons.refresh),
@@ -273,21 +274,13 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
           child: Container(height: 1, color: AppTheme.borderSubtle),
         ),
         title: const Text(
-          'Vendor Portal — Registration Status',
+          'Registration Status',
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 16,
             color: AppTheme.textPrimary,
           ),
         ),
-        actions: [
-          IconButton(
-            icon:
-                const Icon(Icons.refresh_rounded, color: AppTheme.textPrimary),
-            tooltip: 'Refresh Status',
-            onPressed: _checkStatus,
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         child: ResponsiveContainer(
@@ -451,10 +444,10 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1FBF6),
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+          color: AppTheme.borderSubtle,
         ),
       ),
       child: LayoutBuilder(
@@ -464,7 +457,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
             width: 40,
             height: 40,
             decoration: const BoxDecoration(
-              color: AppTheme.primaryGreen,
+              color: AppTheme.successGreen,
               shape: BoxShape.circle,
             ),
             child: const Icon(
@@ -474,19 +467,19 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
             ),
           );
           const heading = Text(
-            'Stage 1 Global Registration Submitted',
+            'Business Registration Submitted',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: AppTheme.primaryGreenDark,
+              color: AppTheme.textPrimary,
             ),
           );
           final statusBadge = Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
+              color: AppTheme.warningBg,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFFCD34D)),
+              border: Border.all(color: AppTheme.warningBorder),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -494,7 +487,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                 const Icon(
                   Icons.schedule_rounded,
                   size: 14,
-                  color: Color(0xFF92400E),
+                  color: AppTheme.warningAmber,
                 ),
                 const SizedBox(width: 6),
                 Flexible(
@@ -503,7 +496,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF92400E),
+                      color: AppTheme.warningAmber,
                     ),
                   ),
                 ),
@@ -575,7 +568,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Submitted Business Profile',
+                  'Your Business Details',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
@@ -585,19 +578,19 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
               ),
             ],
           ),
-          const Divider(height: 24, color: Color(0xFFF0F2F5)),
+          const Divider(height: 24, color: AppTheme.borderSubtle),
           _detailRow(
-            'Business Brand Name',
+            'Business Name',
             businessName.isNotEmpty ? businessName : '—',
             isCompact: isCompact,
           ),
           _detailRow(
-            'Legal Entity Name',
+            'Owner / Legal Name',
             legalName.isNotEmpty ? legalName : '—',
             isCompact: isCompact,
           ),
           _detailRow(
-            'Business Constitution',
+            'Business Type',
             constitutionDisplay.isNotEmpty ? constitutionDisplay : '—',
             isCompact: isCompact,
           ),
@@ -612,7 +605,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
             isCompact: isCompact,
           ),
           _detailRow(
-            'Confirmed Address',
+            'Shop Address',
             confirmedAddress.isNotEmpty ? confirmedAddress : '—',
             isCompact: isCompact,
             isLast: true,
@@ -676,11 +669,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryGreenLight,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppTheme.primaryGreen.withValues(alpha: 0.35),
-                      ),
+                      border: Border.all(color: AppTheme.borderSubtle),
                     ),
                     child: Text(
                       'Serving ${radiusKm.toStringAsFixed(1)} KM Radius',
@@ -729,9 +720,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                                     point: LatLng(lat, lng),
                                     radius: radiusKm * 1000.0,
                                     useRadiusInMeter: true,
-                                    color: AppTheme.primaryGreen
-                                        .withValues(alpha: 0.14),
-                                    borderColor: AppTheme.primaryGreen,
+                                    color: Colors.transparent,
+                                    borderColor: AppTheme.black,
                                     borderStrokeWidth: 2.0,
                                   ),
                                 ],
@@ -745,15 +735,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                                   alignment: Alignment.topCenter,
                                   child: const Icon(
                                     Icons.location_pin,
-                                    color: AppTheme.primaryGreenDark,
+                                    color: AppTheme.black,
                                     size: 40,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black38,
-                                        blurRadius: 6,
-                                        offset: Offset(0, 3),
-                                      ),
-                                    ],
                                   ),
                                 ),
                               ],
@@ -769,14 +752,15 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.9),
+                              color: AppTheme.white,
                               borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: AppTheme.borderSubtle),
                             ),
                             child: const Text(
                               '© OpenStreetMap contributors',
                               style: TextStyle(
                                 fontSize: 10,
-                                color: Colors.black87,
+                                color: AppTheme.black,
                               ),
                             ),
                           ),
@@ -791,7 +775,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.72),
+                                color: AppTheme.black,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -917,16 +901,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
 
   BoxDecoration _overviewCardDecoration() {
     return BoxDecoration(
-      color: AppTheme.surfaceWhite,
+      color: AppTheme.white,
       borderRadius: BorderRadius.circular(14),
       border: Border.all(color: AppTheme.borderSubtle),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.03),
-          blurRadius: 10,
-          offset: const Offset(0, 2),
-        ),
-      ],
     );
   }
 
@@ -942,11 +919,6 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
             icon: const Icon(Icons.notifications_none_rounded),
             tooltip: 'Notifications',
             onPressed: _showNotificationsSheet,
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh Status',
-            onPressed: _checkStatus,
           ),
         ],
       ),
@@ -986,8 +958,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                   _buildCallout(
                     'Rejection Reason from Admin',
                     _registrationData!['rejection_reason'].toString(),
-                    Colors.red.shade50,
-                    Colors.red.shade700,
+                    AppTheme.white,
+                    AppTheme.black,
                   ),
 
                 // Correction notes callout
@@ -998,8 +970,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                   _buildCallout(
                     'Required Field Corrections from Admin',
                     _registrationData!['correction_notes'].toString(),
-                    Colors.amber.shade50,
-                    Colors.amber.shade900,
+                    AppTheme.white,
+                    AppTheme.black,
                   ),
 
                 // Review notes callout
@@ -1008,8 +980,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                   _buildCallout(
                     'Admin Instructions / Missing Info',
                     _registrationData!['review_notes'].toString(),
-                    Colors.orange.shade50,
-                    Colors.orange.shade800,
+                    AppTheme.white,
+                    AppTheme.black,
                   ),
 
                 const SizedBox(height: 24),
@@ -1099,55 +1071,36 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
   }
 
   Widget _buildStatusIcon(String status) {
+    final IconData icon;
     switch (status) {
       case 'additional_info_required':
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-              color: Colors.orange.shade100, shape: BoxShape.circle),
-          child:
-              Icon(Icons.help_outline, size: 54, color: Colors.orange.shade800),
-        );
+        icon = Icons.help_outline;
+        break;
       case 'rejected':
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration:
-              BoxDecoration(color: Colors.red.shade100, shape: BoxShape.circle),
-          child:
-              Icon(Icons.cancel_outlined, size: 54, color: Colors.red.shade800),
-        );
+        icon = Icons.cancel_outlined;
+        break;
       case 'suspended':
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-              color: Colors.grey.shade300, shape: BoxShape.circle),
-          child: const Icon(Icons.block, size: 54, color: Colors.grey),
-        );
+        icon = Icons.block;
+        break;
       case 'correction_requested':
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-              color: Colors.amber.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.rule_folder_outlined,
-              size: 54, color: Colors.amber.shade900),
-        );
+        icon = Icons.rule_folder_outlined;
+        break;
       case 'reverification_required':
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-              color: Colors.blue.shade100, shape: BoxShape.circle),
-          child: Icon(Icons.published_with_changes_outlined,
-              size: 54, color: Colors.blue.shade800),
-        );
+        icon = Icons.published_with_changes_outlined;
+        break;
       default:
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: const BoxDecoration(
-              color: AppTheme.primaryGreenLight, shape: BoxShape.circle),
-          child: const Icon(Icons.storefront_outlined,
-              size: 54, color: AppTheme.primaryGreen),
-        );
+        icon = Icons.storefront_outlined;
+        break;
     }
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppTheme.black, width: 2),
+      ),
+      child: Icon(icon, size: 54, color: AppTheme.black),
+    );
   }
 
   String _getStatusTitle(String status) {
@@ -1193,7 +1146,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: textColor.withValues(alpha: 0.3)),
+        border: Border.all(color: AppTheme.black, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1233,7 +1186,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
           width: double.infinity,
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.amber.shade900,
+              backgroundColor: AppTheme.black,
+              foregroundColor: AppTheme.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
             icon: const Icon(Icons.rule_folder_outlined, color: Colors.white),
@@ -1272,9 +1226,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.white,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1283,20 +1237,20 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
               style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
-                  color: AppTheme.textPrimary)),
+                  color: AppTheme.black)),
           const SizedBox(height: 12),
           _timelineItem(
             'Stage 1: Global Identity & Coverage Area',
             'Business legal name, PAN, tax identifiers, and OpenStreetMap store location with coverage radius.',
             isStage1Done ? Icons.check_circle : Icons.circle_outlined,
-            isStage1Done ? AppTheme.primaryGreen : Colors.orange,
+            AppTheme.black,
           ),
           const Divider(height: 20),
           _timelineItem(
             'Stage 2: Main Service Applications',
             'Select approved service lines (e.g. Bricks, Construction, Home Services), fill verification forms, and publish listings.',
             Icons.lock_outline,
-            Colors.grey,
+            AppTheme.black,
           ),
         ],
       ),

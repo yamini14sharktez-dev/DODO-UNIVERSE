@@ -177,18 +177,22 @@ class AdminSidebar extends StatelessWidget {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        tileColor: isSelected ? AdminTheme.pine50 : null,
+                        tileColor: isSelected ? AdminTheme.black : AdminTheme.white,
                         leading: Icon(
                           item.icon,
                           size: 18,
-                          color: isSelected ? AdminTheme.pine700 : AdminTheme.textSecondary,
+                          color: isSelected
+                              ? AdminTheme.white
+                              : AdminTheme.textSecondary,
                         ),
                         title: Text(
                           item.label,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                            color: isSelected ? AdminTheme.pine700 : AdminTheme.textPrimary,
+                            color: isSelected
+                                ? AdminTheme.white
+                                : AdminTheme.textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -200,15 +204,19 @@ class AdminSidebar extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: item.module == AdminModule.notifications
-                                      ? AdminTheme.error
-                                      : AdminTheme.pine700,
+                                  color: isSelected
+                                      ? AdminTheme.white
+                                      : (item.module == AdminModule.notifications
+                                          ? AdminTheme.error
+                                          : AdminTheme.warning),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
                                   badgeCount > 99 ? '99+' : '$badgeCount',
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: isSelected
+                                        ? AdminTheme.black
+                                        : AdminTheme.white,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -244,7 +252,7 @@ class AdminSidebar extends StatelessWidget {
                   width: 8,
                   height: 8,
                   decoration: const BoxDecoration(
-                    color: Colors.green,
+                    color: AdminTheme.success,
                     shape: BoxShape.circle,
                   ),
                 ),

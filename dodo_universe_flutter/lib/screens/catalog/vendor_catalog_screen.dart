@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/auth/guest_auth_guard.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
+import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/header_location_and_search.dart';
 import 'vendor_listings_screen.dart';
 
@@ -166,6 +168,13 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
   }
 
   Future<void> _openAddressPicker() async {
+    if (!GuestAuthGuard.isAuthenticated()) {
+      final ok = await GuestAuthGuard.requireAuth(
+        context,
+        actionDescription: 'select a saved delivery address',
+      );
+      if (!ok || !mounted) return;
+    }
     final isWide = MediaQuery.sizeOf(context).width >= 700;
     final sheet = SavedAddressSelectorSheet(
       apiClient: _api,
@@ -493,7 +502,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                   'Clear All',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.primaryGreen,
+                    color: AppTheme.textSecondary,
                   ),
                 ),
               ),
@@ -604,18 +613,18 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                       onPressed: () => _selectCategory(node),
                       backgroundColor:
                           node['id']?.toString() == _selectedCategoryId
-                              ? AppTheme.primaryGreenLight
+                              ? AppTheme.black
                               : AppTheme.surfaceWhite,
                       side: BorderSide(
                         color: node['id']?.toString() == _selectedCategoryId
-                            ? AppTheme.primaryGreen
+                            ? AppTheme.black
                             : AppTheme.borderSubtle,
                       ),
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: node['id']?.toString() == _selectedCategoryId
-                            ? AppTheme.primaryGreenDark
+                            ? AppTheme.white
                             : AppTheme.textPrimary,
                       ),
                     ),
@@ -666,19 +675,22 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
 
   Widget _buildVendorGrid(double width) {
     if (_vendors.isEmpty) {
+      final hasFilters = _selectedCategoryId != null ||
+          _searchQuery.isNotEmpty ||
+          _pricePreset != 'all';
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
           color: AppTheme.surfaceWhite,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppTheme.borderSubtle),
         ),
-        child: const Center(
-          child: Text(
-            'No approved vendors match the current filters.',
-            style: TextStyle(color: AppTheme.textSecondary),
-          ),
+        child: EmptyStateView(
+          icon: Icons.storefront_outlined,
+          title: 'No vendors found',
+          subtitle: 'No approved vendors match the current filters.',
+          actionLabel: hasFilters ? 'Clear All Filters' : null,
+          onAction: hasFilters ? _clearAllFilters : null,
         ),
       );
     }
@@ -692,7 +704,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
         crossAxisCount: cols,
         crossAxisSpacing: 14,
         mainAxisSpacing: 14,
-        mainAxisExtent: 236,
+        mainAxisExtent: 264,
       ),
       itemBuilder: (context, index) {
         final v = _vendors[index];
@@ -701,6 +713,11 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
         final count = (v['listing_count'] as num?)?.toInt() ?? 0;
         final dist = (v['distance_km'] as num?)?.toDouble();
         final logoUrl = v['logo_url']?.toString().trim() ?? '';
+        final ratingNum =
+            (v['average_rating'] ?? v['rating'] ?? v['avg_rating']) as num?;
+        final withinRadius = v['within_radius'] != false;
+        final isOnline =
+            v['is_online'] == true || (_locationVerified && withinRadius);
 
         return Material(
           color: AppTheme.surfaceWhite,
@@ -781,27 +798,75 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                     ),
                   ],
                   const SizedBox(height: 4),
+                  if (isOnline) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.successBg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppTheme.successBorder),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.successGreen,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            dist != null
+                                ? '${dist.toStringAsFixed(1)} km • Delivers'
+                                : 'Available',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.successGreen,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  if (ratingNum != null) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.star_rounded,
+                          size: 14,
+                          color: AppTheme.warningAmber,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          ratingNum.toDouble().toStringAsFixed(1),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                  ],
                   Text(
                     '$count ${count == 1 ? 'service' : 'services'}',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.primaryGreenDark,
+                      color: AppTheme.textSecondary,
                     ),
                   ),
-                  if (_locationVerified && dist != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '${dist.toStringAsFixed(1)} km away • Delivers',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -810,14 +875,14 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryGreen,
+                          color: AppTheme.textSecondary,
                         ),
                       ),
                       SizedBox(width: 2),
                       Icon(
                         Icons.arrow_forward_rounded,
                         size: 14,
-                        color: AppTheme.primaryGreen,
+                        color: AppTheme.textSecondary,
                       ),
                     ],
                   ),
@@ -904,7 +969,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                           ? Icons.location_on_rounded
                           : Icons.location_searching_rounded,
                       size: 16,
-                      color: AppTheme.primaryGreenDark,
+                      color: AppTheme.textSecondary,
                     ),
                     label: Text(
                       _activeAddress?['label']?.toString().trim().isNotEmpty ==

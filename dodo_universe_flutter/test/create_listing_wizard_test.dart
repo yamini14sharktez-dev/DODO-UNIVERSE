@@ -30,6 +30,15 @@ void main() {
             'is_active': true,
             'children': [],
           },
+          {
+            'id': 'sub-doors',
+            'name': 'Doors & Frames',
+            'category_type': 'product_installation',
+            'permitted_listing_types': ['product_installation'],
+            'allow_listings': true,
+            'is_active': true,
+            'children': [],
+          },
         ],
       },
       {
@@ -52,6 +61,15 @@ void main() {
             'children': [],
           },
           {
+            'id': 'sub-consult',
+            'name': 'Interior Design Quote',
+            'category_type': 'direct_enquiry',
+            'permitted_listing_types': ['direct_enquiry'],
+            'allow_listings': true,
+            'is_active': true,
+            'children': [],
+          },
+          {
             'id': 'sub-equip',
             'name': 'Equipment Rental',
             'category_type': 'rental',
@@ -66,12 +84,27 @@ void main() {
   }
 
   ApiClient buildMockApi({
-    required void Function(Map<String, dynamic> payload) onCreateListing,
-    required void Function(String listingId, List<dynamic> components)
-        onSaveComponents,
+    void Function(Map<String, dynamic> payload)? onCreateListing,
+    void Function(String listingId, Map<String, dynamic> payload)?
+        onUpdateListing,
+    void Function(String listingId, List<dynamic> components)? onSaveComponents,
+    Set<String> categoriesWithoutComponents = const {'sub-consult'},
+    List<Map<String, dynamic>> savedListingComponents = const [],
+    List<Map<String, dynamic>> vendorCategories = const [],
   }) {
     final mockHttp = MockClient((request) async {
       if (request.url.path.endsWith('/permitted-components')) {
+        final hasNone = categoriesWithoutComponents
+            .any((id) => request.url.path.contains('/$id/'));
+        if (hasNone) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'items': []},
+            }),
+            200,
+          );
+        }
         return http.Response(
           jsonEncode({
             'success': true,
@@ -116,10 +149,28 @@ void main() {
           200,
         );
       }
+      if (request.url.path.endsWith('/vendor/categories') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({'success': true, 'data': vendorCategories}),
+          200,
+        );
+      }
+      if (request.url.path.contains('/api/v1/vendor/listings/') &&
+          request.url.path.endsWith('/components') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'items': savedListingComponents},
+          }),
+          200,
+        );
+      }
       if (request.url.path.endsWith('/api/v1/vendor/listings') &&
           request.method == 'POST') {
         final decoded = jsonDecode(request.body) as Map<String, dynamic>;
-        onCreateListing(decoded);
+        onCreateListing?.call(decoded);
         return http.Response(
           jsonEncode({
             'success': true,
@@ -128,10 +179,28 @@ void main() {
           200,
         );
       }
-      if (request.url.path.endsWith('/components') && request.method == 'PUT') {
+      if (request.url.path.contains('/api/v1/vendor/listings/') &&
+          !request.url.path.endsWith('/components') &&
+          (request.method == 'PUT' || request.method == 'PATCH')) {
+        final segments = request.url.pathSegments;
+        final listingId = segments.last;
         final decoded = jsonDecode(request.body) as Map<String, dynamic>;
-        onSaveComponents(
-            'listing-new-1', decoded['components'] as List<dynamic>);
+        onUpdateListing?.call(listingId, decoded);
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'id': listingId, ...decoded},
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/components') && request.method == 'PUT') {
+        final segments = request.url.pathSegments;
+        final listingId =
+            segments.length >= 2 ? segments[segments.length - 2] : 'listing-1';
+        final decoded = jsonDecode(request.body) as Map<String, dynamic>;
+        onSaveComponents?.call(
+            listingId, decoded['components'] as List<dynamic>);
         return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
       }
       return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
@@ -144,9 +213,20 @@ void main() {
     );
   }
 
-  group('CreateListingScreen Wizard Tests', () {
+  Future<void> pumpWizard(WidgetTester tester, Widget child) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(MaterialApp(home: child));
+    await tester
+        .runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pumpAndSettle();
+  }
+
+  group('CreateListingScreen Phase 1 — All 5 Selling Types', () {
     testWidgets(
-        'Product flow: permitted types, live preview, save draft & submit',
+        '1. Product flow: single-type badge, discount toggle preserves value, Included in Price & hides dynamic field chips',
         (tester) async {
       Map<String, dynamic>? lastPayload;
       List<dynamic>? savedComponents;
@@ -155,131 +235,478 @@ void main() {
         onSaveComponents: (_, c) => savedComponents = c,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: CreateListingScreen(
-            approvedMainServices: sampleApprovedServices(),
-            apiClient: api,
-          ),
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: sampleApprovedServices(),
+          apiClient: api,
         ),
       );
-      await tester
-          .runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
 
-      // Step 1: Enter Listing Name
-      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'),
-          'Red Bricks Premium');
+      expect(find.text('Add Product or Service'), findsOneWidget);
+      expect(find.text('Customer Preview'), findsOneWidget);
+      expect(find.text('Selling Type: Product — Customers buy by quantity'),
+          findsOneWidget);
+      // Delivery & Extras hidden in preview during Step 1
+      expect(find.text('Delivery & Extras'), findsOneWidget); // sidebar only
+
+      // Step 1: Enter Item Name
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item Name *'), 'Red Bricks Premium');
       await tester.pump();
       expect(find.text('Red Bricks Premium'), findsWidgets);
 
-      // Step 2: Product details
+      // Step 2: Price & Stock
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Selling Price (₹) *'), findsOneWidget);
+      expect(find.text('Price (₹) *'), findsOneWidget);
+      expect(find.text('Sold Per *'), findsOneWidget);
+      // Discount Value hidden when No Discount
+      expect(find.text('Discount (%)'), findsNothing);
+      expect(find.text('Discount Amount (₹)'), findsNothing);
 
-      // Step 3: Mapped Service Components appear for Product too
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Price (₹) *'), '12');
+      await tester.pump();
+      expect(find.text('Customers will see: ₹12.00 per piece'), findsOneWidget);
+
+      // Select % Off, enter 10, then switch to No Discount and back -> value preserved
+      await tester.tap(find.text('No Discount'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('% Off').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Discount (%)'), findsOneWidget);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Discount (%)'), '10');
+      await tester.pump();
+      expect(find.text('Customers will see: ₹10.80 per piece'), findsOneWidget);
+
+      // Step 3: Delivery & Extra Services
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Delivery & Extra Services'), findsOneWidget);
+      expect(find.text('Transportation & Freight'), findsWidgets);
+      expect(find.text('Included in Price'), findsOneWidget);
+      expect(find.text('Extra Charge'), findsOneWidget);
+      expect(find.text('Customer Arranges'), findsWidgets);
+      expect(find.text('Not Available'), findsOneWidget);
+      // Internal Dynamic Fields Shown to Customer must be hidden from vendor view
+      expect(find.textContaining('Dynamic Fields Shown to Customer'),
+          findsNothing);
+      expect(find.text('Driver Name *'), findsNothing);
+
+      // Select Included in Price
+      await tester.tap(find.text('Included in Price'));
       await tester.pumpAndSettle();
-      expect(find.text('Transportation & Freight'), findsOneWidget);
+      expect(
+        find.text(
+            'Included in the item\'s base price. Customer pays ₹0 extra.'),
+        findsOneWidget,
+      );
+
+      // Step 4: Review & Submit
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Transportation & Freight (Included in Price)'),
+        findsOneWidget,
+      );
 
       // Save as Draft
       await tester.ensureVisible(find.text('Save as Draft'));
       await tester.tap(find.text('Save as Draft'));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
       expect(lastPayload, isNotNull);
       expect(lastPayload!['action'], 'save_draft');
       expect(lastPayload!['title'], 'Red Bricks Premium');
       expect(lastPayload!['listing_type'], 'direct_order');
+      expect(lastPayload!['discount_type'], 'percentage');
+      expect(lastPayload!['discount_value'], 10.0);
+      expect(lastPayload!['final_price'], closeTo(10.8, 0.01));
       expect(savedComponents, isNotNull);
+      expect(savedComponents!.first['offering_mode'], 'INCLUDED_IN_BASE');
     });
 
     testWidgets(
-        'Bookable & Rental type switching renders type-specific fields and component requirement fields',
+        '2. Bookable Service flow: multi-type selector, Price & Schedule, Extra Charge fee & Submit',
         (tester) async {
       Map<String, dynamic>? lastPayload;
+      List<dynamic>? savedComponents;
       final api = buildMockApi(
         onCreateListing: (p) => lastPayload = p,
-        onSaveComponents: (_, __) {},
+        onSaveComponents: (_, c) => savedComponents = c,
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: CreateListingScreen(
-            approvedMainServices: sampleApprovedServices(),
-            lockedMainService: sampleApprovedServices()[1], // Home Services
-            apiClient: api,
-          ),
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: sampleApprovedServices(),
+          lockedMainService: sampleApprovedServices()[1], // Home Services
+          apiClient: api,
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Listing Name *'),
+      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
           'Home Cleaning Service');
       await tester.pump();
 
-      // Cleaning permits Bookable Service & Enquiry
+      // Cleaning permits Bookable Service & Enquiry / Quote
+      expect(find.text('Selling Type *'), findsOneWidget);
       expect(find.text('Bookable Service'), findsWidgets);
-      expect(find.text('Enquiry'), findsWidgets);
+      expect(find.text('Enquiry / Quote'), findsWidgets);
       expect(find.text('Rental'), findsNothing);
 
-      // Step 2: Bookable Service Details
+      // Step 2: Price & Schedule
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
-      expect(find.text('Booking Price (₹) *'), findsOneWidget);
+      expect(find.text('Service Price (₹) *'), findsOneWidget);
+      expect(find.text('Duration (minutes)'), findsOneWidget);
+      expect(find.text('Available for Customers to Book'), findsOneWidget);
       await tester.enterText(
-          find.widgetWithText(TextField, 'Booking Price (₹) *'), '999');
+          find.widgetWithText(TextField, 'Service Price (₹) *'), '999');
 
-      // Step 3: Components & dynamic requirement fields
+      // Step 3: Delivery & Extras -> Extra Charge
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('Extra Charge'));
       await tester.pumpAndSettle();
-      expect(find.text('Transportation & Freight'), findsOneWidget);
-      // Default mode for non-mandatory component is CUSTOMER_ARRANGED -> WHEN_CUSTOMER_ARRANGES field shown
-      expect(find.text('Driver Name *'), findsOneWidget);
-      expect(find.text('Delivery Instructions'), findsNothing);
-
-      // Switch to Optional Add-on -> WHEN_VENDOR_PROVIDES field shown
-      await tester.ensureVisible(find.text('Optional Add-on').first);
-      await tester.tap(find.text('Optional Add-on').first);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
-      expect(find.text('Delivery Instructions'), findsOneWidget);
-      expect(find.text('Driver Name *'), findsNothing);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Extra Charge (₹)'), '250');
+      await tester.pump();
 
       // Step 4: Review & Submit
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
+      expect(find.text('Transportation & Freight (+₹250)'), findsOneWidget);
+
       await tester.ensureVisible(find.text('Submit for Approval'));
       await tester.tap(find.text('Submit for Approval'));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
       expect(lastPayload, isNotNull);
       expect(lastPayload!['action'], 'submit');
       expect(lastPayload!['listing_type'], 'appointment_booking');
       expect(lastPayload!['title'], 'Home Cleaning Service');
+      expect(lastPayload!['regular_price'], 999.0);
+      expect(savedComponents!.first['offering_mode'], 'OPTIONAL_ADDON');
+      expect(savedComponents!.first['pricing_config']['base_fee'], 250.0);
     });
+
+    testWidgets('3. Product + Setup flow: submits product_installation type',
+        (tester) async {
+      Map<String, dynamic>? lastPayload;
+      final api = buildMockApi(
+        onCreateListing: (p) => lastPayload = p,
+      );
+
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: sampleApprovedServices(),
+          apiClient: api,
+        ),
+      );
+
+      // Switch Sub-category to Doors & Frames (product_installation)
+      await tester
+          .tap(find.text('Construction Materials › Red Clay Bricks').first);
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.text('Construction Materials › Doors & Frames').last);
+      await tester.pumpAndSettle();
+
+      expect(
+          find.text(
+              'Selling Type: Product + Setup — Product with installation'),
+          findsOneWidget);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item Name *'), 'Teak Main Door');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Price (₹) *'), '8500');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // Step 3 -> Step 4
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Submit for Approval'));
+      await tester.tap(find.text('Submit for Approval'));
+      await tester.pumpAndSettle();
+
+      expect(lastPayload, isNotNull);
+      expect(lastPayload!['listing_type'], 'product_installation');
+      expect(lastPayload!['regular_price'], 8500.0);
+    });
+
+    testWidgets(
+        '4. Enquiry / Quote flow: skips Step 3 when zero Admin components exist and submits without mandatory price',
+        (tester) async {
+      Map<String, dynamic>? lastPayload;
+      final api = buildMockApi(
+        onCreateListing: (p) => lastPayload = p,
+        categoriesWithoutComponents: const {'sub-consult'},
+      );
+
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: sampleApprovedServices(),
+          lockedMainService: sampleApprovedServices()[1], // Home Services
+          apiClient: api,
+        ),
+      );
+
+      // Switch Sub-category to Interior Design Quote (direct_enquiry, no components)
+      await tester.tap(find.text('Home Services › Cleaning').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Home Services › Interior Design Quote').last);
+      await tester.pumpAndSettle();
+
+      // Step 3 must be skipped because there are zero Admin components
+      expect(find.text('Delivery & Extras'), findsNothing);
+
+      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
+          'Full Home Interior Consultation');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('How Do You Price This?'), findsOneWidget);
+      expect(find.text('Available for Customer Enquiries'), findsOneWidget);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Areas You Serve'), 'Hyderabad');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Details You Need From Customer'),
+          'Floor plan & sqft');
+
+      // Continue goes straight to Review & Submit (Step 3 skipped)
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Custom Quote'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Submit for Approval'));
+      await tester.tap(find.text('Submit for Approval'));
+      await tester.pumpAndSettle();
+
+      expect(lastPayload, isNotNull);
+      expect(lastPayload!['listing_type'], 'direct_enquiry');
+      expect(lastPayload!['service_rules']['service_area'], 'Hyderabad');
+      expect(lastPayload!['service_rules']['customer_requirements'],
+          'Floor plan & sqft');
+    });
+
+    testWidgets(
+        '5. Rental flow: Rental Price, Charged Per, Refundable Deposit & Submit',
+        (tester) async {
+      Map<String, dynamic>? lastPayload;
+      final api = buildMockApi(
+        onCreateListing: (p) => lastPayload = p,
+      );
+
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: sampleApprovedServices(),
+          lockedMainService: sampleApprovedServices()[1], // Home Services
+          apiClient: api,
+        ),
+      );
+
+      // Switch Sub-category to Equipment Rental
+      await tester.tap(find.text('Home Services › Cleaning').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Home Services › Equipment Rental').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
+          'Concrete Mixer Machine');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rental Price (₹) *'), findsOneWidget);
+      expect(find.text('Charged Per'), findsOneWidget);
+      expect(find.text('Refundable Deposit (₹)'), findsOneWidget);
+      expect(find.text('Available for Customers to Rent'), findsOneWidget);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Rental Price (₹) *'), '1500');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Refundable Deposit (₹)'), '5000');
+
+      // Step 2 -> Step 3 -> Step 4
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Submit for Approval'));
+      await tester.tap(find.text('Submit for Approval'));
+      await tester.pumpAndSettle();
+
+      expect(lastPayload, isNotNull);
+      expect(lastPayload!['listing_type'], 'rental');
+      expect(lastPayload!['regular_price'], 1500.0);
+      expect(lastPayload!['service_rules']['security_deposit'], 5000.0);
+      expect(lastPayload!['service_rules']['rental_duration'], 'day');
+    });
+  });
+
+  group('CreateListingScreen Phase 1 — Existing Listing Edit Regressions', () {
+    for (final status in ['approved', 'pending', 'draft']) {
+      testWidgets(
+          'Editing existing $status listing preserves details, discount, folder, schedule/stock, photos & saved components',
+          (tester) async {
+        Map<String, dynamic>? updatedPayload;
+        List<dynamic>? savedComponents;
+        final isService = status == 'pending';
+
+        final existingListing = isService
+            ? <String, dynamic>{
+                'id': 'listing-$status-1',
+                'status': status,
+                'category_id': 'sub-clean',
+                'vendor_category_id': 'vc-deep',
+                'title': 'Deep Kitchen Cleaning',
+                'description': 'Full steam sanitization',
+                'listing_type': 'appointment_booking',
+                'regular_price': 1200.0,
+                'discount_type': 'none',
+                'discount_value': 0.0,
+                'pricing_unit': 'visit',
+                'images': ['https://example.com/clean.jpg'],
+                'service_rules': {
+                  'is_available': false,
+                  'slot_duration_minutes': 90,
+                  'booking_capacity': 3,
+                  'max_advance_booking_days': 14,
+                  'available_days': ['Mon', 'Wed', 'Fri'],
+                  'available_slots': ['09:00 - 12:00'],
+                },
+              }
+            : <String, dynamic>{
+                'id': 'listing-$status-1',
+                'status': status,
+                'category_id': 'sub-bricks',
+                'vendor_category_id': 'vc-clay',
+                'title': 'Kiln Fired Bricks ($status)',
+                'description': 'Grade A red clay',
+                'listing_type': 'direct_order',
+                'regular_price': 15.0,
+                'discount_type': 'percentage',
+                'discount_value': 10.0,
+                'pricing_unit': 'piece',
+                'min_order_quantity': 200,
+                'available_stock': 4000,
+                'images': ['https://example.com/brick.jpg'],
+                'service_rules': {
+                  'is_available': true,
+                },
+              };
+
+        final api = buildMockApi(
+          onUpdateListing: (_, p) => updatedPayload = p,
+          onSaveComponents: (_, c) => savedComponents = c,
+          vendorCategories: [
+            {
+              'id': 'vc-clay',
+              'main_service_id': 'main-const',
+              'name': 'Clay Bricks',
+              'is_active': true,
+            },
+            {
+              'id': 'vc-deep',
+              'main_service_id': 'main-home',
+              'name': 'Kitchen Services',
+              'is_active': true,
+            },
+          ],
+          savedListingComponents: [
+            {
+              'component_id': 'comp-trans',
+              'offering_mode': 'OPTIONAL_ADDON',
+              'pricing_config': {'base_fee': 450.0, 'per_km_rate': 12.0},
+              'service_radius_km': 30.0,
+            },
+          ],
+        );
+
+        await pumpWizard(
+          tester,
+          CreateListingScreen(
+            approvedMainServices: sampleApprovedServices(),
+            existingListing: existingListing,
+            apiClient: api,
+          ),
+        );
+
+        expect(find.text('Edit Product or Service'), findsOneWidget);
+        expect(find.text(existingListing['title'] as String), findsWidgets);
+
+        // Advance to Step 2 and verify saved discount / schedule loaded intact
+        await tester.ensureVisible(find.text('Continue'));
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+
+        if (!isService) {
+          expect(find.text('Discount (%)'), findsOneWidget);
+          expect(find.text('Customers will see: ₹13.50 per piece'),
+              findsOneWidget);
+        } else {
+          expect(find.widgetWithText(TextField, '90'), findsOneWidget);
+          expect(find.widgetWithText(TextField, '3'), findsOneWidget);
+        }
+
+        // Advance to Step 3 and verify saved OPTIONAL_ADDON + ₹450 preserved
+        await tester.ensureVisible(find.text('Continue'));
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.text('450.0'), findsOneWidget);
+
+        // Save without altering anything -> all original values preserved
+        await tester.ensureVisible(find.text('Save as Draft'));
+        await tester.tap(find.text('Save as Draft'));
+        await tester.pumpAndSettle();
+
+        expect(updatedPayload, isNotNull);
+        expect(updatedPayload!['title'], existingListing['title']);
+        expect(updatedPayload!['vendor_category_id'],
+            existingListing['vendor_category_id']);
+        expect(updatedPayload!['images'], existingListing['images']);
+        if (!isService) {
+          expect(updatedPayload!['discount_type'], 'percentage');
+          expect(updatedPayload!['discount_value'], 10.0);
+          expect(updatedPayload!['final_price'], closeTo(13.5, 0.01));
+          expect(updatedPayload!['min_order_quantity'], 200.0);
+          expect(updatedPayload!['available_stock'], 4000.0);
+        } else {
+          expect(updatedPayload!['service_rules']['is_available'], false);
+          expect(updatedPayload!['service_rules']['slot_duration_minutes'], 90);
+          expect(updatedPayload!['service_rules']['booking_capacity'], 3);
+        }
+        expect(savedComponents, isNotNull);
+        expect(savedComponents!.first['offering_mode'], 'OPTIONAL_ADDON');
+        expect(savedComponents!.first['pricing_config']['base_fee'], 450.0);
+        expect(savedComponents!.first['service_radius_km'], 30.0);
+      });
+    }
   });
 }

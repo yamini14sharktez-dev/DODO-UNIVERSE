@@ -294,9 +294,7 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: item.isActive
-                        ? Colors.white
-                        : const Color(0xFFF8FAFC),
+                    color: AdminTheme.white,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AdminTheme.border),
                   ),
@@ -370,7 +368,6 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                       ),
                       Switch(
                         value: item.isActive,
-                        activeThumbColor: AdminTheme.pine700,
                         onChanged: (v) => _toggleActive(sectionType, idx, v),
                       ),
                       IconButton(
@@ -401,7 +398,7 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
+        color: AdminTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AdminTheme.border),
       ),
@@ -663,11 +660,6 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                       Tab(text: 'Popular Services'),
                     ],
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Refresh',
-                  onPressed: _loadData,
-                  icon: const Icon(Icons.refresh, color: AdminTheme.pine700),
                 ),
               ],
             ),

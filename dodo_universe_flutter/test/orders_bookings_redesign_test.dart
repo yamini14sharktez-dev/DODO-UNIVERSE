@@ -302,4 +302,283 @@ void main() {
     expect(find.text('Call security at main gate'), findsOneWidget);
     expect(find.text('Payment method not recorded'), findsOneWidget);
   });
+
+  testWidgets(
+      'Status-driven actions on OrdersBookingsScreen never show Cancel on outer cards and gate Track/Rate/Reschedule strictly by backend status',
+      (tester) async {
+    final allStatusOrders = [
+      {
+        'id': 'ord-pending-0001',
+        'order_type': 'product_order',
+        'status': 'pending',
+        'vendor_business_name': 'Pending Vendor',
+        'listing_title': 'Pending Cement',
+        'total_amount': 1200.0,
+        'created_at': '2026-12-01T10:00:00Z',
+        'order_details': {
+          'quantity': 2,
+          'pricing_unit': 'bag',
+          'unit_price': 600.0
+        },
+      },
+      {
+        'id': 'ord-confirmed-0002',
+        'order_type': 'product_order',
+        'status': 'confirmed',
+        'vendor_business_name': 'Confirmed Vendor',
+        'listing_title': 'Confirmed Bricks',
+        'total_amount': 2400.0,
+        'created_at': '2026-12-02T10:00:00Z',
+        'order_details': {
+          'quantity': 200,
+          'pricing_unit': 'piece',
+          'unit_price': 12.0
+        },
+      },
+      {
+        'id': 'ord-dispatched-0003',
+        'order_type': 'product_order',
+        'status': 'dispatched',
+        'vendor_business_name': 'Dispatched Vendor',
+        'listing_title': 'Dispatched Steel',
+        'total_amount': 5000.0,
+        'created_at': '2026-12-03T10:00:00Z',
+        'order_details': {
+          'quantity': 5,
+          'pricing_unit': 'ton',
+          'unit_price': 1000.0
+        },
+      },
+      {
+        'id': 'ord-completed-0004',
+        'order_type': 'product_order',
+        'status': 'completed',
+        'vendor_business_name': 'Completed Vendor',
+        'listing_title': 'Completed Sand',
+        'total_amount': 3100.0,
+        'created_at': '2026-12-04T10:00:00Z',
+        'order_details': {
+          'quantity': 1,
+          'pricing_unit': 'load',
+          'unit_price': 3100.0
+        },
+      },
+      {
+        'id': 'ord-rejected-0005',
+        'order_type': 'product_order',
+        'status': 'rejected',
+        'vendor_business_name': 'Rejected Vendor',
+        'listing_title': 'Rejected Tiles',
+        'total_amount': 1800.0,
+        'created_at': '2026-12-05T10:00:00Z',
+        'order_details': {
+          'quantity': 10,
+          'pricing_unit': 'box',
+          'unit_price': 180.0
+        },
+      },
+    ];
+
+    GoAuthService.instance = GoAuthService(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: MockClient((req) async {
+          if (req.url.path == '/api/v1/orders/buying') {
+            return http.Response(
+              jsonEncode({'success': true, 'data': allStatusOrders}),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }),
+      ),
+    );
+
+    setViewport(tester, const Size(1280, 1200));
+    addTearDown(() => resetViewport(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const OrdersBookingsScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Never show Cancel on outer order list cards
+    expect(find.text('Cancel'), findsNothing);
+    // All 5 cards show View Details
+    expect(find.text('View Details'), findsNWidgets(5));
+    // Only confirmed shows Track Order (1); only dispatched shows Track Live (1);
+    // only completed shows Rate & Review (1); pending & rejected show View Details only.
+    expect(find.text('Track Order'), findsOneWidget);
+    expect(find.text('Track Live'), findsOneWidget);
+    expect(find.text('Rate & Review'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'OrderDetailScreen enforces status-driven tracking, cancel confirmation, disabled cancel on dispatched, and rejection reason',
+      (tester) async {
+    int cancelCalls = 0;
+    final detailMap = <String, Map<String, dynamic>>{
+      'ord-pend': {
+        'order': {
+          'id': 'ord-pend',
+          'order_type': 'product_order',
+          'status': 'pending',
+          'vendor_business_name': 'Yamini Traders',
+          'listing_title': 'Red Bricks',
+          'total_amount': 1200.0,
+          'created_at': '2026-12-01T10:00:00Z',
+        },
+        'components': [],
+        'stages': [],
+        'history': [],
+      },
+      'ord-disp': {
+        'order': {
+          'id': 'ord-disp',
+          'order_type': 'product_order',
+          'status': 'dispatched',
+          'vendor_business_name': 'Yamini Traders',
+          'listing_title': 'Red Bricks',
+          'total_amount': 1200.0,
+          'created_at': '2026-12-01T10:00:00Z',
+        },
+        'components': [],
+        'stages': [],
+        'history': [],
+      },
+      'ord-rej': {
+        'order': {
+          'id': 'ord-rej',
+          'order_type': 'product_order',
+          'status': 'rejected',
+          'vendor_business_name': 'Yamini Traders',
+          'listing_title': 'Red Bricks',
+          'total_amount': 1200.0,
+          'created_at': '2026-12-01T10:00:00Z',
+        },
+        'components': [],
+        'stages': [],
+        'history': [
+          {
+            'previous_status': 'pending',
+            'new_status': 'rejected',
+            'actor_type': 'vendor',
+            'reason': 'Out of stock for selected grade',
+            'created_at': '2026-12-01T11:00:00Z',
+          },
+        ],
+      },
+    };
+
+    GoAuthService.instance = GoAuthService(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: MockClient((req) async {
+          final p = req.url.path;
+          if (req.method == 'POST' && p.endsWith('/status')) {
+            cancelCalls++;
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            expect(body['to_status'], 'cancelled');
+            detailMap['ord-pend']!['order']['status'] = 'cancelled';
+            detailMap['ord-pend']!['history'] = [
+              {
+                'previous_status': 'pending',
+                'new_status': 'cancelled',
+                'actor_type': 'customer',
+                'reason': body['reason'],
+                'created_at': '2026-12-01T12:00:00Z',
+              }
+            ];
+            return http.Response(
+                jsonEncode({'success': true, 'data': {}}), 200);
+          }
+          for (final id in detailMap.keys) {
+            if (p == '/api/v1/orders/$id') {
+              return http.Response(
+                jsonEncode({'success': true, 'data': detailMap[id]}),
+                200,
+              );
+            }
+          }
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }),
+      ),
+    );
+
+    setViewport(tester, const Size(1200, 900));
+    addTearDown(() => resetViewport(tester));
+
+    // 1. Pending: NO Track, YES Cancel Order with confirmation dialog
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const OrderDetailScreen(
+          key: ValueKey('det-pend'),
+          initialOrder: {'id': 'ord-pend', 'status': 'pending'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Track Order'), findsNothing);
+    expect(find.text('Track Live'), findsNothing);
+    expect(find.text('Cancel Order'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Cancel Order'));
+    await tester.tap(find.text('Cancel Order'));
+    await tester.pumpAndSettle();
+    expect(find.text('Are you sure you want to cancel this order?'),
+        findsOneWidget);
+    await tester.tap(find.text('Yes, Cancel'));
+    await tester.pumpAndSettle();
+    expect(cancelCalls, 1);
+
+    // 2. Dispatched: Track Live + disabled Cancel Order + explanation
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const OrderDetailScreen(
+          key: ValueKey('det-disp'),
+          initialOrder: {'id': 'ord-disp', 'status': 'dispatched'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Track Live'), findsOneWidget);
+    expect(find.text('Cancel Order'), findsOneWidget);
+    expect(
+      find.textContaining(
+          'Cancellation is disabled because this order is already in progress or dispatched.'),
+      findsOneWidget,
+    );
+    final disabledCancelBtn = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Cancel Order'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(disabledCancelBtn.onPressed, isNull);
+
+    // 3. Rejected: shows actual rejection reason; hides Track & Cancel
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: const OrderDetailScreen(
+          key: ValueKey('det-rej'),
+          initialOrder: {'id': 'ord-rej', 'status': 'rejected'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+        find.text('Reason: Out of stock for selected grade'), findsOneWidget);
+    expect(find.text('Track Order'), findsNothing);
+    expect(find.text('Track Live'), findsNothing);
+    expect(find.text('Cancel Order'), findsNothing);
+  });
 }

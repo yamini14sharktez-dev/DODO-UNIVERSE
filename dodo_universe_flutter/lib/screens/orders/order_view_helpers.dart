@@ -14,6 +14,71 @@ Map<String, dynamic> asJsonMap(dynamic raw) {
   return const {};
 }
 
+/// High-level lifecycle phase derived strictly from actual backend order and
+/// service-booking statuses (used to gate list & detail actions consistently).
+enum OrderActionPhase {
+  pendingConfirmation,
+  confirmed,
+  inProgress,
+  completed,
+  cancelledOrRejected,
+}
+
+OrderActionPhase classifyOrderActionPhase(
+  String rawOrderStatus, {
+  String rawBookingStatus = '',
+  bool isBooking = false,
+}) {
+  final o = rawOrderStatus.trim().toLowerCase();
+  final b = rawBookingStatus.trim().toLowerCase();
+
+  // Order-level terminal/rejection always takes precedence (e.g., declined booking
+  // sets order.status='rejected' and booking_status='cancelled').
+  if (o == 'cancelled' ||
+      o == 'rejected' ||
+      o == 'declined' ||
+      o == 'no_show' ||
+      b == 'cancelled' ||
+      b == 'no_show') {
+    return OrderActionPhase.cancelledOrRejected;
+  }
+
+  if (o == 'completed' || o == 'delivered' || (isBooking && b == 'completed')) {
+    return OrderActionPhase.completed;
+  }
+
+  const inProgressStatuses = {
+    'processing',
+    'in_progress',
+    'ready_for_delivery',
+    'dispatched',
+    'in_transit',
+    'out_for_delivery',
+    'in_service',
+  };
+  if (inProgressStatuses.contains(o) || (isBooking && b == 'in_service')) {
+    return OrderActionPhase.inProgress;
+  }
+
+  if (o == 'confirmed' ||
+      o == 'accepted' ||
+      (isBooking && (b == 'confirmed' || b == 'rescheduled'))) {
+    return OrderActionPhase.confirmed;
+  }
+
+  return OrderActionPhase.pendingConfirmation;
+}
+
+bool canCustomerCancelOrder(OrderActionPhase phase) {
+  return phase == OrderActionPhase.pendingConfirmation ||
+      phase == OrderActionPhase.confirmed;
+}
+
+bool canCustomerTrackOrder(OrderActionPhase phase) {
+  return phase == OrderActionPhase.confirmed ||
+      phase == OrderActionPhase.inProgress;
+}
+
 class OrderPaymentView {
   final String methodCode;
   final String methodLabel;
@@ -34,20 +99,28 @@ class OrderPaymentView {
   });
 
   Color get badgeBackground {
-    if (isVerifiedPaid || statusCode == 'refunded') {
-      return AppTheme.primaryGreenLight;
+    if (isVerifiedPaid) {
+      return AppTheme.successBg;
     }
-    if (statusCode == 'pending') return const Color(0xFFFEF3C7);
-    if (statusCode == 'failed') return const Color(0xFFFFEBE6);
+    if (statusCode == 'refunded') {
+      return AppTheme.infoBg;
+    }
+    if (statusCode == 'failed') {
+      return AppTheme.errorBg;
+    }
     return AppTheme.surfaceMuted;
   }
 
   Color get badgeForeground {
-    if (isVerifiedPaid || statusCode == 'refunded') {
-      return AppTheme.primaryGreenDark;
+    if (isVerifiedPaid) {
+      return AppTheme.successGreen;
     }
-    if (statusCode == 'pending') return const Color(0xFF92400E);
-    if (statusCode == 'failed') return AppTheme.errorRed;
+    if (statusCode == 'refunded') {
+      return AppTheme.infoBlue;
+    }
+    if (statusCode == 'failed') {
+      return AppTheme.errorRed;
+    }
     return AppTheme.textSecondary;
   }
 }
@@ -525,40 +598,52 @@ String formatOrderStatusLabel(String status) {
 ({Color bg, Color fg, IconData icon}) orderStatusVisuals(String status) {
   switch (status.toLowerCase().trim()) {
     case 'confirmed':
+    case 'accepted':
+    case 'completed':
+    case 'delivered':
+      return (
+        bg: AppTheme.successBg,
+        fg: AppTheme.successGreen,
+        icon: status.toLowerCase().trim() == 'completed' ||
+                status.toLowerCase().trim() == 'delivered'
+            ? Icons.verified_outlined
+            : Icons.check_circle_outline_rounded,
+      );
     case 'processing':
     case 'in_service':
+    case 'in_progress':
     case 'ready_for_delivery':
     case 'out_for_delivery':
     case 'shipped':
-    case 'completed':
+    case 'dispatched':
       return (
-        bg: AppTheme.primaryGreenLight,
-        fg: AppTheme.primaryGreenDark,
-        icon: status.toLowerCase().trim() == 'completed'
-            ? Icons.verified_outlined
-            : (status.toLowerCase().trim() == 'out_for_delivery' ||
-                    status.toLowerCase().trim() == 'shipped'
-                ? Icons.local_shipping_outlined
-                : Icons.check_circle_outline_rounded),
+        bg: AppTheme.infoBg,
+        fg: AppTheme.infoBlue,
+        icon: status.toLowerCase().trim() == 'out_for_delivery' ||
+                status.toLowerCase().trim() == 'shipped' ||
+                status.toLowerCase().trim() == 'dispatched'
+            ? Icons.local_shipping_outlined
+            : Icons.sync_rounded,
       );
     case 'cancelled':
     case 'rejected':
+    case 'declined':
     case 'no_show':
       return (
-        bg: const Color(0xFFFFEBE6),
+        bg: AppTheme.errorBg,
         fg: AppTheme.errorRed,
         icon: Icons.cancel_outlined,
       );
     case 'rescheduled':
       return (
-        bg: const Color(0xFFFEF3C7),
-        fg: const Color(0xFF92400E),
+        bg: AppTheme.warningBg,
+        fg: AppTheme.warningAmber,
         icon: Icons.event_repeat_outlined,
       );
     default:
       return (
-        bg: AppTheme.surfaceMuted,
-        fg: AppTheme.textSecondary,
+        bg: AppTheme.warningBg,
+        fg: AppTheme.warningAmber,
         icon: Icons.hourglass_top_rounded,
       );
   }

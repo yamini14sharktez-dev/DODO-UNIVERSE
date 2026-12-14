@@ -505,9 +505,7 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                                 decoration: BoxDecoration(
                                   color: AdminTheme.errorBg,
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                      color: AdminTheme.error
-                                          .withValues(alpha: 0.4)),
+                                  border: Border.all(color: AdminTheme.black),
                                 ),
                                 child: Text(
                                   dialogError!,
@@ -771,9 +769,7 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                                 decoration: BoxDecoration(
                                   color: AdminTheme.warningBg,
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                      color: AdminTheme.warning
-                                          .withValues(alpha: 0.4)),
+                                  border: Border.all(color: AdminTheme.black),
                                 ),
                                 child: Text(
                                   'Previously linked target "${existing.destinationCategoryName ?? existing.destinationCategoryId ?? 'Unknown'}" is inactive, archived, deleted, or belongs to a different tier. Please choose a valid active destination.',
@@ -852,7 +848,6 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                                             'Banner eligible when published',
                                             style: TextStyle(fontSize: 11)),
                                         value: isActive,
-                                        activeTrackColor: AdminTheme.pine700,
                                         onChanged: (v) =>
                                             setDialogState(() => isActive = v),
                                       ),
@@ -868,7 +863,6 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                                             'Visible on Customer Home',
                                             style: TextStyle(fontSize: 11)),
                                         value: isPublished,
-                                        activeTrackColor: AdminTheme.pine700,
                                         onChanged: (v) => setDialogState(
                                             () => isPublished = v),
                                       ),
@@ -1032,8 +1026,7 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                       'Automatically cycle banners on Customer Home',
                       style: TextStyle(fontSize: 11)),
                   value: _draftAutoRotate,
-                  activeTrackColor: AdminTheme.pine700,
-                  onChanged: (v) => setState(() => _draftAutoRotate = v),
+                      onChanged: (v) => setState(() => _draftAutoRotate = v),
                 ),
               ),
               Expanded(
@@ -1057,8 +1050,7 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                   subtitle: const Text('Show arrows and indicator dots',
                       style: TextStyle(fontSize: 11)),
                   value: _draftManualNav,
-                  activeTrackColor: AdminTheme.pine700,
-                  onChanged: (v) => setState(() => _draftManualNav = v),
+                      onChanged: (v) => setState(() => _draftManualNav = v),
                 ),
               ),
             ],
@@ -1110,11 +1102,6 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: _loadAll,
-                    icon: const Icon(Icons.refresh_rounded, size: 17),
-                    label: const Text('Refresh'),
-                  ),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AdminTheme.pine700,
@@ -1297,7 +1284,6 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
             Switch.adaptive(
               value: b.isActive,
-              activeTrackColor: AdminTheme.pine700,
               onChanged: (v) => _toggleBannerStatus(b, isActive: v),
             ),
           ],
@@ -1309,7 +1295,6 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
             Switch.adaptive(
               value: b.isPublished,
-              activeTrackColor: AdminTheme.pine700,
               onChanged: (v) => _toggleBannerStatus(b, isPublished: v),
             ),
           ],
@@ -1567,8 +1552,8 @@ class _BannerLivePreview extends StatelessWidget {
                   bottom: 0,
                   child: Container(
                     padding: EdgeInsets.all(isMobile ? 12 : 18),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.58),
+                    decoration: const BoxDecoration(
+                      color: AdminTheme.black,
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -1596,7 +1581,7 @@ class _BannerLivePreview extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.92),
+                                    color: AdminTheme.white,
                                     fontSize: isMobile ? 11.5 : 13,
                                   ),
                                 ),
@@ -1612,13 +1597,13 @@ class _BannerLivePreview extends StatelessWidget {
                               vertical: isMobile ? 6 : 8,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF00875A),
+                              color: AdminTheme.white,
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               buttonText,
                               style: TextStyle(
-                                color: Colors.white,
+                                color: AdminTheme.black,
                                 fontWeight: FontWeight.w700,
                                 fontSize: isMobile ? 11.5 : 13,
                               ),

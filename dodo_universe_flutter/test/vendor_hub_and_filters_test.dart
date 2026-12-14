@@ -145,21 +145,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1 Listing(s) Need Your Attention'), findsOneWidget);
-      expect(find.text('Approved Trades'), findsOneWidget);
-      expect(find.text('Live Offerings'), findsOneWidget);
+      expect(find.text('1 Item(s) Need Changes'), findsOneWidget);
+      expect(find.text('Approved Categories'), findsOneWidget);
+      expect(find.text('Live Items'), findsOneWidget);
       expect(find.text('Changes Requested: Fly Ash Bricks Needs Fix'),
           findsOneWidget);
 
-      // Navigate to Trade Access tab
-      await tester.tap(find.text('Trade Access'));
+      // Navigate to Categories tab
+      await tester.tap(find.text('Categories'));
       await tester.pumpAndSettle();
-      expect(find.text('Select Main Services to Offer:'), findsOneWidget);
+      expect(
+          find.text('Choose Categories You Want to Sell In'), findsOneWidget);
 
-      // Navigate to My Offerings tab
-      await tester.tap(find.text('My Offerings'));
+      // Navigate to My Items tab
+      await tester.tap(find.text('My Items'));
       await tester.pumpAndSettle();
-      expect(find.text('Manage Products & Pricing'), findsOneWidget);
+      expect(find.text('My Products & Services'), findsOneWidget);
+
+      // Navigate to Orders tab (embedded, no duplicate AppBar)
+      await tester.tap(find.text('Orders'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsOneWidget);
+
+      // Navigate to Earnings tab (embedded, no duplicate AppBar)
+      await tester.tap(find.text('Earnings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.text('Ready to Withdraw'), findsOneWidget);
     });
 
     testWidgets(
@@ -188,8 +200,8 @@ void main() {
       expect(find.text('Fly Ash Bricks Needs Fix'), findsNothing);
       expect(find.text('Draft Cement Listing'), findsNothing);
 
-      // Filter to Needs Action (1)
-      await tester.tap(find.text('Needs Action (1)'));
+      // Filter to Needs Changes (1)
+      await tester.tap(find.text('Needs Changes (1)'));
       await tester.pumpAndSettle();
       expect(find.text('Fly Ash Bricks Needs Fix'), findsOneWidget);
       expect(find.text('Red Clay Bricks Live'), findsNothing);
@@ -240,17 +252,25 @@ void main() {
         expect(delegate.mainAxisExtent, inInclusiveRange(76, 82));
 
         // All 5 KPI cards present
-        expect(find.text('Approved Trades'), findsOneWidget);
-        expect(find.text('Live Offerings'), findsOneWidget);
-        expect(find.text('Pending Review'), findsOneWidget);
-        expect(find.text('Needs Action'), findsOneWidget);
+        expect(find.text('Approved Categories'), findsOneWidget);
+        expect(find.text('Live Items'), findsOneWidget);
+        expect(find.text('Waiting Approval'), findsOneWidget);
+        expect(find.text('Needs Changes'), findsOneWidget);
         expect(find.text('Drafts'), findsOneWidget);
+
+        // All 5 mobile bottom nav tabs readable and tappable without overflow
+        final navBar = tester
+            .widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
+        expect(
+          navBar.items.map((i) => i.label).toList(),
+          equals(['Overview', 'Orders', 'My Items', 'Categories', 'Earnings']),
+        );
 
         // Card 1 and Card 2 are side by side with equal widths; Drafts aligns with column 1
         final card1 = tester.getRect(
           find
               .ancestor(
-                of: find.text('Approved Trades'),
+                of: find.text('Approved Categories'),
                 matching: find.byType(InkWell),
               )
               .first,
@@ -258,7 +278,7 @@ void main() {
         final card2 = tester.getRect(
           find
               .ancestor(
-                of: find.text('Live Offerings'),
+                of: find.text('Live Items'),
                 matching: find.byType(InkWell),
               )
               .first,
@@ -328,9 +348,162 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(NavigationRail), findsOneWidget);
         expect(find.byKey(const Key('vendor_hub_kpi_grid')), findsNothing);
-        expect(find.text('Approved Trades'), findsOneWidget);
+        expect(find.text('Approved Categories'), findsOneWidget);
         expect(find.text('Drafts'), findsOneWidget);
       }
+    });
+
+    testWidgets(
+        'Phase 3: Business Updates respects vendor recipient_role, excludes customer-only alerts, preserves uncertain alerts, and deduplicates strictly by ID/event_id',
+        (tester) async {
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/vendor/notifications')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                // 1. Explicit vendor recipient_role MUST be preserved even if category conflicts
+                {
+                  'id': 'n-vendor-override',
+                  'category': 'customer',
+                  'notification_type': 'order_accepted',
+                  'metadata': {'recipient_role': 'vendor', 'order_id': 'o-1'},
+                  'title': 'Vendor Role Override Kept',
+                  'message': 'Explicit vendor alert',
+                  'is_read': false,
+                },
+                // 2. Customer buyer alert -> excluded
+                {
+                  'id': 'n-cust-1',
+                  'category': 'customer',
+                  'notification_type': 'order_rejected',
+                  'metadata': {'recipient_role': 'customer', 'order_id': 'o-2'},
+                  'title': 'Personal Customer Order Rejected',
+                  'message': 'Should not show in Vendor Hub',
+                  'is_read': false,
+                },
+                // 3. Uncertain / unclassified alert -> preserved
+                {
+                  'id': 'n-uncertain',
+                  'notification_type': 'custom_platform_notice',
+                  'title': 'Platform Policy Update',
+                  'message': 'Uncertain type is preserved',
+                  'is_read': true,
+                },
+                // 4a & 4b. Two separate updates on SAME order & SAME type, different IDs -> BOTH kept
+                {
+                  'id': 'n-ord-update-1',
+                  'category': 'vendor',
+                  'notification_type': 'incoming_order',
+                  'metadata': {'order_id': 'o-99'},
+                  'title': 'Order #99 Update A',
+                  'message': 'First update on order 99',
+                  'is_read': false,
+                },
+                {
+                  'id': 'n-ord-update-2',
+                  'category': 'vendor',
+                  'notification_type': 'incoming_order',
+                  'metadata': {'order_id': 'o-99'},
+                  'title': 'Order #99 Update B',
+                  'message': 'Second update on order 99',
+                  'is_read': false,
+                },
+                // 5a & 5b. Duplicate event_id -> deduplicated to 1
+                {
+                  'id': 'n-evt-dup-1',
+                  'category': 'vendor',
+                  'notification_type': 'listing_approved',
+                  'metadata': {'event_id': 'evt-unique-77'},
+                  'title': 'Listing Approved Once',
+                  'message': 'First copy',
+                  'is_read': false,
+                },
+                {
+                  'id': 'n-evt-dup-2',
+                  'category': 'vendor',
+                  'notification_type': 'listing_approved',
+                  'metadata': {'event_id': 'evt-unique-77'},
+                  'title': 'Listing Approved Duplicate',
+                  'message': 'Second copy with same event_id',
+                  'is_read': false,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+      });
+
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: mockHttp,
+        tokenStorage: InMemoryTokenStorage(),
+      );
+
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VendorHubScreen(
+            globalRegistration: const {
+              'business_name': 'Yamini Traders',
+              'status': 'approved',
+            },
+            onStatusChanged: () {},
+            apiClient: api,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Business Updates'), findsOneWidget);
+      expect(find.text('Vendor Role Override Kept'), findsOneWidget);
+      expect(find.text('Personal Customer Order Rejected'), findsNothing);
+      expect(find.text('Platform Policy Update'), findsOneWidget);
+      expect(find.text('Order #99 Update A'), findsOneWidget);
+      expect(find.text('Order #99 Update B'), findsOneWidget);
+      expect(find.text('Listing Approved Duplicate'), findsNothing);
+    });
+
+    testWidgets(
+        'Phase 3: My Items empty state hides empty status filter tabs and shows single Add First Item button',
+        (tester) async {
+      final mockHttp = MockClient((request) async {
+        return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+      });
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: mockHttp,
+        tokenStorage: InMemoryTokenStorage(),
+      );
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VendorListingsScreen(isEmbedded: true, apiClient: api),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Products & Services'), findsOneWidget);
+      expect(find.text('No products or services yet'), findsOneWidget);
+      expect(find.text('Add First Item'), findsOneWidget);
+      // Duplicate header Add Item button & empty filter pills must be hidden when 0 items
+      expect(find.text('Add Item'), findsNothing);
+      expect(find.text('All (0)'), findsNothing);
+      expect(find.text('Live (0)'), findsNothing);
+      expect(find.text('Waiting Approval (0)'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

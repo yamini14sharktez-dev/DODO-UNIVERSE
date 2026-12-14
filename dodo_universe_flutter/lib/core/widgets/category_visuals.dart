@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 /// Shared visual helpers for DODO Universe categories and product/service thumbnails.
-/// Strictly adheres to the White + DODO Green palette.
+/// Uses pastel-tinted semantic category badges matching the DODO design system.
 class CategoryVisuals {
   CategoryVisuals._();
 
@@ -103,8 +104,69 @@ class CategoryVisuals {
     ]);
   }
 
-  /// Renders a clean, consistent product or category thumbnail with a soft
-  /// mint-white background and an icon fallback when no network image exists.
+  /// Returns a pastel background and matching foreground icon colour for a
+  /// service/product category so categories remain visually distinct at a glance.
+  static ({Color bg, Color fg}) badgeColorsForName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('electri') ||
+        lower.contains('wire') ||
+        lower.contains('plumb') ||
+        lower.contains('pipe')) {
+      return (bg: AppTheme.infoBg, fg: AppTheme.infoBlue);
+    }
+    if (lower.contains('clean') ||
+        lower.contains('sand') ||
+        lower.contains('carpent') ||
+        lower.contains('wood')) {
+      return (bg: AppTheme.orangeBg, fg: AppTheme.orangeAccent);
+    }
+    if (lower.contains('ev') ||
+        lower.contains('bike') ||
+        lower.contains('steel') ||
+        lower.contains('iron') ||
+        lower.contains('material')) {
+      return (bg: AppTheme.successBg, fg: AppTheme.successGreen);
+    }
+    if (lower.contains('interior') ||
+        lower.contains('transport') ||
+        lower.contains('logistic')) {
+      return (bg: AppTheme.purpleBg, fg: AppTheme.purpleAccent);
+    }
+    if (lower.contains('ac ') ||
+        lower == 'ac' ||
+        lower.contains('appliance') ||
+        lower.contains('brick') ||
+        lower.contains('block')) {
+      return (bg: AppTheme.errorBg, fg: AppTheme.errorRed);
+    }
+    if (lower.contains('paint') ||
+        lower.contains('putty') ||
+        lower.contains('cement') ||
+        lower.contains('concrete')) {
+      return (bg: AppTheme.tealBg, fg: AppTheme.tealAccent);
+    }
+    if (lower.contains('pest') ||
+        lower.contains('rental') ||
+        lower.contains('equip')) {
+      return (bg: AppTheme.warningBg, fg: AppTheme.warningAmber);
+    }
+
+    const palette = <({Color bg, Color fg})>[
+      (bg: AppTheme.infoBg, fg: AppTheme.infoBlue),
+      (bg: AppTheme.orangeBg, fg: AppTheme.orangeAccent),
+      (bg: AppTheme.successBg, fg: AppTheme.successGreen),
+      (bg: AppTheme.purpleBg, fg: AppTheme.purpleAccent),
+      (bg: AppTheme.errorBg, fg: AppTheme.errorRed),
+      (bg: AppTheme.tealBg, fg: AppTheme.tealAccent),
+      (bg: AppTheme.warningBg, fg: AppTheme.warningAmber),
+    ];
+    final idx =
+        lower.codeUnits.fold<int>(0, (acc, c) => acc + c) % palette.length;
+    return palette[idx];
+  }
+
+  /// Renders a clean, consistent product or category thumbnail with a pastel
+  /// category badge fallback when no network image exists.
   static Widget buildThumbnail({
     required Map<String, dynamic> item,
     required String fallbackTitle,
@@ -113,18 +175,19 @@ class CategoryVisuals {
     BoxFit fit = BoxFit.cover,
   }) {
     final url = extractImageUrl(item);
+    final badgeColors = badgeColorsForName(fallbackTitle);
     final fallback = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F5F7),
+        color: badgeColors.bg,
         borderRadius: borderRadius,
       ),
       child: Center(
         child: Icon(
           iconForName(fallbackTitle),
-          size: size * 0.42,
-          color: const Color(0xFF9AA3AF),
+          size: size * 0.44,
+          color: badgeColors.fg,
         ),
       ),
     );
@@ -138,7 +201,7 @@ class CategoryVisuals {
       child: Container(
         width: size,
         height: size,
-        color: const Color(0xFFF4F5F7),
+        color: AppTheme.surfaceMuted,
         child: Image.network(
           url,
           width: size,

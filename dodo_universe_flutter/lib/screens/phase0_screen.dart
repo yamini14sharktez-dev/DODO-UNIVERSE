@@ -147,10 +147,8 @@ class _Phase0ScreenState extends State<Phase0Screen> {
                         Text('Project URL: ${config.supabaseUrl}'),
                         Text(
                           'Publishable Key: ${isAnonKeyConfigured ? "Configured (${config.supabasePublishableKey.substring(0, 14)}...)" : "NOT SET (Provide via env.json or --dart-define)"}',
-                          style: TextStyle(
-                            color: isAnonKeyConfigured
-                                ? Colors.green.shade700
-                                : Colors.orange.shade800,
+                          style: const TextStyle(
+                            color: Colors.black,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -168,7 +166,7 @@ class _Phase0ScreenState extends State<Phase0Screen> {
                       isClientInitialized
                           ? Icons.check_circle
                           : Icons.warning_amber_rounded,
-                      color: isClientInitialized ? Colors.green : Colors.orange,
+                      color: Colors.black,
                       size: 32,
                     ),
                     title: const Text(
@@ -194,9 +192,7 @@ class _Phase0ScreenState extends State<Phase0Screen> {
                           : (isClientInitialized
                               ? Icons.lock_open
                               : Icons.lock_clock),
-                      color: currentUser != null
-                          ? Colors.green
-                          : (isClientInitialized ? Colors.green : Colors.grey),
+                      color: Colors.black,
                       size: 32,
                     ),
                     title: const Text(

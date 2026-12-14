@@ -208,17 +208,26 @@ void main() {
   });
 
   group('AuthGate - Step 7 Authentication Integration Tests', () {
-    testWidgets('1. App startup without a session shows WelcomeScreen',
+    testWidgets(
+        '1. App startup without a session shows HomeScreen in Guest Mode with on-demand Login',
         (tester) async {
       final mockAuth = GateTestMockAuth(initialUser: null);
 
       await tester.pumpWidget(DodoUniverseApp(authService: mockAuth));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.text('DODO Universe'), findsOneWidget);
-      expect(find.text('Create Account'), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
+      expect(find.text('Login'), findsOneWidget);
+
+      // Tapping a protected tab (Orders) opens the on-demand Sign-In dialog
+      await tester.tap(find.text('Orders').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to continue'), findsOneWidget);
+      expect(find.byKey(const Key('guest_auth_login_button')), findsOneWidget);
+      expect(
+          find.byKey(const Key('guest_auth_register_button')), findsOneWidget);
     });
 
     testWidgets('2. App startup with valid completed session shows HomeScreen',
@@ -287,7 +296,7 @@ void main() {
     });
 
     testWidgets(
-        '5. Logout from HomeScreen signs out and returns to WelcomeScreen',
+        '5. Logout from HomeScreen signs out and returns to Guest HomeScreen',
         (tester) async {
       final completedUser = createTestUser();
       final mockAuth = GateTestMockAuth(
@@ -311,12 +320,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(mockAuth.signOutCalled, isTrue);
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
+      expect(find.text('Login'), findsOneWidget);
     });
 
     testWidgets(
-        '6. Session expiration: auth state signedOut navigates to WelcomeScreen',
+        '6. Session expiration: auth state signedOut switches to Guest HomeScreen',
         (tester) async {
       final completedUser = createTestUser();
       final mockAuth = GateTestMockAuth(
@@ -330,6 +340,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
+      expect(
+          find.byKey(const Key('header_profile_menu_button')), findsOneWidget);
 
       // Simulate token expiration / refresh failure
       mockAuth.emitAuthState(
@@ -337,11 +349,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
+      expect(find.text('Login'), findsOneWidget);
     });
 
-    testWidgets('7. Auth state change to signedIn navigates to HomeScreen',
+    testWidgets(
+        '7. Auth state change to signedIn upgrades Guest HomeScreen to authenticated HomeScreen',
         (tester) async {
       final mockAuth = GateTestMockAuth(initialUser: null);
 
@@ -350,7 +364,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Login'), findsOneWidget);
 
       // Emit signed in event with completed user
       final user = createTestUser();
@@ -360,6 +375,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
+      expect(
+          find.byKey(const Key('header_profile_menu_button')), findsOneWidget);
     });
 
     testWidgets(
@@ -372,7 +389,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
 
       // Emit signed in event with incomplete user
       final user = createTestUser(emailConfirmedAt: null);
@@ -427,10 +444,11 @@ void main() {
       await tester.tap(find.byKey(const Key('phase0_logout_button')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
 
       // Verify that there are no routes to pop back to
-      final nav = Navigator.of(tester.element(find.byType(WelcomeScreen)));
+      final nav = Navigator.of(tester.element(find.byType(HomeScreen)));
       expect(nav.canPop(), isFalse);
     });
 

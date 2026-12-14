@@ -121,8 +121,9 @@ class _AccountScreenState extends State<AccountScreen>
                     padding: const EdgeInsets.all(8),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFEBE6),
+                      color: AppTheme.errorBg,
                       borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.errorBorder),
                     ),
                     child: Text(
                       dialogError!,
@@ -186,7 +187,7 @@ class _AccountScreenState extends State<AccountScreen>
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Profile updated'),
-                              backgroundColor: AppTheme.primaryGreen,
+                              backgroundColor: AppTheme.successGreen,
                             ),
                           );
                         }
@@ -260,24 +261,9 @@ class _AccountScreenState extends State<AccountScreen>
                     Container(
                       width: 68,
                       height: 68,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [
-                            AppTheme.primaryGreen,
-                            Color(0xFF00B074),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+                      decoration: const BoxDecoration(
+                        color: AppTheme.black,
                         shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.25),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
                       ),
                       child: Center(
                         child: Text(
@@ -285,7 +271,7 @@ class _AccountScreenState extends State<AccountScreen>
                           style: const TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.surfaceWhite,
+                            color: AppTheme.white,
                           ),
                         ),
                       ),
@@ -309,10 +295,11 @@ class _AccountScreenState extends State<AccountScreen>
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.primaryGreenLight,
+                              color: AppTheme.successBg,
                               borderRadius: BorderRadius.circular(
                                 AppTheme.radiusSmall,
                               ),
+                              border: Border.all(color: AppTheme.successBorder),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
@@ -320,7 +307,7 @@ class _AccountScreenState extends State<AccountScreen>
                                 Icon(
                                   Icons.verified_rounded,
                                   size: 14,
-                                  color: AppTheme.primaryGreen,
+                                  color: AppTheme.successGreen,
                                 ),
                                 SizedBox(width: 6),
                                 Text(
@@ -328,7 +315,7 @@ class _AccountScreenState extends State<AccountScreen>
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppTheme.primaryGreenDark,
+                                    color: AppTheme.successGreen,
                                   ),
                                 ),
                               ],
@@ -385,18 +372,24 @@ class _AccountScreenState extends State<AccountScreen>
                       icon: Icons.person_outline_rounded,
                       label: 'Full Name',
                       value: displayName,
+                      iconColor: AppTheme.infoBlue,
+                      iconBg: AppTheme.infoBg,
                     ),
                     const Divider(height: 28),
                     _buildInfoTile(
                       icon: Icons.phone_outlined,
                       label: 'Mobile Number',
                       value: displayPhone,
+                      iconColor: AppTheme.tealAccent,
+                      iconBg: AppTheme.tealBg,
                     ),
                     const Divider(height: 28),
                     _buildInfoTile(
                       icon: Icons.mail_outline_rounded,
                       label: 'Email Address',
                       value: displayEmail,
+                      iconColor: AppTheme.purpleAccent,
+                      iconBg: AppTheme.purpleBg,
                     ),
                   ],
                 ),
@@ -436,37 +429,42 @@ class _AccountScreenState extends State<AccountScreen>
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    Column(
                       children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.explore_outlined,
-                              size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('Explore Catalog',
-                              style: TextStyle(fontSize: 12)),
-                          onPressed: widget.onNavigateToExplore,
+                        _buildPortalMenuItem(
+                          icon: Icons.explore_outlined,
+                          iconColor: AppTheme.successGreen,
+                          iconBg: AppTheme.successBg,
+                          title: 'Explore Catalog',
+                          subtitle: 'Browse products & services',
+                          onTap: widget.onNavigateToExplore,
                         ),
-                        ActionChip(
-                          avatar: const Icon(Icons.receipt_long_outlined,
-                              size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('My Orders',
-                              style: TextStyle(fontSize: 12)),
-                          onPressed: widget.onNavigateToOrders,
+                        const Divider(height: 1, color: AppTheme.borderSubtle),
+                        _buildPortalMenuItem(
+                          icon: Icons.receipt_long_outlined,
+                          iconColor: AppTheme.warningAmber,
+                          iconBg: AppTheme.warningBg,
+                          title: 'My Orders',
+                          subtitle: 'View and manage your orders & bookings',
+                          onTap: widget.onNavigateToOrders,
                         ),
-                        ActionChip(
-                          avatar: const Icon(Icons.storefront_outlined,
-                              size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('Provider Portal',
-                              style: TextStyle(fontSize: 12)),
-                          onPressed: widget.onNavigateToProvider,
+                        const Divider(height: 1, color: AppTheme.borderSubtle),
+                        _buildPortalMenuItem(
+                          icon: Icons.storefront_outlined,
+                          iconColor: AppTheme.purpleAccent,
+                          iconBg: AppTheme.purpleBg,
+                          title: 'Provider Portal',
+                          subtitle: 'Manage your vendor store & offerings',
+                          onTap: widget.onNavigateToProvider,
                         ),
-                        ActionChip(
-                          avatar: const Icon(Icons.request_quote_outlined,
-                              size: 16, color: AppTheme.primaryGreen),
-                          label: const Text('Custom Requests',
-                              style: TextStyle(fontSize: 12)),
-                          onPressed: () {
+                        const Divider(height: 1, color: AppTheme.borderSubtle),
+                        _buildPortalMenuItem(
+                          icon: Icons.request_quote_outlined,
+                          iconColor: AppTheme.infoBlue,
+                          iconBg: AppTheme.infoBg,
+                          title: 'Custom Requests',
+                          subtitle: 'Track your quote & enquiry requests',
+                          onTap: () {
                             Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => const CustomRequestsScreen(),
@@ -552,20 +550,82 @@ class _AccountScreenState extends State<AccountScreen>
     );
   }
 
+  Widget _buildPortalMenuItem({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 19, color: iconColor),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppTheme.textMuted,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildInfoTile({
     required IconData icon,
     required String label,
     required String value,
+    Color iconColor = AppTheme.textPrimary,
+    Color iconBg = AppTheme.surfaceMuted,
   }) {
     return Row(
       children: [
         Container(
-          padding: const EdgeInsets.all(10),
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
-            color: AppTheme.surfaceMuted,
-            borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+            color: iconBg,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(icon, size: 20, color: AppTheme.primaryGreen),
+          child: Icon(icon, size: 19, color: iconColor),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -720,11 +780,13 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(6)),
+                        color: AppTheme.errorBg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppTheme.errorBorder),
+                      ),
                       child: Text(dialogError!,
-                          style:
-                              const TextStyle(color: Colors.red, fontSize: 12)),
+                          style: const TextStyle(
+                              color: AppTheme.errorRed, fontSize: 12)),
                     ),
                   SharedLocationPicker(
                     initialLat: selectedLat,
@@ -767,11 +829,15 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                             : (_) => setDialogState(() {
                                   labelCtrl.text = preset;
                                 }),
-                        selectedColor: AppTheme.primaryGreenLight,
+                        backgroundColor: AppTheme.white,
+                        selectedColor: AppTheme.black,
+                        checkmarkColor: AppTheme.white,
+                        side: BorderSide(
+                          color:
+                              selected ? AppTheme.black : AppTheme.borderSubtle,
+                        ),
                         labelStyle: TextStyle(
-                          color: selected
-                              ? AppTheme.primaryGreenDark
-                              : AppTheme.textSecondary,
+                          color: selected ? AppTheme.white : AppTheme.black,
                           fontWeight:
                               selected ? FontWeight.w700 : FontWeight.w500,
                           fontSize: 12,
@@ -938,7 +1004,9 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
               child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
+                backgroundColor: AppTheme.errorRed,
+                foregroundColor: AppTheme.white,
+                side: const BorderSide(color: AppTheme.errorRed)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -961,7 +1029,9 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+            SnackBar(
+                content: Text('Failed: $e'),
+                backgroundColor: AppTheme.errorRed),
           );
         }
       }
@@ -978,13 +1048,14 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
               content: Text('Default address set!'),
-              backgroundColor: Colors.green),
+              backgroundColor: AppTheme.successGreen),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: Colors.red),
+          SnackBar(
+              content: Text('Failed: $e'), backgroundColor: AppTheme.errorRed),
         );
       }
     }
@@ -1039,17 +1110,18 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(8)),
+                    color: AppTheme.errorBg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppTheme.errorBorder)),
                 child: Row(
                   children: [
                     const Icon(Icons.error_outline,
-                        color: Colors.red, size: 18),
+                        color: AppTheme.errorRed, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                         child: Text(_error!,
                             style: const TextStyle(
-                                color: Colors.red, fontSize: 12))),
+                                color: AppTheme.errorRed, fontSize: 12))),
                     IconButton(
                         icon: const Icon(Icons.refresh, size: 18),
                         onPressed: _loadAddresses),
@@ -1066,7 +1138,7 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                 child: Column(
                   children: [
                     const Icon(Icons.location_off_outlined,
-                        color: Colors.grey, size: 36),
+                        color: AppTheme.textMuted, size: 36),
                     const SizedBox(height: 8),
                     const Text('No saved delivery addresses',
                         style: TextStyle(
@@ -1124,15 +1196,13 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                   return Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: isDefault
-                          ? AppTheme.primaryGreenLight.withValues(alpha: 0.35)
-                          : AppTheme.surfaceMuted,
+                      color: AppTheme.white,
                       borderRadius:
                           BorderRadius.circular(AppTheme.radiusMedium),
                       border: Border.all(
-                        color: isDefault
-                            ? AppTheme.primaryGreen.withValues(alpha: 0.5)
-                            : AppTheme.borderSubtle,
+                        color:
+                            isDefault ? AppTheme.black : AppTheme.borderSubtle,
+                        width: isDefault ? 1.5 : 1.0,
                       ),
                     ),
                     child: Column(
@@ -1144,15 +1214,13 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: isDefault
-                                    ? AppTheme.primaryGreen
-                                    : Colors.grey.shade700,
+                                color: AppTheme.black,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 label.toUpperCase(),
                                 style: const TextStyle(
-                                    color: Colors.white,
+                                    color: AppTheme.white,
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold),
                               ),
@@ -1163,12 +1231,14 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade100,
+                                  color: AppTheme.successBg,
                                   borderRadius: BorderRadius.circular(4),
+                                  border:
+                                      Border.all(color: AppTheme.successBorder),
                                 ),
                                 child: const Text('DEFAULT',
                                     style: TextStyle(
-                                        color: Colors.green,
+                                        color: AppTheme.successGreen,
                                         fontSize: 9,
                                         fontWeight: FontWeight.bold)),
                               ),
@@ -1183,7 +1253,7 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete_outline,
-                                  size: 16, color: Colors.red),
+                                  size: 16, color: AppTheme.errorRed),
                               tooltip: 'Delete',
                               onPressed: () => _deleteAddress(addr),
                               visualDensity: VisualDensity.compact,

@@ -236,6 +236,250 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     return list;
   }
 
+  Future<void> _showMyProposalsDialog() async {
+    final approved = _availableServices
+        .where((s) =>
+            (s['application_status'] ?? s['status'])
+                ?.toString()
+                .toLowerCase() ==
+            'approved')
+        .toList();
+    final defaultMainId = widget.service?['id']?.toString() ??
+        (approved.isNotEmpty
+            ? (approved.first['service_category_id'] ??
+                    approved.first['id'] ??
+                    '')
+                .toString()
+            : (_availableServices.isNotEmpty
+                ? (_availableServices.first['service_category_id'] ??
+                        _availableServices.first['id'] ??
+                        '')
+                    .toString()
+                : ''));
+
+    List<Map<String, dynamic>> proposals = [];
+    bool loading = true;
+    String? error;
+
+    Future<void> load(StateSetter setDialogState) async {
+      setDialogState(() {
+        loading = true;
+        error = null;
+      });
+      try {
+        final res = await _api.listMyCategorySuggestions();
+        final list = (res is List ? res : const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        setDialogState(() {
+          proposals = list;
+          loading = false;
+        });
+      } catch (e) {
+        setDialogState(() {
+          error = e.toString().replaceAll('Exception: ', '');
+          loading = false;
+        });
+      }
+    }
+
+    bool started = false;
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          if (!started) {
+            started = true;
+            Future.microtask(() => load(setDialogState));
+          }
+
+          (Color fg, Color bg, String label) statusStyle(String raw) {
+            switch (raw.toLowerCase()) {
+              case 'approved':
+                return (AppTheme.successGreen, AppTheme.successBg, 'Approved');
+              case 'rejected':
+                return (AppTheme.errorRed, AppTheme.errorBg, 'Rejected');
+              case 'changes_requested':
+                return (
+                  AppTheme.warningAmber,
+                  AppTheme.warningBg,
+                  'Changes Requested'
+                );
+              default:
+                return (
+                  AppTheme.warningAmber,
+                  AppTheme.warningBg,
+                  'Waiting Approval'
+                );
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: AppTheme.surfaceWhite,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                const Icon(Icons.lightbulb_outline_rounded,
+                    size: 20, color: AppTheme.infoBlue),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'My Service Proposals',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                if (defaultMainId.isNotEmpty)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.black,
+                      foregroundColor: AppTheme.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('Propose New',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700)),
+                    onPressed: () async {
+                      await _showSuggestCategoryModal(dialogCtx, defaultMainId);
+                      await load(setDialogState);
+                    },
+                  ),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 440),
+              child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : error != null
+                      ? Center(
+                          child: Text(error!,
+                              style: const TextStyle(color: AppTheme.errorRed)),
+                        )
+                      : proposals.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'You haven\'t proposed any new services yet.\nIf a service you offer is missing from DODO\'s catalogue, propose it for Admin review.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppTheme.textSecondary),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: proposals.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, idx) {
+                                final p = proposals[idx];
+                                final name = p['name']?.toString() ?? 'Service';
+                                final type =
+                                    p['offering_type']?.toString() ?? '';
+                                final status =
+                                    p['status']?.toString() ?? 'pending';
+                                final notes =
+                                    p['admin_notes']?.toString().trim() ?? '';
+                                final (fg, bg, label) = statusStyle(status);
+
+                                return Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: AppTheme.borderSubtle),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              name,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14,
+                                                color: AppTheme.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: bg,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              label,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: fg,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (type.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          type.replaceAll('_', ' '),
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                      if (notes.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.surfaceMuted,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            'Admin note: $notes',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showSuggestCategoryModal(
       BuildContext parentCtx, String mainServiceId) async {
     final nameCtrl = TextEditingController();
@@ -248,7 +492,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         builder: (context, setModalState) => AlertDialog(
           title: const Row(
             children: [
-              Icon(Icons.lightbulb_outline, color: Colors.amber),
+              Icon(Icons.lightbulb_outline, color: AppTheme.black),
               SizedBox(width: 8),
               Text('Suggest New Category / Service',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -262,7 +506,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               children: [
                 const Text(
                   'If your product or service trade is not in our catalogue, suggest it below. Our administration team will review and promote it.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(fontSize: 12, color: AppTheme.black),
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -535,13 +779,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 vertical: 12, horizontal: 8),
                             decoration: BoxDecoration(
                               color: listingType == 'direct_order'
-                                  ? Colors.amber.shade50
-                                  : Colors.grey.shade50,
+                                  ? AppTheme.white
+                                  : AppTheme.white,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: listingType == 'direct_order'
-                                    ? Colors.amber.shade700
-                                    : Colors.grey.shade300,
+                                    ? AppTheme.black
+                                    : AppTheme.black,
                                 width: listingType == 'direct_order' ? 2 : 1,
                               ),
                             ),
@@ -549,8 +793,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               children: [
                                 Icon(Icons.inventory_2_outlined,
                                     color: listingType == 'direct_order'
-                                        ? Colors.amber.shade900
-                                        : Colors.grey.shade700,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                     size: 24),
                                 const SizedBox(height: 6),
                                 Text(
@@ -559,17 +803,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
                                     color: listingType == 'direct_order'
-                                        ? Colors.amber.shade900
-                                        : Colors.black87,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(
+                                const Text(
                                   'Physical goods (Bricks, Cement, Sand)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.grey.shade600),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -594,13 +837,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 vertical: 12, horizontal: 8),
                             decoration: BoxDecoration(
                               color: listingType == 'direct_enquiry'
-                                  ? Colors.indigo.shade50
-                                  : Colors.grey.shade50,
+                                  ? AppTheme.white
+                                  : AppTheme.white,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: listingType == 'direct_enquiry'
-                                    ? Colors.indigo.shade700
-                                    : Colors.grey.shade300,
+                                    ? AppTheme.black
+                                    : AppTheme.black,
                                 width: listingType == 'direct_enquiry' ? 2 : 1,
                               ),
                             ),
@@ -608,8 +851,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               children: [
                                 Icon(Icons.chat_outlined,
                                     color: listingType == 'direct_enquiry'
-                                        ? Colors.indigo.shade900
-                                        : Colors.grey.shade700,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                     size: 24),
                                 const SizedBox(height: 6),
                                 Text(
@@ -618,17 +861,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
                                     color: listingType == 'direct_enquiry'
-                                        ? Colors.indigo.shade900
-                                        : Colors.black87,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(
+                                const Text(
                                   'On request (Painting, Construction)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.grey.shade600),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -653,13 +895,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 vertical: 12, horizontal: 8),
                             decoration: BoxDecoration(
                               color: listingType == 'appointment_booking'
-                                  ? Colors.teal.shade50
-                                  : Colors.grey.shade50,
+                                  ? AppTheme.white
+                                  : AppTheme.white,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: listingType == 'appointment_booking'
-                                    ? Colors.teal.shade700
-                                    : Colors.grey.shade300,
+                                    ? AppTheme.black
+                                    : AppTheme.black,
                                 width: listingType == 'appointment_booking'
                                     ? 2
                                     : 1,
@@ -669,8 +911,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               children: [
                                 Icon(Icons.calendar_today_outlined,
                                     color: listingType == 'appointment_booking'
-                                        ? Colors.teal.shade900
-                                        : Colors.grey.shade700,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                     size: 24),
                                 const SizedBox(height: 6),
                                 Text(
@@ -679,17 +921,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
                                     color: listingType == 'appointment_booking'
-                                        ? Colors.teal.shade900
-                                        : Colors.black87,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(
+                                const Text(
                                   'Bookable date & slots (Salon, Repair)',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.grey.shade600),
+                                      fontSize: 10, color: AppTheme.black),
                                 ),
                               ],
                             ),
@@ -745,7 +986,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
+                          color: AppTheme.white,
                           borderRadius: BorderRadius.circular(6)),
                       child: Text(
                           'Service: ${widget.service?['name'] ?? 'General'}',
@@ -984,22 +1225,21 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: isIncluded
-                              ? Colors.green.shade50.withValues(alpha: 0.35)
+                              ? AppTheme.white
                               : isOptional
-                                  ? Colors.teal.shade50.withValues(alpha: 0.35)
+                                  ? AppTheme.white
                                   : isCustomerArranged
-                                      ? Colors.blue.shade50
-                                          .withValues(alpha: 0.35)
-                                      : Colors.grey.shade50,
+                                      ? AppTheme.white
+                                      : AppTheme.white,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isIncluded
-                                ? AppTheme.primaryGreen.withValues(alpha: 0.6)
+                                ? AppTheme.primaryGreen
                                 : isOptional
-                                    ? Colors.teal.shade400
+                                    ? AppTheme.black
                                     : isCustomerArranged
-                                        ? Colors.blue.shade300
-                                        : Colors.grey.shade300,
+                                        ? AppTheme.black
+                                        : AppTheme.black,
                             width:
                                 isIncluded || isOptional || isCustomerArranged
                                     ? 1.5
@@ -1025,10 +1265,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   color: isIncluded
                                       ? AppTheme.primaryGreenDark
                                       : isOptional
-                                          ? Colors.teal.shade700
+                                          ? AppTheme.black
                                           : isCustomerArranged
-                                              ? Colors.blue.shade700
-                                              : Colors.grey,
+                                              ? AppTheme.black
+                                              : AppTheme.black,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -1050,7 +1290,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                       horizontal: 5,
                                                       vertical: 1),
                                               decoration: BoxDecoration(
-                                                  color: Colors.amber.shade100,
+                                                  color: AppTheme.white,
                                                   borderRadius:
                                                       BorderRadius.circular(4)),
                                               child: const Text('MANDATORY',
@@ -1058,7 +1298,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                       fontSize: 9,
                                                       fontWeight:
                                                           FontWeight.bold,
-                                                      color: Colors.brown)),
+                                                      color: AppTheme.black)),
                                             ),
                                           ],
                                           if (priceControl ==
@@ -1070,7 +1310,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                       horizontal: 5,
                                                       vertical: 1),
                                               decoration: BoxDecoration(
-                                                  color: Colors.purple.shade50,
+                                                  color: AppTheme.white,
                                                   borderRadius:
                                                       BorderRadius.circular(4),
                                                   border: Border.all(
@@ -1123,12 +1363,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         size: 14,
                                         color: isIncluded
                                             ? Colors.white
-                                            : Colors.grey.shade700),
+                                            : AppTheme.black),
                                     selectedColor: AppTheme.primaryGreen,
                                     labelStyle: TextStyle(
                                         color: isIncluded
                                             ? Colors.white
-                                            : Colors.black87,
+                                            : AppTheme.black,
                                         fontWeight: isIncluded
                                             ? FontWeight.bold
                                             : FontWeight.normal),
@@ -1154,12 +1394,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         size: 14,
                                         color: isOptional
                                             ? Colors.white
-                                            : Colors.grey.shade700),
-                                    selectedColor: Colors.teal.shade700,
+                                            : AppTheme.black),
+                                    selectedColor: AppTheme.black,
                                     labelStyle: TextStyle(
                                         color: isOptional
                                             ? Colors.white
-                                            : Colors.black87,
+                                            : AppTheme.black,
                                         fontWeight: isOptional
                                             ? FontWeight.bold
                                             : FontWeight.normal),
@@ -1184,12 +1424,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         size: 14,
                                         color: isCustomerArranged
                                             ? Colors.white
-                                            : Colors.grey.shade700),
-                                    selectedColor: Colors.blue.shade700,
+                                            : AppTheme.black),
+                                    selectedColor: AppTheme.black,
                                     labelStyle: TextStyle(
                                         color: isCustomerArranged
                                             ? Colors.white
-                                            : Colors.black87,
+                                            : AppTheme.black,
                                         fontWeight: isCustomerArranged
                                             ? FontWeight.bold
                                             : FontWeight.normal),
@@ -1214,12 +1454,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         size: 14,
                                         color: isNotOffered
                                             ? Colors.white
-                                            : Colors.grey.shade700),
-                                    selectedColor: Colors.grey.shade700,
+                                            : AppTheme.black),
+                                    selectedColor: AppTheme.black,
                                     labelStyle: TextStyle(
                                         color: isNotOffered
                                             ? Colors.white
-                                            : Colors.black87,
+                                            : AppTheme.black,
                                         fontWeight: isNotOffered
                                             ? FontWeight.bold
                                             : FontWeight.normal),
@@ -1244,10 +1484,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
+                                  color: AppTheme.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: Colors.green.shade200),
+                                  border: Border.all(color: AppTheme.black),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1298,23 +1537,21 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: Colors.purple.shade50,
+                                    color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                        color: Colors.purple.shade200),
+                                    border: Border.all(color: AppTheme.black),
                                   ),
                                   child: Row(
                                     children: [
-                                      Icon(Icons.lock_outline,
-                                          size: 16,
-                                          color: Colors.purple.shade700),
+                                      const Icon(Icons.lock_outline,
+                                          size: 16, color: AppTheme.black),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
                                           'Admin Fixed Price: ₹${adminFixedPrice.toStringAsFixed(2)} added at checkout if selected. Price is locked platform-wide.',
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                               fontSize: 11,
-                                              color: Colors.purple.shade900,
+                                              color: AppTheme.black,
                                               fontWeight: FontWeight.w600),
                                         ),
                                       ),
@@ -1326,10 +1563,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 10, vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: Colors.green.shade50,
+                                    color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                        color: Colors.green.shade200),
+                                    border: Border.all(color: AppTheme.black),
                                   ),
                                   child: const Row(
                                     children: [
@@ -1437,22 +1673,21 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: Colors.blue.shade50,
+                                  color: AppTheme.white,
                                   borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: Colors.blue.shade200),
+                                  border: Border.all(color: AppTheme.black),
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(Icons.info_outline,
-                                        size: 16, color: Colors.blue.shade700),
+                                    const Icon(Icons.info_outline,
+                                        size: 16, color: AppTheme.black),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
                                         'Customer arranges and pays their own third-party $displayName provider directly outside this order. ₹0 vendor charge at checkout.',
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                             fontSize: 11,
-                                            color: Colors.blue.shade900),
+                                            color: AppTheme.black),
                                       ),
                                     ),
                                   ],
@@ -1467,18 +1702,18 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(
-                                    color: Colors.grey.shade100,
+                                    color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(6)),
-                                child: Row(
+                                child: const Row(
                                   children: [
                                     Icon(Icons.remove_circle_outline,
-                                        size: 14, color: Colors.grey.shade600),
-                                    const SizedBox(width: 6),
+                                        size: 14, color: AppTheme.black),
+                                    SizedBox(width: 6),
                                     Text(
                                       'Not offered. This component is excluded from your listing.',
                                       style: TextStyle(
                                           fontSize: 11,
-                                          color: Colors.grey.shade600,
+                                          color: AppTheme.black,
                                           fontStyle: FontStyle.italic),
                                     ),
                                   ],
@@ -1703,7 +1938,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               style: TextStyle(
                                   fontSize: 11,
                                   color:
-                                      isSel ? Colors.white : Colors.black87)),
+                                      isSel ? Colors.white : AppTheme.black)),
                           selected: isSel,
                           selectedColor: AppTheme.primaryGreen,
                           onSelected: (selected) {
@@ -1741,9 +1976,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               style: TextStyle(
                                   fontSize: 11,
                                   color:
-                                      isSel ? Colors.white : Colors.black87)),
+                                      isSel ? Colors.white : AppTheme.black)),
                           selected: isSel,
-                          selectedColor: Colors.teal.shade700,
+                          selectedColor: AppTheme.black,
                           onSelected: (selected) {
                             setModalState(() {
                               if (selected) {
@@ -2076,11 +2311,11 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                          color: Colors.red.shade50,
+                          color: AppTheme.white,
                           borderRadius: BorderRadius.circular(6)),
                       child: Text(dialogError!,
-                          style:
-                              const TextStyle(color: Colors.red, fontSize: 12)),
+                          style: const TextStyle(
+                              color: AppTheme.black, fontSize: 12)),
                     ),
                   TextField(
                       controller: titleCtrl,
@@ -2161,7 +2396,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                                 content: Text('Service updated successfully!'),
-                                backgroundColor: Colors.green),
+                                backgroundColor: AppTheme.successGreen),
                           );
                         }
                         _loadData();
@@ -2206,13 +2441,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
+                  color: AppTheme.white,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.blue.shade200),
+                  border: Border.all(color: AppTheme.black),
                 ),
-                child: Text(
+                child: const Text(
                   'This safely archives the listing. Historical customer orders and past configuration snapshots referencing this service will remain preserved.',
-                  style: TextStyle(fontSize: 12, color: Colors.blue.shade900),
+                  style: TextStyle(fontSize: 12, color: AppTheme.black),
                 ),
               ),
             ],
@@ -2224,7 +2459,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red, foregroundColor: Colors.white),
+                backgroundColor: AppTheme.errorRed,
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: AppTheme.errorRed)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Confirm Deletion'),
           ),
@@ -2239,7 +2476,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
                 content: Text('Listing archived successfully.'),
-                backgroundColor: Colors.green),
+                backgroundColor: AppTheme.warningAmber),
           );
         }
         _loadData();
@@ -2248,7 +2485,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
                 content: Text('Failed to delete listing: $e'),
-                backgroundColor: Colors.red),
+                backgroundColor: AppTheme.errorRed),
           );
         }
       }
@@ -2263,8 +2500,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         return {
           'label': 'Bookable',
           'listing_type': 'appointment_booking',
-          'fg': Colors.teal.shade800,
-          'bg': Colors.teal.shade50,
+          'fg': AppTheme.black,
+          'bg': AppTheme.white,
           'icon': Icons.handyman_outlined,
         };
       case 'direct_enquiry':
@@ -2272,16 +2509,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         return {
           'label': 'Enquiry',
           'listing_type': 'direct_enquiry',
-          'fg': Colors.amber.shade900,
-          'bg': Colors.amber.shade50,
+          'fg': AppTheme.black,
+          'bg': AppTheme.white,
           'icon': Icons.request_quote_outlined,
         };
       case 'rental':
         return {
           'label': 'Rental',
           'listing_type': 'rental',
-          'fg': Colors.indigo.shade800,
-          'bg': Colors.indigo.shade50,
+          'fg': AppTheme.black,
+          'bg': AppTheme.white,
           'icon': Icons.vpn_key_outlined,
         };
       case 'product_installation':
@@ -2289,16 +2526,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         return {
           'label': 'Product + Setup',
           'listing_type': 'product_installation',
-          'fg': Colors.purple.shade800,
-          'bg': Colors.purple.shade50,
+          'fg': AppTheme.black,
+          'bg': AppTheme.white,
           'icon': Icons.build_circle_outlined,
         };
       default:
         return {
           'label': 'Product',
           'listing_type': 'direct_order',
-          'fg': Colors.green.shade800,
-          'bg': Colors.green.shade50,
+          'fg': AppTheme.black,
+          'bg': AppTheme.white,
           'icon': Icons.inventory_2_outlined,
         };
     }
@@ -2360,7 +2597,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         const SnackBar(
           content: Text(
               'No approved Main Services found. Please get at least one Main Service approved first.'),
-          backgroundColor: Colors.orange,
+          backgroundColor: AppTheme.warningAmber,
         ),
       );
       return;
@@ -2401,7 +2638,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         const SnackBar(
           content: Text(
               'No actual services or products available. Please ask Admin to configure services in the Catalog.'),
-          backgroundColor: Colors.orange,
+          backgroundColor: AppTheme.warningAmber,
         ),
       );
       return;
@@ -2566,11 +2803,11 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         padding: const EdgeInsets.all(8),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                            color: Colors.red.shade50,
+                            color: AppTheme.white,
                             borderRadius: BorderRadius.circular(6)),
                         child: Text(dialogError!,
                             style: const TextStyle(
-                                color: Colors.red, fontSize: 12)),
+                                color: AppTheme.black, fontSize: 12)),
                       ),
 
                     // 1. Select Admin-Listed Actual Service via Parent-Child Hierarchy Tree
@@ -2591,9 +2828,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     Container(
                       constraints: const BoxConstraints(maxHeight: 220),
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade50,
+                        color: AppTheme.white,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300),
+                        border: Border.all(color: AppTheme.black),
                       ),
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(
@@ -2710,14 +2947,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                         decoration: BoxDecoration(
                                           color: isSelected
                                               ? AppTheme.primaryGreenLight
-                                                  .withValues(alpha: 0.45)
                                               : Colors.transparent,
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           border: isSelected
                                               ? Border.all(
-                                                  color: AppTheme.primaryGreen
-                                                      .withValues(alpha: 0.6))
+                                                  color: AppTheme.primaryGreen)
                                               : null,
                                         ),
                                         child: Row(
@@ -2743,7 +2978,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                         : Icons
                                                             .keyboard_arrow_right,
                                                     size: 16,
-                                                    color: Colors.grey.shade700,
+                                                    color: AppTheme.black,
                                                   ),
                                                 ),
                                               )
@@ -2763,8 +2998,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                               color: isActual
                                                   ? (isSelected
                                                       ? AppTheme.primaryGreen
-                                                      : Colors.grey.shade600)
-                                                  : Colors.amber.shade800,
+                                                      : AppTheme.black)
+                                                  : AppTheme.black,
                                             ),
                                             const SizedBox(width: 8),
                                             Expanded(
@@ -2779,7 +3014,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                       : FontWeight.w600,
                                                   color: isActual
                                                       ? AppTheme.textPrimary
-                                                      : Colors.grey.shade800,
+                                                      : AppTheme.black,
                                                 ),
                                                 overflow: TextOverflow.ellipsis,
                                               ),
@@ -2793,7 +3028,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                               decoration: BoxDecoration(
                                                 color: isActual
                                                     ? (meta['bg'] as Color)
-                                                    : Colors.grey.shade200,
+                                                    : AppTheme.white,
                                                 borderRadius:
                                                     BorderRadius.circular(10),
                                               ),
@@ -2808,7 +3043,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                   fontWeight: FontWeight.bold,
                                                   color: isActual
                                                       ? (meta['fg'] as Color)
-                                                      : Colors.grey.shade700,
+                                                      : AppTheme.black,
                                                 ),
                                               ),
                                             ),
@@ -2842,9 +3077,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         decoration: BoxDecoration(
                           color: meta['bg'] as Color,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                              color: (meta['fg'] as Color)
-                                  .withValues(alpha: 0.25)),
+                          border: Border.all(color: (meta['fg'] as Color)),
                         ),
                         child: Row(
                           children: [
@@ -2953,9 +3186,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
+                          color: AppTheme.white,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(color: AppTheme.black),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2996,7 +3229,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   'No extra modular components mapped by Admin for this service.',
                                   style: TextStyle(
                                       fontSize: 12,
-                                      color: Colors.grey,
+                                      color: AppTheme.black,
                                       fontStyle: FontStyle.italic),
                                 ),
                               )
@@ -3100,13 +3333,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                   decoration: BoxDecoration(
                                     color: isEnabled
                                         ? Colors.white
-                                        : Colors.grey.shade100,
+                                        : AppTheme.white,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: isEnabled
                                           ? AppTheme.primaryGreen
-                                              .withValues(alpha: 0.6)
-                                          : Colors.grey.shade300,
+                                          : AppTheme.black,
                                     ),
                                   ),
                                   child: Column(
@@ -3123,7 +3355,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                 fontSize: 12.5,
                                                 color: isEnabled
                                                     ? AppTheme.textPrimary
-                                                    : Colors.grey,
+                                                    : AppTheme.black,
                                               ),
                                             ),
                                           ),
@@ -3132,8 +3364,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                 horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
                                               color: isAdminFixed
-                                                  ? Colors.blue.shade50
-                                                  : Colors.grey.shade200,
+                                                  ? AppTheme.white
+                                                  : AppTheme.white,
                                               borderRadius:
                                                   BorderRadius.circular(4),
                                             ),
@@ -3145,8 +3377,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                 fontSize: 9.5,
                                                 fontWeight: FontWeight.bold,
                                                 color: isAdminFixed
-                                                    ? Colors.blue.shade800
-                                                    : Colors.grey.shade700,
+                                                    ? AppTheme.black
+                                                    : AppTheme.black,
                                               ),
                                             ),
                                           ),
@@ -3158,13 +3390,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                                       horizontal: 6,
                                                       vertical: 2),
                                               decoration: BoxDecoration(
-                                                  color: Colors.red.shade50,
+                                                  color: AppTheme.white,
                                                   borderRadius:
                                                       BorderRadius.circular(4)),
                                               child: const Text('Mandatory',
                                                   style: TextStyle(
                                                       fontSize: 9.5,
-                                                      color: Colors.red,
+                                                      color: AppTheme.black,
                                                       fontWeight:
                                                           FontWeight.bold)),
                                             ),
@@ -3375,7 +3607,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               SnackBar(
                                   content: Text(
                                       'Listing "$fullTitle" published successfully!'),
-                                  backgroundColor: Colors.green),
+                                  backgroundColor: AppTheme.successGreen),
                             );
                           }
                           _loadData();
@@ -3466,20 +3698,21 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.amber.shade50,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.amber.shade200),
+                      border: Border.all(color: AppTheme.black),
                     ),
                     child: const Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(Icons.info_outline,
-                            color: Colors.orange, size: 20),
+                            color: AppTheme.black, size: 20),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Notice: Price changes require Admin approval. Your current live customer price (₹) remains active until reviewed and approved.',
-                            style: TextStyle(fontSize: 12, color: Colors.brown),
+                            style:
+                                TextStyle(fontSize: 12, color: AppTheme.black),
                           ),
                         ),
                       ],
@@ -3671,7 +3904,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         const SnackBar(
           content: Text(
               'You need an approved Main Service before creating custom category groups.'),
-          backgroundColor: Colors.orange,
+          backgroundColor: AppTheme.warningAmber,
         ),
       );
       return;
@@ -3741,12 +3974,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     padding: const EdgeInsets.all(8),
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
-                      color: Colors.red.shade50,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(dialogError!,
-                        style:
-                            const TextStyle(color: Colors.red, fontSize: 12)),
+                        style: const TextStyle(
+                            color: AppTheme.black, fontSize: 12)),
                   ),
                 ],
                 DropdownButtonFormField<String?>(
@@ -3866,8 +4099,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   @override
   Widget build(BuildContext context) {
     final serviceName = widget.service != null
-        ? (widget.service!['name']?.toString() ?? 'Service')
-        : 'All Services';
+        ? (widget.service!['name']?.toString() ?? 'Category')
+        : 'All Categories';
     final isServiceInactive =
         widget.service != null && widget.service!['is_active'] == false;
     final visibleListings = _filteredListings;
@@ -3904,7 +4137,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Manage Products & Pricing',
+                              'My Products & Services',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -3916,14 +4149,14 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                             const SizedBox(height: 1),
                             Text(
                               isServiceInactive
-                                  ? 'Service Status: Inactive (Disabled by Admin)'
-                                  : 'Active Service: $serviceName • Qualified Vendor',
+                                  ? 'Category Inactive (Disabled by Admin)'
+                                  : serviceName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: isServiceInactive
-                                    ? Colors.red
+                                    ? AppTheme.black
                                     : AppTheme.textSecondary,
                                 fontWeight: isServiceInactive
                                     ? FontWeight.bold
@@ -3942,6 +4175,22 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     children: [
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.infoBlue,
+                          side: const BorderSide(color: AppTheme.infoBorder),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.lightbulb_outline_rounded,
+                            size: 15),
+                        label: const Text('My Proposals',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w600)),
+                        onPressed: _showMyProposalsDialog,
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
                           foregroundColor: AppTheme.primaryGreenDark,
                           side: const BorderSide(color: AppTheme.primaryGreen),
                           padding: const EdgeInsets.symmetric(
@@ -3949,40 +4198,41 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        icon: const Icon(Icons.account_tree_outlined, size: 15),
-                        label: const Text('My Categories',
+                        icon: const Icon(Icons.folder_outlined, size: 15),
+                        label: const Text('My Folders',
                             style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.w600)),
                         onPressed: _openVendorCategoryManager,
                       ),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isServiceInactive
-                              ? Colors.grey
-                              : AppTheme.primaryGreen,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 11, vertical: 7),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      if (_listings.isNotEmpty)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isServiceInactive
+                                ? AppTheme.black
+                                : AppTheme.primaryGreen,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 11, vertical: 7),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.add, size: 15),
+                          label: const Text('Add Item',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w700)),
+                          onPressed: isServiceInactive
+                              ? () {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                          'Cannot add items: This category is currently inactive on the platform.'),
+                                      backgroundColor: AppTheme.warningAmber,
+                                    ),
+                                  );
+                                }
+                              : _showCreateVendorListingDialog,
                         ),
-                        icon: const Icon(Icons.add, size: 15),
-                        label: const Text('Add Listing',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w700)),
-                        onPressed: isServiceInactive
-                            ? () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                        'Cannot add listings: This service is currently inactive on the platform.'),
-                                    backgroundColor: Colors.orange,
-                                  ),
-                                );
-                              }
-                            : _showCreateVendorListingDialog,
-                      ),
                     ],
                   );
 
@@ -4015,49 +4265,47 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               ),
               const SizedBox(height: 10),
 
-              // Compact Status Filter Pills
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final tab in const [
-                    {'key': 'all', 'label': 'All'},
-                    {'key': 'approved', 'label': 'Live'},
-                    {'key': 'pending', 'label': 'Pending Review'},
-                    {'key': 'needs_action', 'label': 'Needs Action'},
-                    {'key': 'draft', 'label': 'Drafts'},
-                  ])
-                    ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      label: Text(
-                        '${tab['label']} (${_countForStatus(tab['key']!)})',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: _statusFilter == tab['key']
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: _statusFilter == tab['key']
-                              ? AppTheme.primaryGreenDark
-                              : AppTheme.textPrimary,
+              // Compact Status Filter Pills (hidden when vendor has 0 items)
+              if (_listings.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tab in const [
+                      {'key': 'all', 'label': 'All'},
+                      {'key': 'approved', 'label': 'Live'},
+                      {'key': 'pending', 'label': 'Waiting Approval'},
+                      {'key': 'needs_action', 'label': 'Needs Changes'},
+                      {'key': 'draft', 'label': 'Drafts'},
+                    ])
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        label: Text(
+                          '${tab['label']} (${_countForStatus(tab['key']!)})',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _statusFilter == tab['key']
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: _statusFilter == tab['key']
+                                ? AppTheme.white
+                                : AppTheme.black,
+                          ),
                         ),
+                        selected: _statusFilter == tab['key'],
+                        selectedColor: AppTheme.black,
+                        checkmarkColor: AppTheme.white,
+                        backgroundColor: AppTheme.white,
+                        side: const BorderSide(color: AppTheme.black),
+                        onSelected: (_) =>
+                            setState(() => _statusFilter = tab['key']!),
                       ),
-                      selected: _statusFilter == tab['key'],
-                      selectedColor: AppTheme.primaryGreenLight,
-                      backgroundColor: AppTheme.surfaceWhite,
-                      side: BorderSide(
-                        color: _statusFilter == tab['key']
-                            ? AppTheme.primaryGreen
-                            : AppTheme.borderSubtle,
-                      ),
-                      onSelected: (_) =>
-                          setState(() => _statusFilter = tab['key']!),
-                    ),
-                ],
-              ),
-              // Vendor Category Group Filter Bar
-              if (_vendorCategories.isNotEmpty) ...[
+                  ],
+                ),
+              // Vendor Store Folder Filter Bar
+              if (_listings.isNotEmpty && _vendorCategories.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -4067,11 +4315,18 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        label: const Text('All Groups',
-                            style: TextStyle(fontSize: 11.5)),
+                        label: Text('All Folders',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: _vendorCategoryFilter == null
+                                  ? AppTheme.white
+                                  : AppTheme.black,
+                            )),
                         selected: _vendorCategoryFilter == null,
-                        selectedColor: AppTheme.primaryGreenLight,
-                        backgroundColor: AppTheme.surfaceWhite,
+                        selectedColor: AppTheme.black,
+                        checkmarkColor: AppTheme.white,
+                        backgroundColor: AppTheme.white,
+                        side: const BorderSide(color: AppTheme.black),
                         onSelected: (_) =>
                             setState(() => _vendorCategoryFilter = null),
                       ),
@@ -4089,10 +4344,17 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                 opt.isActive
                                     ? opt.path
                                     : '${opt.path} (Archived)',
-                                style: const TextStyle(fontSize: 11.5)),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: _vendorCategoryFilter == opt.id
+                                      ? AppTheme.white
+                                      : AppTheme.black,
+                                )),
                             selected: _vendorCategoryFilter == opt.id,
-                            selectedColor: AppTheme.primaryGreenLight,
-                            backgroundColor: AppTheme.surfaceWhite,
+                            selectedColor: AppTheme.black,
+                            checkmarkColor: AppTheme.white,
+                            backgroundColor: AppTheme.white,
+                            side: const BorderSide(color: AppTheme.black),
                             onSelected: (_) => setState(() =>
                                 _vendorCategoryFilter =
                                     _vendorCategoryFilter == opt.id
@@ -4105,11 +4367,18 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         visualDensity: VisualDensity.compact,
                         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        label: const Text('Ungrouped',
-                            style: TextStyle(fontSize: 11.5)),
+                        label: Text('No Folder',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: _vendorCategoryFilter == '__ungrouped__'
+                                  ? AppTheme.white
+                                  : AppTheme.black,
+                            )),
                         selected: _vendorCategoryFilter == '__ungrouped__',
-                        selectedColor: AppTheme.primaryGreenLight,
-                        backgroundColor: AppTheme.surfaceWhite,
+                        selectedColor: AppTheme.black,
+                        checkmarkColor: AppTheme.white,
+                        backgroundColor: AppTheme.white,
+                        side: const BorderSide(color: AppTheme.black),
                         onSelected: (_) => setState(() =>
                             _vendorCategoryFilter =
                                 _vendorCategoryFilter == '__ungrouped__'
@@ -4131,48 +4400,69 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               else if (_error != null)
                 Center(
                     child: Text('Error: $_error',
-                        style: const TextStyle(color: Colors.red)))
+                        style: const TextStyle(color: AppTheme.black)))
               else if (visibleListings.isEmpty)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(40),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.white,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300),
+                    border: Border.all(color: AppTheme.black),
                   ),
                   child: Column(
                     children: [
                       const Icon(Icons.inventory_2_outlined,
-                          size: 48, color: Colors.grey),
+                          size: 48, color: AppTheme.black),
                       const SizedBox(height: 12),
                       Text(
                         _listings.isEmpty
-                            ? 'No products or services listed yet'
-                            : 'No listings match this status filter',
+                            ? 'No products or services yet'
+                            : 'No items match this filter',
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         _listings.isEmpty
-                            ? 'Click "Add Listing" to publish products with prices, units, and minimum order quantities.'
-                            : 'Switch filter tabs above or add a new listing.',
+                            ? 'Add your first product or service to start receiving customer orders.'
+                            : 'Switch filter tabs above or add a new item.',
                         textAlign: TextAlign.center,
-                        style:
-                            const TextStyle(color: Colors.grey, fontSize: 13),
+                        style: const TextStyle(
+                            color: AppTheme.black, fontSize: 13),
                       ),
                       const SizedBox(height: 16),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryGreen),
-                        icon: const Icon(Icons.add, color: Colors.white),
+                          backgroundColor: isServiceInactive
+                              ? AppTheme.white
+                              : AppTheme.black,
+                          foregroundColor: isServiceInactive
+                              ? AppTheme.black
+                              : AppTheme.white,
+                          side: const BorderSide(color: AppTheme.black),
+                        ),
+                        icon: Icon(Icons.add,
+                            color: isServiceInactive
+                                ? AppTheme.black
+                                : AppTheme.white),
                         label: Text(
-                            _listings.isEmpty
-                                ? 'Add First Listing'
-                                : 'Add Listing',
-                            style: const TextStyle(color: Colors.white)),
-                        onPressed: _showCreateVendorListingDialog,
+                            _listings.isEmpty ? 'Add First Item' : 'Add Item',
+                            style: TextStyle(
+                                color: isServiceInactive
+                                    ? AppTheme.black
+                                    : AppTheme.white)),
+                        onPressed: isServiceInactive
+                            ? () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        'Cannot add items: This category is currently inactive on the platform.'),
+                                    backgroundColor: AppTheme.warningAmber,
+                                  ),
+                                );
+                              }
+                            : _showCreateVendorListingDialog,
                       ),
                     ],
                   ),
@@ -4269,7 +4559,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         const SnackBar(
                           content: Text(
                               'Cannot add listings: This service is currently inactive on the platform.'),
-                          backgroundColor: Colors.orange,
+                          backgroundColor: AppTheme.warningAmber,
                         ),
                       );
                     }
@@ -4311,11 +4601,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               },
             ),
           ],
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadData,
-          ),
         ],
       ),
       body: bodyContent,
@@ -4360,17 +4645,21 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final transFee = item['transportation_fee'];
     final images = item['images'] is List ? (item['images'] as List) : const [];
 
-    final Color statusBg;
-    final Color statusFg;
+    Color statusBg = AppTheme.warningBg;
+    Color statusFg = AppTheme.warningAmber;
+    Color statusBorder = AppTheme.warningBorder;
     if (approval == 'approved') {
-      statusBg = AppTheme.primaryGreenLight;
-      statusFg = AppTheme.primaryGreenDark;
-    } else if (approval == 'rejected') {
-      statusBg = const Color(0xFFFFEBE6);
+      statusBg = AppTheme.successBg;
+      statusFg = AppTheme.successGreen;
+      statusBorder = AppTheme.successBorder;
+    } else if (approval == 'rejected' || approval == 'changes_requested') {
+      statusBg = AppTheme.errorBg;
       statusFg = AppTheme.errorRed;
-    } else {
-      statusBg = Colors.amber.shade100;
-      statusFg = Colors.amber.shade900;
+      statusBorder = AppTheme.errorBorder;
+    } else if (approval == 'draft') {
+      statusBg = AppTheme.purpleBg;
+      statusFg = AppTheme.purpleAccent;
+      statusBorder = AppTheme.borderSubtle;
     }
 
     final typeLabel =
@@ -4410,7 +4699,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
+                  color: AppTheme.black,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
@@ -4430,10 +4719,11 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: AppTheme.primaryGreenLight.withValues(alpha: 0.6),
+          color: AppTheme.surfaceMuted,
           borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppTheme.borderSubtle),
         ),
-        child: Icon(typeIcon, size: 20, color: AppTheme.primaryGreenDark),
+        child: Icon(typeIcon, size: 20, color: AppTheme.textSecondary),
       );
     }
 
@@ -4535,7 +4825,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: statusBg,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: statusBorder),
                           ),
                           child: Text(
                             approval.toUpperCase(),
@@ -4643,8 +4934,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               color: AppTheme.primaryGreenLight,
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
-                                color: AppTheme.primaryGreen
-                                    .withValues(alpha: 0.35),
+                                color: AppTheme.black,
                               ),
                             ),
                             child: Row(
@@ -4696,15 +4986,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               decoration: BoxDecoration(
-                color: approval == 'rejected'
-                    ? const Color(0xFFFFEBE6)
-                    : Colors.orange.shade50,
+                color: AppTheme.errorBg,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: approval == 'rejected'
-                      ? Colors.red.shade200
-                      : Colors.orange.shade300,
-                ),
+                border: Border.all(color: AppTheme.errorBorder),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -4714,19 +4998,15 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         ? Icons.error_outline
                         : Icons.edit_note,
                     size: 14,
-                    color: approval == 'rejected'
-                        ? AppTheme.errorRed
-                        : Colors.orange.shade900,
+                    color: AppTheme.black,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'Admin Review Notes: ${item['review_notes']}',
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 11.5,
-                        color: approval == 'rejected'
-                            ? AppTheme.errorRed
-                            : Colors.orange.shade900,
+                        color: AppTheme.black,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -4743,13 +5023,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
+                color: AppTheme.errorBg,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.orange.shade200),
+                border: Border.all(color: AppTheme.errorBorder),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.update, color: Colors.deepOrange, size: 14),
+                  const Icon(Icons.update, color: AppTheme.black, size: 14),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -4759,7 +5039,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: Colors.deepOrange,
+                        color: AppTheme.black,
                       ),
                     ),
                   ),
@@ -4785,7 +5065,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         label: approval == 'draft'
                             ? 'Continue Draft'
                             : 'Edit & Resubmit',
-                        color: AppTheme.primaryGreen,
+                        color: AppTheme.warningAmber,
                         bold: true,
                         onPressed: () =>
                             _openCreateListingScreen(existingListing: item),
@@ -4793,32 +5073,32 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     compactAction(
                       icon: Icons.edit_note_rounded,
                       label: 'Edit',
-                      color: AppTheme.primaryGreenDark,
+                      color: AppTheme.infoBlue,
                       onPressed: () => _showDirectEditListingDialog(item),
                     ),
                     compactAction(
                       icon: Icons.photo_library_outlined,
                       label: 'Images',
-                      color: AppTheme.textSecondary,
+                      color: AppTheme.tealAccent,
                       onPressed: () => _showManageListingImagesDialog(item),
                     ),
                     compactAction(
                       icon: Icons.account_tree_outlined,
                       label: 'Assign Group',
-                      color: AppTheme.primaryGreenDark,
+                      color: AppTheme.purpleAccent,
                       onPressed: () => _showAssignVendorCategoryDialog(item),
                     ),
                     compactAction(
                       icon: Icons.currency_rupee_rounded,
                       label: 'Price',
-                      color: AppTheme.textSecondary,
+                      color: AppTheme.successGreen,
                       onPressed: () => _showPriceUpdateDialog(item),
                     ),
                     if (isBookableOrHybrid)
                       compactAction(
                         icon: Icons.extension_outlined,
                         label: 'Components',
-                        color: AppTheme.primaryGreenDark,
+                        color: AppTheme.infoBlue,
                         onPressed: () async {
                           final catId = item['category_id']?.toString() ??
                               (widget.service?['id']?.toString() ?? '');

@@ -102,7 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: BoxDecoration(
                           color: AdminTheme.errorBg,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AdminTheme.error.withValues(alpha: 0.3)),
+                          border: Border.all(color: AdminTheme.errorBorder),
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -210,7 +210,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(Icons.shield_outlined, size: 14, color: Colors.green),
+                        Icon(Icons.shield_outlined, size: 14, color: AdminTheme.success),
                         SizedBox(width: 6),
                         Text(
                           'Strict Role-Based Admin Authorization',

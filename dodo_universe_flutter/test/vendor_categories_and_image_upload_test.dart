@@ -262,7 +262,7 @@ void main() {
     expect(find.text('Choose from Gallery'), findsOneWidget);
     expect(find.text('Take Photo'), findsOneWidget);
     expect(find.text('Add Image URL'), findsNothing);
-    expect(find.text('My Catalogue Group (Optional)'), findsOneWidget);
+    expect(find.text('Store Folder (Optional)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -292,20 +292,20 @@ void main() {
     expect(find.text('Standard Bricks'), findsOneWidget);
 
     // Attempting to delete Red Bricks (which has child Standard Bricks) shows protection alert
-    await tester.tap(find.byTooltip('Delete Group').first);
+    await tester.tap(find.byTooltip('Delete Folder').first);
     await tester.pumpAndSettle();
-    expect(find.text('Cannot Delete Parent Group'), findsOneWidget);
+    expect(find.text('Cannot Delete Parent Folder'), findsOneWidget);
     await tester.tap(find.text('Got it'));
     await tester.pumpAndSettle();
 
-    // Create a new Root Group
-    await tester.tap(find.text('Add Root Group'));
+    // Create a new Folder
+    await tester.tap(find.text('New Folder'));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.widgetWithText(TextField, 'Group Name *'),
+      find.widgetWithText(TextField, 'Folder Name *'),
       'Fly Ash Bricks',
     );
-    await tester.tap(find.text('Create Group'));
+    await tester.tap(find.text('Create Folder'));
     await tester.pumpAndSettle();
 
     expect(find.text('Fly Ash Bricks'), findsOneWidget);
@@ -329,7 +329,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('My Categories'), findsOneWidget);
+    expect(find.text('My Folders'), findsOneWidget);
     expect(find.text('Red Bricks › Standard Bricks'), findsAtLeastNWidgets(1));
     expect(find.text('Assign Group'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -428,18 +428,17 @@ void main() {
     await tester.pumpAndSettle();
 
     // Archive parent Red Bricks -> must show parent archive warning with child + listing counts
-    await tester.tap(find.byTooltip('Archive Group').first);
+    await tester.tap(find.byTooltip('Archive Folder').first);
     await tester.pumpAndSettle();
     expect(find.text('Archive "Red Bricks"?'), findsOneWidget);
-    expect(find.textContaining('1 nested subgroup'), findsOneWidget);
-    expect(find.textContaining('1 assigned listing'), findsOneWidget);
+    expect(find.textContaining('1 sub-folder'), findsOneWidget);
+    expect(find.textContaining('1 item'), findsOneWidget);
     expect(
-      find.textContaining(
-          'No categories, listings, or historical orders will be deleted'),
+      find.textContaining('No folders, items, or past orders will be deleted'),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Archive Category'));
+    await tester.tap(find.text('Archive Folder'));
     await tester.pumpAndSettle();
 
     // Switch to Archived filter -> Red Bricks appears with Restore button
@@ -455,8 +454,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Red Bricks'), findsOneWidget);
 
-    // Tap Add Listing on a category node -> fires callback with that category
-    await tester.tap(find.text('Add Listing').first);
+    // Tap Add Item on a folder node -> fires callback with that folder
+    await tester.tap(find.text('Add Item').first);
     await tester.pumpAndSettle();
     expect(addListingTarget?.id, 'vc-red');
   });
@@ -541,6 +540,6 @@ void main() {
       find.text('Red Bricks › Standard Bricks › Grade A 9-inch'),
       findsNothing,
     );
-    expect(find.text('Direct (No custom group)'), findsOneWidget);
+    expect(find.text('None (Show directly under category)'), findsOneWidget);
   });
 }

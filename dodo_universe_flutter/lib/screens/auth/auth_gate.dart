@@ -8,7 +8,6 @@ import '../../core/supabase/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../home_screen.dart';
 import 'verify_email_screen.dart';
-import 'welcome_screen.dart';
 
 /// App authentication gate: Root entry point for DODO Universe.
 ///
@@ -240,11 +239,19 @@ class _AuthGateState extends State<AuthGate> {
 
     final user = _currentUser;
     if (user == null) {
-      return WelcomeScreen(authService: _auth);
+      // Guest browsing mode: allow visitors to explore services, categories,
+      // and vendors immediately and prompt login only on protected actions.
+      return HomeScreen(
+        key: const ValueKey<String>('guest_home'),
+        authService: _auth,
+      );
     }
 
     if (_isTrustedComplete) {
-      return HomeScreen(authService: _auth);
+      return HomeScreen(
+        key: ValueKey<String>('auth_home_${user.id}'),
+        authService: _auth,
+      );
     }
 
     // Incomplete registration: resume email verification

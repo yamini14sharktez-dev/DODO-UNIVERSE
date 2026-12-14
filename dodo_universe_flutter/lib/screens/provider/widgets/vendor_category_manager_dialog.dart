@@ -102,7 +102,7 @@ class _VendorCategoryManagerDialogState
   }) async {
     final mainId = _selectedMainServiceId ?? '';
     if (mainId.isEmpty) {
-      setState(() => _error = 'Please select an approved Main Service first.');
+      setState(() => _error = 'Please select a Category first.');
       return;
     }
 
@@ -198,11 +198,11 @@ class _VendorCategoryManagerDialogState
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Cannot Delete Parent Group'),
+          title: const Text('Cannot Delete Parent Folder'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Text(
-              '"${node.name}" still has $childCnt nested subgroup${childCnt == 1 ? '' : 's'}. Move or delete its subgroups first so nested items are not lost.',
+              '"${node.name}" still has $childCnt sub-folder${childCnt == 1 ? '' : 's'}. Move or delete its sub-folders first so nested items are not lost.',
             ),
           ),
           actions: [
@@ -225,8 +225,8 @@ class _VendorCategoryManagerDialogState
           constraints: const BoxConstraints(maxWidth: 420),
           child: Text(
             assignedCnt > 0
-                ? '$assignedCnt listing${assignedCnt == 1 ? '' : 's'} currently use this group. Deleting the group will NOT delete those listings — they will safely become ungrouped.'
-                : 'This category group has no subgroups or listings and will be removed.',
+                ? '$assignedCnt item${assignedCnt == 1 ? '' : 's'} currently use this folder. Deleting the folder will NOT delete those items — they will safely show directly under the category.'
+                : 'This folder has no sub-folders or items and will be removed.',
           ),
         ),
         actions: [
@@ -236,11 +236,12 @@ class _VendorCategoryManagerDialogState
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: AppTheme.white,
+              side: const BorderSide(color: AppTheme.errorRed),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete Group'),
+            child: const Text('Delete Folder'),
           ),
         ],
       ),
@@ -296,30 +297,30 @@ class _VendorCategoryManagerDialogState
                     padding: const EdgeInsets.all(10),
                     margin: const EdgeInsets.only(bottom: 10),
                     decoration: BoxDecoration(
-                      color: Colors.amber.shade50,
+                      color: AppTheme.white,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.amber.shade300),
+                      border: Border.all(color: AppTheme.black, width: 1.5),
                     ),
                     child: Text(
                       [
                         'Warning:',
                         if (descendantCount > 0)
-                          '$descendantCount nested subgroup${descendantCount == 1 ? '' : 's'}',
+                          '$descendantCount sub-folder${descendantCount == 1 ? '' : 's'}',
                         if (descendantCount > 0 && affectedListings > 0) 'and',
                         if (affectedListings > 0)
-                          '$affectedListings assigned listing${affectedListings == 1 ? '' : 's'}',
-                        'belong under "${node.name}". Archiving a parent category hides its descendants and their category grouping from customers.',
+                          '$affectedListings item${affectedListings == 1 ? '' : 's'}',
+                        'belong under "${node.name}". Archiving a parent folder hides its sub-folders and folder grouping from customers.',
                       ].join(' '),
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: Colors.amber.shade900,
+                        color: AppTheme.black,
                       ),
                     ),
                   ),
                 ],
                 const Text(
-                  'No categories, listings, or historical orders will be deleted. You can restore this category anytime from the Archived filter.',
+                  'No folders, items, or past orders will be deleted. You can restore this folder anytime from the Archived tab.',
                   style:
                       TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
                 ),
@@ -333,11 +334,12 @@ class _VendorCategoryManagerDialogState
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber.shade800,
-                foregroundColor: Colors.white,
+                backgroundColor: AppTheme.warningAmber,
+                foregroundColor: AppTheme.white,
+                side: const BorderSide(color: AppTheme.warningAmber),
               ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Archive Category'),
+              child: const Text('Archive Folder'),
             ),
           ],
         ),
@@ -397,11 +399,11 @@ class _VendorCategoryManagerDialogState
     return AlertDialog(
       title: const Row(
         children: [
-          Icon(Icons.account_tree_outlined, color: AppTheme.primaryGreen),
+          Icon(Icons.folder_outlined, color: AppTheme.primaryGreen),
           SizedBox(width: 8),
           Expanded(
             child: Text(
-              'My Catalogue Categories',
+              'My Store Folders',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
           ),
@@ -415,7 +417,7 @@ class _VendorCategoryManagerDialogState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Organise your products and services into custom groups and unlimited nested subgroups under your approved Admin Main Services.',
+                'Group similar items together so customers can browse your shop easily (optional).',
                 style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
               ),
               const SizedBox(height: 12),
@@ -430,7 +432,7 @@ class _VendorCategoryManagerDialogState
                       initialValue: _selectedMainServiceId,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Approved Main Service',
+                        labelText: 'Category',
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -438,7 +440,7 @@ class _VendorCategoryManagerDialogState
                           .map((ms) => DropdownMenuItem<String>(
                                 value: ms['id']?.toString(),
                                 child: Text(
-                                  ms['name']?.toString() ?? 'Service',
+                                  ms['name']?.toString() ?? 'Category',
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ))
@@ -457,55 +459,81 @@ class _VendorCategoryManagerDialogState
                       foregroundColor: Colors.white,
                     ),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Root Group'),
+                    label: const Text('New Folder'),
                     onPressed: _busy ? null : () => _openCreateOrEditModal(),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  ChoiceChip(
-                    label: Text('Active ($activeCount)',
-                        style: const TextStyle(fontSize: 12)),
-                    selected: _visibilityFilter == 'active',
-                    selectedColor: AppTheme.primaryGreenLight,
-                    onSelected: (_) =>
-                        setState(() => _visibilityFilter = 'active'),
-                  ),
-                  ChoiceChip(
-                    label: Text('Archived ($archivedCount)',
-                        style: const TextStyle(fontSize: 12)),
-                    selected: _visibilityFilter == 'archived',
-                    selectedColor: Colors.amber.shade100,
-                    onSelected: (_) =>
-                        setState(() => _visibilityFilter = 'archived'),
-                  ),
-                  ChoiceChip(
-                    label: Text('All (${allOptions.length})',
-                        style: const TextStyle(fontSize: 12)),
-                    selected: _visibilityFilter == 'all',
-                    selectedColor: AppTheme.primaryGreenLight,
-                    onSelected: (_) =>
-                        setState(() => _visibilityFilter = 'all'),
-                  ),
-                ],
-              ),
+              if (allOptions.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text('Active ($activeCount)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _visibilityFilter == 'active'
+                                ? AppTheme.white
+                                : AppTheme.black,
+                          )),
+                      selected: _visibilityFilter == 'active',
+                      backgroundColor: AppTheme.white,
+                      selectedColor: AppTheme.black,
+                      checkmarkColor: AppTheme.white,
+                      side: const BorderSide(color: AppTheme.black),
+                      onSelected: (_) =>
+                          setState(() => _visibilityFilter = 'active'),
+                    ),
+                    ChoiceChip(
+                      label: Text('Archived ($archivedCount)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _visibilityFilter == 'archived'
+                                ? AppTheme.white
+                                : AppTheme.black,
+                          )),
+                      selected: _visibilityFilter == 'archived',
+                      backgroundColor: AppTheme.white,
+                      selectedColor: AppTheme.black,
+                      checkmarkColor: AppTheme.white,
+                      side: const BorderSide(color: AppTheme.black),
+                      onSelected: (_) =>
+                          setState(() => _visibilityFilter = 'archived'),
+                    ),
+                    ChoiceChip(
+                      label: Text('All (${allOptions.length})',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _visibilityFilter == 'all'
+                                ? AppTheme.white
+                                : AppTheme.black,
+                          )),
+                      selected: _visibilityFilter == 'all',
+                      backgroundColor: AppTheme.white,
+                      selectedColor: AppTheme.black,
+                      checkmarkColor: AppTheme.white,
+                      side: const BorderSide(color: AppTheme.black),
+                      onSelected: (_) =>
+                          setState(() => _visibilityFilter = 'all'),
+                    ),
+                  ],
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppTheme.white,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.shade200),
+                    border: Border.all(color: AppTheme.black, width: 1.5),
                   ),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
                   ),
                 ),
               ],
@@ -528,13 +556,13 @@ class _VendorCategoryManagerDialogState
                                         ? Icons.archive_outlined
                                         : Icons.folder_open_outlined,
                                     size: 42,
-                                    color: Colors.grey,
+                                    color: AppTheme.black,
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
                                     _visibilityFilter == 'archived'
-                                        ? 'No archived categories'
-                                        : 'No custom categories created yet',
+                                        ? 'No archived folders'
+                                        : 'No folders yet',
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14),
@@ -542,8 +570,8 @@ class _VendorCategoryManagerDialogState
                                   const SizedBox(height: 4),
                                   Text(
                                     _visibilityFilter == 'archived'
-                                        ? 'Archived categories remain saved here and can be restored anytime.'
-                                        : 'Your listings currently display directly under this service. Add custom groups anytime to organise them.',
+                                        ? 'Archived folders stay saved here and can be restored anytime.'
+                                        : 'Your items will show directly under this category. Add folders anytime to organise them.',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                         fontSize: 12,
@@ -573,15 +601,11 @@ class _VendorCategoryManagerDialogState
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 10),
                                   decoration: BoxDecoration(
-                                    color: node.isActive
-                                        ? Colors.white
-                                        : Colors.grey.shade100,
+                                    color: AppTheme.white,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: node.depth == 0
-                                          ? AppTheme.primaryGreen
-                                              .withValues(alpha: 0.35)
-                                          : Colors.grey.shade300,
+                                      color: AppTheme.black,
+                                      width: node.depth == 0 ? 1.5 : 1.0,
                                     ),
                                   ),
                                   child: Wrap(
@@ -613,13 +637,11 @@ class _VendorCategoryManagerDialogState
                                                 Flexible(
                                                   child: Text(
                                                     node.name,
-                                                    style: TextStyle(
+                                                    style: const TextStyle(
                                                       fontWeight:
                                                           FontWeight.bold,
                                                       fontSize: 13.5,
-                                                      color: node.isActive
-                                                          ? AppTheme.textPrimary
-                                                          : Colors.grey,
+                                                      color: AppTheme.black,
                                                     ),
                                                   ),
                                                 ),
@@ -631,20 +653,21 @@ class _VendorCategoryManagerDialogState
                                                         horizontal: 6,
                                                         vertical: 1),
                                                     decoration: BoxDecoration(
-                                                      color:
-                                                          Colors.amber.shade100,
+                                                      color: AppTheme.white,
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               4),
+                                                      border: Border.all(
+                                                          color:
+                                                              AppTheme.black),
                                                     ),
-                                                    child: Text(
+                                                    child: const Text(
                                                       'Archived',
                                                       style: TextStyle(
                                                         fontSize: 10,
                                                         fontWeight:
                                                             FontWeight.w600,
-                                                        color: Colors
-                                                            .amber.shade900,
+                                                        color: AppTheme.black,
                                                       ),
                                                     ),
                                                   ),
@@ -698,7 +721,7 @@ class _VendorCategoryManagerDialogState
                                                   Icons.add_box_outlined,
                                                   size: 15,
                                                   color: AppTheme.primaryGreen),
-                                              label: const Text('Add Listing',
+                                              label: const Text('Add Item',
                                                   style: TextStyle(
                                                       fontSize: 12,
                                                       color: AppTheme
@@ -718,7 +741,7 @@ class _VendorCategoryManagerDialogState
                                                   Icons
                                                       .create_new_folder_outlined,
                                                   size: 15),
-                                              label: const Text('Subgroup',
+                                              label: const Text('Sub-folder',
                                                   style:
                                                       TextStyle(fontSize: 12)),
                                               onPressed: _busy
@@ -731,10 +754,11 @@ class _VendorCategoryManagerDialogState
                                             ),
                                           if (node.isActive)
                                             IconButton(
-                                              icon: Icon(Icons.archive_outlined,
+                                              icon: const Icon(
+                                                  Icons.archive_outlined,
                                                   size: 17,
-                                                  color: Colors.amber.shade800),
-                                              tooltip: 'Archive Group',
+                                                  color: AppTheme.warningAmber),
+                                              tooltip: 'Archive Folder',
                                               onPressed: _busy
                                                   ? null
                                                   : () =>
@@ -746,14 +770,14 @@ class _VendorCategoryManagerDialogState
                                               icon: const Icon(
                                                   Icons.unarchive_outlined,
                                                   size: 15,
-                                                  color: AppTheme.primaryGreen),
+                                                  color: AppTheme.successGreen),
                                               label: const Text('Restore',
                                                   style: TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:
                                                           FontWeight.w600,
                                                       color: AppTheme
-                                                          .primaryGreenDark)),
+                                                          .successGreen)),
                                               onPressed: _busy
                                                   ? null
                                                   : () =>
@@ -764,7 +788,7 @@ class _VendorCategoryManagerDialogState
                                             icon: const Icon(
                                                 Icons.edit_outlined,
                                                 size: 17,
-                                                color: Colors.blueGrey),
+                                                color: AppTheme.infoBlue),
                                             tooltip: 'Edit / Move',
                                             onPressed: _busy
                                                 ? null
@@ -775,8 +799,8 @@ class _VendorCategoryManagerDialogState
                                             icon: const Icon(
                                                 Icons.delete_outline_rounded,
                                                 size: 17,
-                                                color: Colors.red),
-                                            tooltip: 'Delete Group',
+                                                color: AppTheme.errorRed),
+                                            tooltip: 'Delete Folder',
                                             onPressed: _busy
                                                 ? null
                                                 : () => _confirmDelete(node),
@@ -855,7 +879,7 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
   Future<void> _submit() async {
     final trimmedName = _nameCtrl.text.trim();
     if (trimmedName.isEmpty) {
-      setState(() => _error = 'Please enter a group name.');
+      setState(() => _error = 'Please enter a folder name.');
       return;
     }
     setState(() {
@@ -898,8 +922,8 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
     final isEditing = widget.editing != null;
     return AlertDialog(
       title: Text(isEditing
-          ? 'Edit Category Group'
-          : (_parentId != null ? 'Add Subgroup' : 'Add Category Group')),
+          ? 'Edit Folder'
+          : (_parentId != null ? 'New Sub-folder' : 'New Folder')),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
         child: SingleChildScrollView(
@@ -913,12 +937,13 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                   padding: const EdgeInsets.all(8),
                   margin: const EdgeInsets.only(bottom: 10),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppTheme.white,
                     borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppTheme.black, width: 1.5),
                   ),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
                   ),
                 ),
               ],
@@ -926,7 +951,7 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                 controller: _nameCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Group Name *',
+                  labelText: 'Folder Name *',
                   hintText: 'e.g. Red Bricks, Fly Ash Bricks, 4-inch Bricks',
                   border: OutlineInputBorder(),
                 ),
@@ -936,13 +961,13 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                 initialValue: _parentId,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Parent Group (Unlimited Nesting)',
+                  labelText: 'Place Inside Folder (Optional)',
                   border: OutlineInputBorder(),
                 ),
                 items: [
                   const DropdownMenuItem<String?>(
                     value: null,
-                    child: Text('Top Level (Directly under Main Service)'),
+                    child: Text('None (Main folder)'),
                   ),
                   ...widget.parentOptions
                       .map((opt) => DropdownMenuItem<String?>(
@@ -968,9 +993,8 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Active in Customer Catalogue'),
+                  title: const Text('Show to Customers'),
                   value: _isActive,
-                  activeThumbColor: AppTheme.primaryGreen,
                   onChanged: (v) => setState(() => _isActive = v),
                 ),
               ],
@@ -991,7 +1015,7 @@ class _VendorCategoryFormDialogState extends State<_VendorCategoryFormDialog> {
           onPressed: _saving ? null : _submit,
           child: Text(_saving
               ? 'Saving...'
-              : (isEditing ? 'Save Changes' : 'Create Group')),
+              : (isEditing ? 'Save Changes' : 'Create Folder')),
         ),
       ],
     );

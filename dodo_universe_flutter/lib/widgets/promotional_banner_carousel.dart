@@ -196,16 +196,9 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
             Container(
               height: bannerHeight,
               decoration: BoxDecoration(
-                color: AppTheme.surfaceWhite,
+                color: AppTheme.white,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppTheme.borderSubtle),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+                border: Border.all(color: AppTheme.black),
               ),
               clipBehavior: Clip.antiAlias,
               child: Stack(
@@ -286,9 +279,8 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
                         width: active ? 22 : 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: active
-                              ? AppTheme.primaryGreen
-                              : AppTheme.borderSubtle,
+                          color: active ? AppTheme.black : AppTheme.white,
+                          border: Border.all(color: AppTheme.black),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -384,7 +376,7 @@ class _BannerSlide extends StatelessWidget {
                       horizontal: isDesktop ? 28 : (isTablet ? 22 : 14),
                       vertical: isDesktop ? 20 : 12,
                     ),
-                    color: const Color(0xFF0F172A).withValues(alpha: 0.56),
+                    color: AppTheme.black,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -399,7 +391,7 @@ class _BannerSlide extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: AppTheme.white,
                                     fontWeight: FontWeight.w800,
                                     fontSize:
                                         isDesktop ? 22 : (isTablet ? 18 : 15),
@@ -413,7 +405,7 @@ class _BannerSlide extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.92),
+                                    color: AppTheme.white,
                                     fontSize: isDesktop ? 14 : 12,
                                     height: 1.3,
                                   ),
@@ -430,13 +422,13 @@ class _BannerSlide extends StatelessWidget {
                               vertical: isDesktop ? 10 : 7,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.primaryGreen,
+                              color: AppTheme.white,
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               buttonText,
                               style: TextStyle(
-                                color: Colors.white,
+                                color: AppTheme.black,
                                 fontWeight: FontWeight.w700,
                                 fontSize: isDesktop ? 13.5 : 12,
                               ),
@@ -470,9 +462,9 @@ class _CarouselArrowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppTheme.surfaceWhite.withValues(alpha: 0.94),
+      color: AppTheme.white,
       shape: const CircleBorder(),
-      elevation: 2,
+      elevation: 0,
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onPressed,
@@ -483,9 +475,9 @@ class _CarouselArrowButton extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: AppTheme.borderSubtle),
+              border: Border.all(color: AppTheme.black),
             ),
-            child: Icon(icon, color: AppTheme.primaryGreen, size: 22),
+            child: Icon(icon, color: AppTheme.black, size: 22),
           ),
         ),
       ),

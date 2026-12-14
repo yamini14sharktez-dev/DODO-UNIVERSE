@@ -6,6 +6,7 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/empty_state_view.dart';
 
 /// NotificationsScreen: Unified tri-category notification center for DODO Universe.
 /// Displays Customer Updates, Vendor Updates, and Account & General notifications
@@ -175,11 +176,6 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             icon: const Icon(Icons.done_all_rounded, size: 18),
             label: const Text('Mark all read', style: TextStyle(fontSize: 13)),
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: _loadData,
-          ),
           const SizedBox(width: 8),
         ],
         bottom: TabBar(
@@ -243,7 +239,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.red.shade600,
+                color: AppTheme.errorRed,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
@@ -265,33 +261,19 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     final list = _getCategoryNotifications(category);
 
     if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                category == 'customer'
-                    ? Icons.shopping_bag_outlined
-                    : category == 'vendor'
-                        ? Icons.storefront_outlined
-                        : Icons.notifications_none_rounded,
-                size: 64,
-                color: Colors.grey.shade400,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                emptyMessage,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 14,
-                ),
-              ),
-            ],
-          ),
-        ),
+      final emptyTitle = category == 'customer'
+          ? 'No customer updates'
+          : category == 'vendor'
+              ? 'No vendor updates'
+              : 'No account notices';
+      return EmptyStateView(
+        icon: category == 'customer'
+            ? Icons.shopping_bag_outlined
+            : category == 'vendor'
+                ? Icons.storefront_outlined
+                : Icons.notifications_none_rounded,
+        title: emptyTitle,
+        subtitle: emptyMessage,
       );
     }
 
@@ -329,22 +311,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 child: Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: isRead
-                        ? Colors.white
-                        : Colors.green.shade50.withValues(alpha: 0.6),
+                    color: isRead ? AppTheme.white : AppTheme.infoBg,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color:
-                          isRead ? Colors.grey.shade200 : Colors.green.shade200,
-                      width: isRead ? 1 : 1.5,
+                          isRead ? AppTheme.borderSubtle : AppTheme.infoBorder,
+                      width: 1.0,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.02),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,7 +360,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                     height: 8,
                                     margin: const EdgeInsets.only(left: 6),
                                     decoration: const BoxDecoration(
-                                      color: AppTheme.primaryGreen,
+                                      color: AppTheme.errorRed,
                                       shape: BoxShape.circle,
                                     ),
                                   ),
@@ -396,11 +369,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                             const SizedBox(height: 4),
                             Text(
                               message,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 13,
-                                color: isRead
-                                    ? AppTheme.textSecondary
-                                    : Colors.black87,
+                                color: AppTheme.textSecondary,
                                 height: 1.3,
                               ),
                             ),
@@ -408,9 +379,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                               const SizedBox(height: 6),
                               Text(
                                 _formatDate(timeStr),
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey.shade500,
+                                  color: AppTheme.textMuted,
                                 ),
                               ),
                             ],
@@ -436,12 +407,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(Icons.error_outline_rounded,
-                size: 48, color: Colors.red),
+                size: 48, color: AppTheme.errorRed),
             const SizedBox(height: 16),
             Text(
               _error ?? 'An error occurred',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.red),
+              style: const TextStyle(color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 16),
             ElevatedButton(
@@ -492,18 +463,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Color _getIconBackgroundColor(String type) {
-    switch (type.toLowerCase()) {
-      case 'order_accepted':
-      case 'registration_approved':
-        return AppTheme.primaryGreenLight;
-      case 'order_rejected':
-      case 'registration_suspended':
-      case 'registration_rejected':
-        return const Color(0xFFFFEBE6);
-      case 'incoming_order':
-      default:
-        return AppTheme.primaryGreenLight;
-    }
+    return AppTheme.white;
   }
 
   String _formatDate(String isoString) {

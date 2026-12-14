@@ -198,16 +198,6 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
               ),
               Row(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: _loadAdmins,
-                    icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Refresh'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AdminTheme.pine700,
-                      side: const BorderSide(color: AdminTheme.pine700),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: _showCreateAdminDialog,
                     icon: const Icon(Icons.person_add, size: 16),
@@ -273,7 +263,6 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
                                     DataCell(
                                       Switch(
                                         value: admin.isActive,
-                                        activeThumbColor: AdminTheme.pine700,
                                         onChanged: (_) => _toggleAdminActive(admin),
                                       ),
                                     ),

@@ -177,7 +177,7 @@ void main() {
       expect(find.byType(ElevatedButton), findsOneWidget);
     });
 
-    testWidgets('ServicesHubScreen renders Main Services and Predefined Services tabs without subcategory actions on Main Services', (tester) async {
+    testWidgets('ServicesHubScreen renders unified expandable Service Catalogue with Active/Archived filters and tree controls', (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -190,15 +190,12 @@ void main() {
         ),
       );
 
-      expect(find.text('Main Services'), findsWidgets);
-      expect(find.text('Predefined Services'), findsOneWidget);
+      expect(find.text('Service Catalogue'), findsOneWidget);
       expect(find.text('New Main Service'), findsOneWidget);
       expect(find.text('Active Main Services (0)'), findsOneWidget);
       expect(find.text('Archived Main Services (0)'), findsOneWidget);
-      expect(find.text('Expand All'), findsNothing);
-      expect(find.text('Collapse All'), findsNothing);
-      expect(find.text('Add Subcategory'), findsNothing);
-      expect(find.text('Add Predefined Service'), findsNothing);
+      expect(find.text('Expand All'), findsOneWidget);
+      expect(find.text('Collapse All'), findsOneWidget);
     });
 
     test('ServiceCategoryItem archivedAt and CategoryDeleteImpact deserialize correctly', () {

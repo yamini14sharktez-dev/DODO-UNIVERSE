@@ -158,15 +158,6 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                onPressed: _loadLogs,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AdminTheme.pine700,
-                  side: const BorderSide(color: AdminTheme.pine700),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -261,9 +252,10 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
         setState(() => _entityFilter = value);
         _loadLogs();
       },
-      selectedColor: AdminTheme.pine100,
+      selectedColor: AdminTheme.black,
+      checkmarkColor: AdminTheme.white,
       labelStyle: TextStyle(
-        color: isSelected ? AdminTheme.pine800 : AdminTheme.textSecondary,
+        color: isSelected ? AdminTheme.white : AdminTheme.textSecondary,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         fontSize: 12,
       ),

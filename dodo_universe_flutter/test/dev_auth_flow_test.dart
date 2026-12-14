@@ -75,10 +75,16 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // Starts at WelcomeScreen
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      // Starts at HomeScreen in Guest Mode
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(WelcomeScreen), findsNothing);
 
-      // Tap Create Account
+      // Tap Login in Guest header -> LoginScreen -> Create Account -> RegisterScreen
+      await tester.tap(find.text('Login'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Create Account'));
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
 
@@ -263,10 +269,12 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      // Starts at HomeScreen in Guest Mode
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(WelcomeScreen), findsNothing);
 
-      // Tap Login
-      await tester.tap(find.text('Already have an account? Login'));
+      // Tap Login in Guest header
+      await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
       expect(find.byType(LoginScreen), findsOneWidget);
@@ -541,12 +549,13 @@ void main() {
       await tester.tap(logoutBtn);
       await tester.pumpAndSettle();
 
-      // Clears session and returns to WelcomeScreen
+      // Clears session and returns to Guest HomeScreen
       expect(devAuth.currentUser, isNull);
       expect(devAuth.currentSession, isNull);
       expect(DevAuthService.persistedSession, isNull);
-      expect(find.byType(WelcomeScreen), findsOneWidget);
-      expect(find.byType(HomeScreen), findsNothing);
+      expect(find.byKey(const ValueKey<String>('guest_home')), findsOneWidget);
+      expect(find.byType(WelcomeScreen), findsNothing);
+      expect(find.byKey(const Key('header_profile_menu_button')), findsNothing);
     });
   });
 

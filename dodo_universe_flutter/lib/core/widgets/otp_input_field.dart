@@ -140,16 +140,6 @@ class _OtpInputFieldState extends State<OtpInputField> {
                   color: AppTheme.surfaceWhite,
                   borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                   border: Border.all(color: borderColor, width: borderWidth),
-                  boxShadow: isFocused
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.primaryGreenLight
-                                .withValues(alpha: 0.8),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Text(
                   digit,
