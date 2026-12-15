@@ -43,6 +43,7 @@ type Service interface {
 	ListPendingCorrections(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error)
 	SubmitCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error
 	ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, req *SubmitRegistrationRequest) (*models.GlobalVendorRegistration, error)
+	UpdateBusinessLocation(ctx context.Context, userID uuid.UUID, req *UpdateBusinessLocationRequest) (*models.GlobalVendorRegistration, error)
 
 	// Listing Dynamic Components (Phase 3)
 	ListPermittedComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error)
@@ -154,6 +155,12 @@ type SubmitRegistrationRequest struct {
 	Documents          json.RawMessage `json:"documents"`
 	FormData           json.RawMessage `json:"form_data,omitempty"`
 	FormVersion        int             `json:"form_version,omitempty"`
+}
+
+type UpdateBusinessLocationRequest struct {
+	BusinessAddress    json.RawMessage `json:"business_address"`
+	OperatingAddress   json.RawMessage `json:"operating_address,omitempty"`
+	OperatingLocations []string        `json:"operating_locations,omitempty"`
 }
 
 type ApplyServiceRequest struct {
@@ -449,55 +456,11 @@ func (s *providerService) SubmitGlobalRegistration(ctx context.Context, userID u
 	}
 
 	// Validate mandatory address, OpenStreetMap location (latitude/longitude), and coverage radius
-	if len(req.BusinessAddress) == 0 || string(req.BusinessAddress) == "{}" || string(req.BusinessAddress) == "null" {
-		if len(req.OperatingAddress) > 0 && string(req.OperatingAddress) != "{}" && string(req.OperatingAddress) != "null" {
-			req.BusinessAddress = req.OperatingAddress
-		} else if fData != nil {
-			if opAddr, ok := fData["operating_address"].(map[string]interface{}); ok {
-				b, _ := json.Marshal(opAddr)
-				req.BusinessAddress = b
-			} else if bAddr, ok := fData["business_address"].(map[string]interface{}); ok {
-				b, _ := json.Marshal(bAddr)
-				req.BusinessAddress = b
-			}
-		}
+	resolvedAddr, _, err := validateAndNormalizeBusinessAddress(req.BusinessAddress, req.OperatingAddress, fData)
+	if err != nil {
+		return nil, err
 	}
-
-	var addrMap map[string]interface{}
-	if len(req.BusinessAddress) > 0 && string(req.BusinessAddress) != "{}" && string(req.BusinessAddress) != "null" {
-		_ = json.Unmarshal(req.BusinessAddress, &addrMap)
-	}
-
-	var lat, lng, radius float64
-	var street string
-	if addrMap != nil {
-		if v, ok := addrMap["latitude"].(float64); ok {
-			lat = v
-		}
-		if v, ok := addrMap["longitude"].(float64); ok {
-			lng = v
-		}
-		if v, ok := addrMap["coverage_radius_km"].(float64); ok {
-			radius = v
-		}
-		if s, ok := addrMap["street"].(string); ok && strings.TrimSpace(s) != "" {
-			street = strings.TrimSpace(s)
-		} else if s, ok := addrMap["street_area"].(string); ok && strings.TrimSpace(s) != "" {
-			street = strings.TrimSpace(s)
-		} else if s, ok := addrMap["formatted_address"].(string); ok && strings.TrimSpace(s) != "" {
-			street = strings.TrimSpace(s)
-		}
-	}
-
-	if street == "" {
-		return nil, errors.New("business store address / location is mandatory for registration submission")
-	}
-	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
-		return nil, errors.New("valid business location coordinates (latitude and longitude) on OpenStreetMap are mandatory")
-	}
-	if radius <= 0 {
-		return nil, errors.New("service and delivery coverage radius must be greater than 0 km")
-	}
+	req.BusinessAddress = resolvedAddr
 
 	if len(req.Documents) == 0 || string(req.Documents) == "[]" {
 		req.Documents = []byte(`[{"doc_type": "kyc_document", "url": "vault/kyc_default.pdf", "filename": "kyc_default.pdf"}]`)
@@ -1396,6 +1359,80 @@ func (s *providerService) ResubmitGlobalRegistration(ctx context.Context, userID
 	return s.SubmitGlobalRegistration(ctx, userID, req)
 }
 
+func validateAndNormalizeBusinessAddress(businessAddr, operatingAddr json.RawMessage, fData map[string]interface{}) (json.RawMessage, map[string]interface{}, error) {
+	resolved := businessAddr
+	if len(resolved) == 0 || string(resolved) == "{}" || string(resolved) == "null" {
+		if len(operatingAddr) > 0 && string(operatingAddr) != "{}" && string(operatingAddr) != "null" {
+			resolved = operatingAddr
+		} else if fData != nil {
+			if opAddr, ok := fData["operating_address"].(map[string]interface{}); ok {
+				b, _ := json.Marshal(opAddr)
+				resolved = b
+			} else if bAddr, ok := fData["business_address"].(map[string]interface{}); ok {
+				b, _ := json.Marshal(bAddr)
+				resolved = b
+			}
+		}
+	}
+
+	var addrMap map[string]interface{}
+	if len(resolved) > 0 && string(resolved) != "{}" && string(resolved) != "null" {
+		_ = json.Unmarshal(resolved, &addrMap)
+	}
+
+	var lat, lng, radius float64
+	var street string
+	if addrMap != nil {
+		lat = toF64(addrMap["latitude"])
+		lng = toF64(addrMap["longitude"])
+		radius = toF64(addrMap["coverage_radius_km"])
+		if s, ok := addrMap["street"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		} else if s, ok := addrMap["street_area"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		} else if s, ok := addrMap["formatted_address"].(string); ok && strings.TrimSpace(s) != "" {
+			street = strings.TrimSpace(s)
+		}
+	}
+
+	if street == "" {
+		return nil, nil, errors.New("business store address / location is mandatory")
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
+		return nil, nil, errors.New("valid business location coordinates (latitude and longitude) on OpenStreetMap are mandatory")
+	}
+	if radius <= 0 {
+		return nil, nil, errors.New("service and delivery coverage radius must be greater than 0 km")
+	}
+	return resolved, addrMap, nil
+}
+
+func (s *providerService) UpdateBusinessLocation(ctx context.Context, userID uuid.UUID, req *UpdateBusinessLocationRequest) (*models.GlobalVendorRegistration, error) {
+	if req == nil {
+		return nil, errors.New("location payload is required")
+	}
+	existing, err := s.store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	if err != nil {
+		return nil, errors.New("vendor registration not found")
+	}
+	if existing.Status != "approved" {
+		return nil, errors.New("only approved vendors can update business service location directly")
+	}
+
+	resolvedAddr, addrMap, err := validateAndNormalizeBusinessAddress(req.BusinessAddress, req.OperatingAddress, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	opLocs := req.OperatingLocations
+	if len(opLocs) == 0 && addrMap != nil {
+		if city, ok := addrMap["city"].(string); ok && strings.TrimSpace(city) != "" {
+			opLocs = []string{strings.TrimSpace(city)}
+		}
+	}
+	return s.store.Vendor().UpdateVendorBusinessLocation(ctx, userID, resolvedAddr, opLocs)
+}
+
 // Handler handles Provider HTTP requests.
 type Handler struct {
 	service Service
@@ -1424,6 +1461,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 
 	// Strict Stage 2 Gated Endpoints: Requires Global Vendor Registration Approved!
 	globalGate := middleware.RequireGlobalVendorApproved(h.store)
+	mux.Handle("PUT /api/v1/vendor/business-location", authMiddleware(globalGate(http.HandlerFunc(h.HandleUpdateBusinessLocation))))
 	mux.Handle("GET /api/v1/vendor/services/available", authMiddleware(globalGate(http.HandlerFunc(h.HandleListAvailableServices))))
 	mux.Handle("GET /api/v1/vendor/services/{serviceId}/form", authMiddleware(globalGate(http.HandlerFunc(h.HandleGetServiceForm))))
 	mux.Handle("POST /api/v1/vendor/services/apply", authMiddleware(globalGate(http.HandlerFunc(h.HandleApplyService))))
@@ -2050,6 +2088,26 @@ func (h *Handler) HandleResubmitGlobalRegistration(w http.ResponseWriter, r *htt
 	reg, err := h.service.ResubmitGlobalRegistration(r.Context(), uid, &req)
 	if err != nil {
 		response.BadRequest(w, err.Error(), "RESUBMISSION_FAILED")
+		return
+	}
+	response.OK(w, reg)
+}
+
+func (h *Handler) HandleUpdateBusinessLocation(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	var req UpdateBusinessLocationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_REQUEST")
+		return
+	}
+	reg, err := h.service.UpdateBusinessLocation(r.Context(), uid, &req)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "LOCATION_UPDATE_FAILED")
 		return
 	}
 	response.OK(w, reg)

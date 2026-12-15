@@ -948,3 +948,98 @@ func TestProvider_CreateAndEditListingDirectlyInVendorCategory(t *testing.T) {
 		t.Fatalf("expected 400 when creating Bricks listing inside Cement vendor category, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestProvider_UpdateBusinessLocation(t *testing.T) {
+	h, store, userID := setupProviderTest(t)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux, authMiddleware(userID, models.RoleProvider))
+
+	// 1. Seed a pending registration -> update location must be rejected (not approved yet)
+	ctx := context.Background()
+	err := store.Vendor().SubmitGlobalVendorRegistration(ctx, &models.GlobalVendorRegistration{
+		UserID:             userID,
+		LegalName:          "Apex Traders",
+		BusinessName:       "Apex Bricks",
+		BusinessType:       "sole_proprietorship",
+		BusinessAddress:    json.RawMessage(`{"street":"Old Yard","city":"Hyderabad","latitude":17.4401,"longitude":78.3489,"coverage_radius_km":5}`),
+		OperatingLocations: []string{"Hyderabad"},
+		ContactPhone:       "+919876543210",
+	})
+	if err != nil {
+		t.Fatalf("failed to seed registration: %v", err)
+	}
+
+	doPut := func(payload map[string]interface{}) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/vendor/business-location", bytes.NewReader(b))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+
+	if w := doPut(map[string]interface{}{
+		"business_address": map[string]interface{}{
+			"street":             "New Road",
+			"city":               "Hyderabad",
+			"latitude":           17.4948,
+			"longitude":          78.3996,
+			"coverage_radius_km": 15.0,
+		},
+	}); w.Code == http.StatusOK {
+		t.Fatalf("expected unapproved vendor location update to be blocked, got 200")
+	}
+
+	// 2. Approve the registration
+	reg, err := store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	if err != nil {
+		t.Fatalf("failed to fetch seeded registration: %v", err)
+	}
+	reg.Status = "approved"
+
+	// 3. Invalid radius (0) must return 400
+	if w := doPut(map[string]interface{}{
+		"business_address": map[string]interface{}{
+			"street":             "KPHB Phase 3",
+			"city":               "Hyderabad",
+			"latitude":           17.4948,
+			"longitude":          78.3996,
+			"coverage_radius_km": 0,
+		},
+	}); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for zero coverage radius, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 4. Valid update succeeds and preserves approved status
+	w := doPut(map[string]interface{}{
+		"business_address": map[string]interface{}{
+			"shop_building":      "Plot 42",
+			"street":             "KPHB Phase 3",
+			"city":               "Kukatpally",
+			"state":              "Telangana",
+			"pin_code":           "500072",
+			"latitude":           17.4948,
+			"longitude":          78.3996,
+			"coverage_radius_km": 18.5,
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating vendor location, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		Success bool                           `json:"success"`
+		Data    models.GlobalVendorRegistration `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.Data.Status != "approved" {
+		t.Fatalf("expected status to remain 'approved', got %q", resp.Data.Status)
+	}
+	var updatedAddr map[string]interface{}
+	_ = json.Unmarshal(resp.Data.BusinessAddress, &updatedAddr)
+	if updatedAddr["city"] != "Kukatpally" || updatedAddr["coverage_radius_km"] != 18.5 {
+		t.Fatalf("unexpected updated business_address: %v", updatedAddr)
+	}
+	if len(resp.Data.OperatingLocations) != 1 || resp.Data.OperatingLocations[0] != "Kukatpally" {
+		t.Fatalf("expected operating_locations=['Kukatpally'], got %v", resp.Data.OperatingLocations)
+	}
+}

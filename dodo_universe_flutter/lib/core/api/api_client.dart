@@ -477,6 +477,11 @@ class ApiClient {
     return await post('/api/v1/vendor/global-register/submit', body: body);
   }
 
+  Future<dynamic> updateVendorBusinessLocation(
+      Map<String, dynamic> body) async {
+    return await put('/api/v1/vendor/business-location', body: body);
+  }
+
   Future<dynamic> getAvailableMainServices() async {
     return await get('/api/v1/vendor/services/available');
   }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
@@ -10,6 +11,7 @@ import 'service_selection_screen.dart';
 import 'vendor_listings_screen.dart';
 import 'vendor_orders_screen.dart';
 import 'vendor_wallet_screen.dart';
+import 'widgets/location_picker_with_radius.dart';
 
 class VendorHubScreen extends StatefulWidget {
   final Map<String, dynamic> globalRegistration;
@@ -43,6 +45,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
   List<Map<String, dynamic>> _applications = [];
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _notifications = [];
+  late Map<String, dynamic> _registration;
 
   @override
   Set<SyncTopic> get syncTopics => const {
@@ -74,7 +77,16 @@ class _VendorHubScreenState extends State<VendorHubScreen>
   void initState() {
     super.initState();
     _selectedIndex = widget.initialTab.clamp(0, 4);
+    _registration = Map<String, dynamic>.from(widget.globalRegistration);
     _loadOverview();
+  }
+
+  @override
+  void didUpdateWidget(covariant VendorHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.globalRegistration != widget.globalRegistration) {
+      _registration = Map<String, dynamic>.from(widget.globalRegistration);
+    }
   }
 
   /// Filters out only notifications confidently classified as customer-buyer
@@ -209,11 +221,9 @@ class _VendorHubScreenState extends State<VendorHubScreen>
   @override
   Widget build(BuildContext context) {
     final legalName =
-        widget.globalRegistration['business_name']?.toString().isNotEmpty ==
-                true
-            ? widget.globalRegistration['business_name'].toString()
-            : (widget.globalRegistration['legal_name']?.toString() ??
-                'Vendor Partner');
+        _registration['business_name']?.toString().isNotEmpty == true
+            ? _registration['business_name'].toString()
+            : (_registration['legal_name']?.toString() ?? 'Vendor Partner');
 
     return ResponsiveBuilder(
       mobile: (ctx, _) => _buildCompactShell(legalName),
@@ -384,7 +394,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
     }
     if (_selectedIndex == 3) {
       return ServiceSelectionScreen(
-        globalRegistration: widget.globalRegistration,
+        globalRegistration: _registration,
         onStatusChanged: () {
           widget.onStatusChanged();
           _loadOverview();
@@ -660,6 +670,8 @@ class _VendorHubScreenState extends State<VendorHubScreen>
                   );
                 },
               ),
+            SizedBox(height: isMobile ? 16 : 20),
+            _buildStoreLocationCard(isMobile),
             SizedBox(height: isMobile ? 18 : 24),
 
             const Text('Business Updates',
@@ -800,6 +812,381 @@ class _VendorHubScreenState extends State<VendorHubScreen>
                     ),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Map<String, dynamic> _parseBusinessAddress() {
+    final raw = _registration['business_address'];
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+    return {};
+  }
+
+  String _formatAddressSummary(Map<String, dynamic> addr) {
+    final formatted = addr['formatted_address']?.toString().trim() ?? '';
+    if (formatted.isNotEmpty) return formatted;
+    final parts = <String>[
+      if (addr['shop_building']?.toString().trim().isNotEmpty == true)
+        addr['shop_building'].toString().trim(),
+      if (addr['street']?.toString().trim().isNotEmpty == true)
+        addr['street'].toString().trim()
+      else if (addr['street_area']?.toString().trim().isNotEmpty == true)
+        addr['street_area'].toString().trim(),
+      if (addr['city']?.toString().trim().isNotEmpty == true)
+        addr['city'].toString().trim(),
+      if (addr['state']?.toString().trim().isNotEmpty == true)
+        addr['state'].toString().trim(),
+      if (addr['pin_code']?.toString().trim().isNotEmpty == true)
+        addr['pin_code'].toString().trim(),
+    ];
+    if (parts.isNotEmpty) return parts.join(', ');
+    final opLocs = _registration['operating_locations'];
+    if (opLocs is List && opLocs.isNotEmpty) {
+      return opLocs.map((e) => e.toString()).join(', ');
+    }
+    return 'Store address not set yet';
+  }
+
+  Widget _buildStoreLocationCard(bool isMobile) {
+    final addr = _parseBusinessAddress();
+    final summary = _formatAddressSummary(addr);
+    final radiusKm = (addr['coverage_radius_km'] as num?)?.toDouble();
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 14 : 16),
+      decoration: BoxDecoration(
+        color: AppTheme.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.location_on_outlined,
+                  size: 20,
+                  color: AppTheme.warningAmber,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Store Location & Service Radius',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        if (radiusKm != null && radiusKm > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppTheme.successBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'Serving ${radiusKm.toStringAsFixed(1)} km',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.successGreen,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      summary,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.textPrimary,
+              side: const BorderSide(color: AppTheme.borderSubtle),
+              backgroundColor: AppTheme.surfaceMuted,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            icon: const Icon(Icons.edit_location_alt_outlined,
+                size: 16, color: AppTheme.warningAmber),
+            label: const Text(
+              'Update Location',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+            ),
+            onPressed: _openLocationEditorDialog,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openLocationEditorDialog() async {
+    final initialAddr = _parseBusinessAddress();
+    final updated = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _VendorLocationEditorDialog(
+        apiClient: _api,
+        initialAddress: initialAddr,
+      ),
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      _registration = {
+        ..._registration,
+        ...updated,
+      };
+    });
+    widget.onStatusChanged();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Store location and service radius updated.'),
+        backgroundColor: AppTheme.successGreen,
+      ),
+    );
+  }
+}
+
+class _VendorLocationEditorDialog extends StatefulWidget {
+  final ApiClient apiClient;
+  final Map<String, dynamic> initialAddress;
+
+  const _VendorLocationEditorDialog({
+    required this.apiClient,
+    required this.initialAddress,
+  });
+
+  @override
+  State<_VendorLocationEditorDialog> createState() =>
+      _VendorLocationEditorDialogState();
+}
+
+class _VendorLocationEditorDialogState
+    extends State<_VendorLocationEditorDialog> {
+  late Map<String, dynamic> _draftAddress;
+  bool _isSaving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftAddress = {
+      'latitude': 17.4401,
+      'longitude': 78.3489,
+      'coverage_radius_km': 10.0,
+      ...widget.initialAddress,
+    };
+  }
+
+  Future<void> _save() async {
+    final street = (_draftAddress['street'] ??
+            _draftAddress['street_area'] ??
+            _draftAddress['formatted_address'] ??
+            '')
+        .toString()
+        .trim();
+    final lat = (_draftAddress['latitude'] as num?)?.toDouble() ?? 0.0;
+    final lng = (_draftAddress['longitude'] as num?)?.toDouble() ?? 0.0;
+    final radius =
+        (_draftAddress['coverage_radius_km'] as num?)?.toDouble() ?? 0.0;
+
+    if (street.isEmpty) {
+      setState(() => _error = 'Please enter a street / area or pick a place.');
+      return;
+    }
+    if (lat == 0.0 && lng == 0.0) {
+      setState(() => _error = 'Please pick a valid map location.');
+      return;
+    }
+    if (radius <= 0) {
+      setState(() => _error = 'Coverage radius must be greater than 0 km.');
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      final city = _draftAddress['city']?.toString().trim() ?? '';
+      final res = await widget.apiClient.updateVendorBusinessLocation({
+        'business_address': _draftAddress,
+        if (city.isNotEmpty) 'operating_locations': [city],
+      });
+      final updatedReg = (res is Map && res['data'] is Map)
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : (res is Map
+              ? Map<String, dynamic>.from(res)
+              : <String, dynamic>{
+                  'business_address': _draftAddress,
+                  if (city.isNotEmpty) 'operating_locations': [city],
+                });
+      if (!mounted) return;
+      Navigator.of(context).pop(updatedReg);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _error = e.toString().replaceAll('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppTheme.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 740, maxHeight: 760),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 10, 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.edit_location_alt_outlined,
+                      size: 20, color: AppTheme.warningAmber),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Update Store Location & Radius',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed:
+                        _isSaving ? null : () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_error != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.errorBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppTheme.errorBorder),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                              color: AppTheme.errorRed, fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                    LocationPickerWithRadius(
+                      title: 'Store / Warehouse Location & Service Radius',
+                      initialAddress: widget.initialAddress,
+                      onAddressChanged: (addr) {
+                        _draftAddress = Map<String, dynamic>.from(addr);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                      ),
+                      onPressed:
+                          _isSaving ? null : () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.black,
+                        foregroundColor: AppTheme.white,
+                        elevation: 0,
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 12),
+                      ),
+                      onPressed: _isSaving ? null : _save,
+                      child: _isSaving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: AppTheme.white),
+                            )
+                          : const Text('Save Location'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

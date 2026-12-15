@@ -253,6 +253,42 @@ type VendorRepository interface {
 	ListPendingCorrectionsForVendor(ctx context.Context, userID uuid.UUID) ([]*models.GlobalVendorCorrectionRequest, error)
 	SubmitVendorCorrections(ctx context.Context, userID uuid.UUID, corrections map[string]interface{}) error
 	ResubmitGlobalRegistration(ctx context.Context, userID uuid.UUID, reg *models.GlobalVendorRegistration) error
+	UpdateVendorBusinessLocation(ctx context.Context, userID uuid.UUID, businessAddress json.RawMessage, operatingLocations []string) (*models.GlobalVendorRegistration, error)
+}
+
+func mergeVendorLocationFormData(existingFormData, businessAddress json.RawMessage, operatingLocations []string) json.RawMessage {
+	var formMap map[string]interface{}
+	if len(existingFormData) > 0 {
+		_ = json.Unmarshal(existingFormData, &formMap)
+	}
+	if formMap == nil {
+		formMap = make(map[string]interface{})
+	}
+	var addrMap map[string]interface{}
+	if len(businessAddress) > 0 {
+		_ = json.Unmarshal(businessAddress, &addrMap)
+	}
+	if addrMap != nil {
+		formMap["business_address"] = addrMap
+		formMap["operating_address"] = addrMap
+		if v, ok := addrMap["latitude"]; ok {
+			formMap["latitude"] = v
+		}
+		if v, ok := addrMap["longitude"]; ok {
+			formMap["longitude"] = v
+		}
+		if v, ok := addrMap["coverage_radius_km"]; ok {
+			formMap["coverage_radius_km"] = v
+		}
+	}
+	if len(operatingLocations) > 0 {
+		formMap["operating_locations"] = operatingLocations
+	}
+	merged, err := json.Marshal(formMap)
+	if err != nil {
+		return existingFormData
+	}
+	return merged
 }
 
 // OrderRepository handles commercial product orders, service bookings, and append-only status trails.
