@@ -446,9 +446,8 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: isCover
-                        ? AppTheme.successGreen
-                        : AppTheme.borderSubtle,
+                    color:
+                        isCover ? AppTheme.successGreen : AppTheme.borderSubtle,
                     width: isCover ? 1.5 : 1.0,
                   ),
                 ),

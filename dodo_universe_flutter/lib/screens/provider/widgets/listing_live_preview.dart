@@ -99,7 +99,8 @@ class ListingLivePreviewPanel extends StatelessWidget {
               width: double.infinity,
               decoration: const BoxDecoration(
                 color: AppTheme.surfaceMuted,
-                border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+                border:
+                    Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
               ),
               child: const Column(
                 mainAxisAlignment: MainAxisAlignment.center,

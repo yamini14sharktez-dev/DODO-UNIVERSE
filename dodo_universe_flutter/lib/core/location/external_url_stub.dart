@@ -9,8 +9,7 @@ Future<bool> openExternalUrlImpl(String url) async {
     return false;
   }
   try {
-    final launched =
-        await _channel.invokeMethod<bool>('openUrl', {'url': url});
+    final launched = await _channel.invokeMethod<bool>('openUrl', {'url': url});
     return launched ?? false;
   } catch (_) {
     return false;

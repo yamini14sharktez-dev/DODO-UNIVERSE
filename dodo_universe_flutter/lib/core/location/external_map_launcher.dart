@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
-import 'external_url_stub.dart'
-    if (dart.library.html) 'external_url_web.dart' as url_impl;
+import 'external_url_stub.dart' if (dart.library.html) 'external_url_web.dart'
+    as url_impl;
 
 /// Builds official free Google Maps & Street View URLs (Maps URLs — no API key required).
 String buildGoogleMapsUrl(double lat, double lng) =>
@@ -12,7 +12,8 @@ String buildGoogleMapsUrl(double lat, double lng) =>
 String buildGoogleStreetViewUrl(double lat, double lng) =>
     'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
 
-Future<bool> openExternalMapUrl(String url) => url_impl.openExternalUrlImpl(url);
+Future<bool> openExternalMapUrl(String url) =>
+    url_impl.openExternalUrlImpl(url);
 
 double? _asDouble(dynamic v) {
   if (v is num) return v.toDouble();
@@ -127,7 +128,8 @@ class MapVerificationButtons extends StatelessWidget {
       await Clipboard.setData(ClipboardData(text: url));
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$name link copied — paste in browser to view.')),
+        SnackBar(
+            content: Text('$name link copied — paste in browser to view.')),
       );
     }
   }
@@ -164,8 +166,8 @@ class MapVerificationButtons extends StatelessWidget {
                 backgroundColor: AppTheme.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                textStyle: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600),
+                textStyle:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 visualDensity: VisualDensity.compact,
               ),
             ),
@@ -180,8 +182,8 @@ class MapVerificationButtons extends StatelessWidget {
                 backgroundColor: AppTheme.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                textStyle: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600),
+                textStyle:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 visualDensity: VisualDensity.compact,
               ),
             ),

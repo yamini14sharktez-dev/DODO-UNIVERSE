@@ -552,7 +552,10 @@ void main() {
             }
             if (req.url.path.endsWith('/default') && req.method == 'PUT') {
               return http.Response(
-                jsonEncode({'success': true, 'data': {'updated': true}}),
+                jsonEncode({
+                  'success': true,
+                  'data': {'updated': true}
+                }),
                 200,
               );
             }

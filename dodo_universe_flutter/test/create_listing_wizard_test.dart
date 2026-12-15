@@ -768,11 +768,13 @@ void main() {
 
       // Should NOT repeat "Bricks › " in nested path
       expect(
-        find.text('Bricks › balck clay bricks › premium red clay bricks › red clay bricks'),
+        find.text(
+            'Bricks › balck clay bricks › premium red clay bricks › red clay bricks'),
         findsNothing,
       );
       expect(
-        find.text('balck clay bricks › premium red clay bricks › red clay bricks'),
+        find.text(
+            'balck clay bricks › premium red clay bricks › red clay bricks'),
         findsOneWidget,
       );
 
@@ -791,7 +793,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('balck clay bricks › premium red clay bricks › wirecut bricks'),
+        find.text(
+            'balck clay bricks › premium red clay bricks › wirecut bricks'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

@@ -42,7 +42,9 @@ void main() {
     expect(extractCoordinatesFromAny({'city': 'Hyderabad'}), isNull);
   });
 
-  test('formatCompactPlaceLabel includes neighborhood/area before city when present', () {
+  test(
+      'formatCompactPlaceLabel includes neighborhood/area before city when present',
+      () {
     expect(
       formatCompactPlaceLabel({
         'label': 'Home',
@@ -62,7 +64,8 @@ void main() {
     expect(
       formatCompactPlaceLabel({
         'landmark': 'Nizampet - Miyapur Road Mumbai Highway',
-        'full_address': 'JNTU College, Nizampet - Miyapur Road Mumbai Highway, Hyderabad, Telangana, 500085',
+        'full_address':
+            'JNTU College, Nizampet - Miyapur Road Mumbai Highway, Hyderabad, Telangana, 500085',
         'city': 'Hyderabad',
       }),
       'JNTU College, Hyderabad',
@@ -87,7 +90,8 @@ void main() {
     );
   });
 
-  testWidgets('MapVerificationButtons renders both free inspection buttons cleanly at 360px',
+  testWidgets(
+      'MapVerificationButtons renders both free inspection buttons cleanly at 360px',
       (tester) async {
     tester.view.physicalSize = const Size(360, 700);
     tester.view.devicePixelRatio = 1.0;
@@ -109,13 +113,15 @@ void main() {
       ),
     );
 
-    expect(find.text('Verify your shop, brand or warehouse pin:'), findsOneWidget);
+    expect(
+        find.text('Verify your shop, brand or warehouse pin:'), findsOneWidget);
     expect(find.text('View on Google Maps'), findsOneWidget);
     expect(find.text('Open Street View'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('SavedAddressesCard shows only default address initially and expands on tap',
+  testWidgets(
+      'SavedAddressesCard shows only default address initially and expands on tap',
       (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;

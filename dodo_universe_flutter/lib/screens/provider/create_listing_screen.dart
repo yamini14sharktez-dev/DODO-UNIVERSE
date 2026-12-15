@@ -878,8 +878,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       color: active ? AppTheme.infoBg : AppTheme.white,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color:
-                            active ? AppTheme.infoBorder : AppTheme.borderSubtle,
+                        color: active
+                            ? AppTheme.infoBorder
+                            : AppTheme.borderSubtle,
                       ),
                     ),
                     child: Row(
@@ -1288,14 +1289,14 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                               value: null,
                               child: Text('No folder (show in main shop)'),
                             ),
-                            ...groupOptions.map((opt) =>
-                                DropdownMenuItem<String?>(
-                                  value: opt.id,
-                                  child: Text(
-                                    opt.path,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                )),
+                            ...groupOptions
+                                .map((opt) => DropdownMenuItem<String?>(
+                                      value: opt.id,
+                                      child: Text(
+                                        opt.path,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )),
                           ],
                           onChanged: (val) =>
                               setState(() => _selectedVendorCategoryId = val),
@@ -1307,7 +1308,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppTheme.textPrimary,
-                            side: const BorderSide(color: AppTheme.borderSubtle),
+                            side:
+                                const BorderSide(color: AppTheme.borderSubtle),
                             backgroundColor: AppTheme.white,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                           ),
@@ -2219,7 +2221,8 @@ class _ServiceCategoryTreePickerDialogState
           }
         },
         child: Container(
-          margin: EdgeInsets.only(left: (depth * 16.0).clamp(0.0, 64.0), bottom: 4),
+          margin:
+              EdgeInsets.only(left: (depth * 16.0).clamp(0.0, 64.0), bottom: 4),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected
@@ -2283,7 +2286,8 @@ class _ServiceCategoryTreePickerDialogState
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppTheme.infoBlue : AppTheme.surfaceMuted,
+                    color:
+                        isSelected ? AppTheme.infoBlue : AppTheme.surfaceMuted,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -2291,9 +2295,8 @@ class _ServiceCategoryTreePickerDialogState
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: isSelected
-                          ? AppTheme.white
-                          : AppTheme.textSecondary,
+                      color:
+                          isSelected ? AppTheme.white : AppTheme.textSecondary,
                     ),
                   ),
                 )

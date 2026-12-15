@@ -361,22 +361,22 @@ class _BannerSlide extends StatelessWidget {
               fit: BoxFit.contain,
               width: double.infinity,
               height: double.infinity,
-            loadingBuilder: (context, child, progress) {
-              if (progress == null) return child;
-              return Container(
-                color: AppTheme.surfaceMuted,
-                child: const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: AppTheme.primaryGreen,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return Container(
+                  color: AppTheme.surfaceMuted,
+                  child: const Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: AppTheme.primaryGreen,
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
               errorBuilder: (_, __, ___) => fallback,
             ),
           )
