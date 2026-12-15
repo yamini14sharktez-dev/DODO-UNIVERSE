@@ -570,6 +570,27 @@ func (r *memoryVendorRepo) ResubmitGlobalRegistration(ctx context.Context, userI
 	return r.SubmitGlobalVendorRegistration(ctx, reg)
 }
 
+func (r *memoryVendorRepo) UpdateVendorBusinessLocation(ctx context.Context, userID uuid.UUID, businessAddress json.RawMessage, operatingLocations []string) (*models.GlobalVendorRegistration, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reg, ok := r.globalRegs[userID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if len(businessAddress) == 0 {
+		businessAddress = []byte("{}")
+	}
+	opLocs := operatingLocations
+	if len(opLocs) == 0 {
+		opLocs = reg.OperatingLocations
+	}
+	reg.BusinessAddress = businessAddress
+	reg.OperatingLocations = opLocs
+	reg.FormData = mergeVendorLocationFormData(reg.FormData, businessAddress, opLocs)
+	reg.UpdatedAt = time.Now().UTC()
+	return reg, nil
+}
+
 // -----------------------------------------------------------------------------
 // Order Repository Methods
 // -----------------------------------------------------------------------------

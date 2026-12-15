@@ -1085,6 +1085,47 @@ func (r *pgVendorRepo) ResubmitGlobalRegistration(ctx context.Context, userID uu
 	return nil
 }
 
+func (r *pgVendorRepo) UpdateVendorBusinessLocation(ctx context.Context, userID uuid.UUID, businessAddress json.RawMessage, operatingLocations []string) (*models.GlobalVendorRegistration, error) {
+	reg, err := r.GetGlobalVendorRegistration(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(businessAddress) == 0 {
+		businessAddress = []byte("{}")
+	}
+	opLocs := operatingLocations
+	if len(opLocs) == 0 {
+		opLocs = reg.OperatingLocations
+	}
+	if opLocs == nil {
+		opLocs = []string{}
+	}
+	mergedFormData := mergeVendorLocationFormData(reg.FormData, businessAddress, opLocs)
+	now := time.Now().UTC()
+
+	_, err = r.q().ExecContext(ctx, `
+		UPDATE public.global_vendor_registrations
+		SET business_address = $2, operating_locations = $3, form_data = $4, updated_at = $5
+		WHERE user_id = $1
+	`, userID, businessAddress, pq.Array(opLocs), mergedFormData, now)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update vendor business location: %w", err)
+	}
+
+	changedFields, _ := json.Marshal(map[string]interface{}{
+		"business_address":    json.RawMessage(businessAddress),
+		"operating_locations": opLocs,
+	})
+	_, _ = r.q().ExecContext(ctx, `
+		INSERT INTO public.global_vendor_registration_history (
+			registration_id, user_id, action, previous_status, new_status,
+			form_version, form_data_snapshot, changed_fields, actor_type, actor_id, created_at
+		) VALUES ($1, $2, 'location_updated', $3, $3, $4, $5, $6, 'vendor', $2, $7)
+	`, reg.ID, userID, reg.Status, reg.FormVersion, mergedFormData, changedFields, now)
+
+	return r.GetGlobalVendorRegistration(ctx, userID)
+}
+
 func (r *pgVendorRepo) ListVendorCategories(ctx context.Context, vendorID uuid.UUID, mainServiceID *uuid.UUID) ([]*models.VendorCategory, error) {
 	query := `
 		SELECT id, vendor_id, main_service_id, parent_id, name, COALESCE(description, ''),

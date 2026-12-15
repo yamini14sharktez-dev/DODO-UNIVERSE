@@ -505,5 +505,112 @@ void main() {
       expect(find.text('Waiting Approval (0)'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'Approved vendor can view and update Store Location & Service Radius from VendorHub Overview',
+        (tester) async {
+      Map<String, dynamic>? sentPayload;
+      bool statusCallbackFired = false;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/api/v1/vendor/business-location') &&
+            request.method == 'PUT') {
+          sentPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'business_name': 'Apex Bricks',
+                'status': 'approved',
+                'business_address': sentPayload!['business_address'],
+                'operating_locations': sentPayload!['operating_locations'],
+              },
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/services/applications')) {
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }
+        if (path.endsWith('/api/v1/vendor/listings')) {
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }
+        if (path.endsWith('/api/v1/vendor/notifications')) {
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }
+        return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+      });
+
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: mockHttp,
+        tokenStorage: InMemoryTokenStorage(),
+      );
+
+      tester.view.physicalSize = const Size(400, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VendorHubScreen(
+            globalRegistration: const {
+              'business_name': 'Apex Bricks',
+              'status': 'approved',
+              'business_address': {
+                'shop_building': 'Plot 12',
+                'street': 'Old Timber Yard',
+                'city': 'Hyderabad',
+                'state': 'Telangana',
+                'pin_code': '500032',
+                'latitude': 17.4401,
+                'longitude': 78.3489,
+                'coverage_radius_km': 10.0,
+              },
+              'operating_locations': ['Hyderabad'],
+            },
+            onStatusChanged: () => statusCallbackFired = true,
+            apiClient: api,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Store Location & Service Radius'), findsOneWidget);
+      expect(find.text('Serving 10.0 km'), findsOneWidget);
+      expect(find.textContaining('Old Timber Yard'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Update Location'));
+      await tester.tap(find.text('Update Location'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update Store Location & Radius'), findsOneWidget);
+      await tester
+          .ensureVisible(find.widgetWithText(TextField, 'Old Timber Yard'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Old Timber Yard'),
+        'KPHB Colony Phase 3',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Hyderabad'),
+        'Kukatpally',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Save Location'));
+      await tester.tap(find.text('Save Location'));
+      await tester.pumpAndSettle();
+
+      expect(sentPayload, isNotNull);
+      expect(
+        sentPayload!['business_address']['street'],
+        'KPHB Colony Phase 3',
+      );
+      expect(sentPayload!['operating_locations'], ['Kukatpally']);
+      expect(statusCallbackFired, isTrue);
+      expect(find.textContaining('KPHB Colony Phase 3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
