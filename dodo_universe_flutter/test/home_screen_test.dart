@@ -513,5 +513,134 @@ void main() {
       expect(find.byType(VendorHubScreen), findsOneWidget);
       expect(find.byType(NavigationRail), findsOneWidget);
     });
+
+    testWidgets(
+        '8. Address update callback after HomeScreen disposal does not throw setState after dispose',
+        (tester) async {
+      final auth = MockHomeScreenAuth(user: createTestUser());
+      GoAuthService.instance = GoAuthService(
+        apiClient: ApiClient(
+          baseUrl: 'http://localhost:8080',
+          tokenStorage: InMemoryTokenStorage(),
+          httpClient: MockClient((req) async {
+            if (req.url.path == '/api/v1/customer/addresses' &&
+                req.method == 'GET') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {
+                    'items': [
+                      {
+                        'id': 'addr-1',
+                        'label': 'Home',
+                        'full_address': 'Begumpet, Hyderabad, 500016',
+                        'city': 'Hyderabad',
+                        'is_default': true,
+                      },
+                      {
+                        'id': 'addr-2',
+                        'label': 'Site',
+                        'full_address': 'JNTU College, Hyderabad, 500085',
+                        'city': 'Hyderabad',
+                        'is_default': false,
+                      },
+                    ],
+                  },
+                }),
+                200,
+              );
+            }
+            if (req.url.path.endsWith('/default') && req.method == 'PUT') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'data': {'updated': true}
+                }),
+                200,
+              );
+            }
+            return http.Response(
+                jsonEncode({'success': true, 'data': {}}), 200);
+          }),
+        ),
+      );
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      var showHome = true;
+      late StateSetter outerSetState;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: StatefulBuilder(
+            builder: (ctx, setOuter) {
+              outerSetState = setOuter;
+              return showHome
+                  ? HomeScreen(
+                      key: const ValueKey('home-first'),
+                      authService: auth,
+                    )
+                  : const Scaffold(body: Text('Replaced Home'));
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open location dialog from first HomeScreen instance
+      await tester.tap(find.byKey(const Key('header_location_selector')));
+      await tester.pumpAndSettle();
+      expect(find.text('Select Delivery / Service Location'), findsOneWidget);
+
+      // Unmount first HomeScreen while the root-navigator dialog remains open
+      outerSetState(() => showHome = false);
+      await tester.pumpAndSettle();
+
+      // Selecting another address triggers onAddressesUpdated on the disposed HomeScreen state;
+      // must complete without throwing "setState() called after dispose()".
+      await tester.tap(find.text('Site'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Select Delivery / Service Location'), findsNothing);
+    });
+
+    testWidgets(
+        '9. Tapping Browse Catalogue in empty Cart from Orders redirects to Home / Our Services',
+        (tester) async {
+      final auth = MockHomeScreenAuth(user: createTestUser());
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: HomeScreen(authService: auth, initialIndex: 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Currently on Orders tab; open Cart
+      await tester.tap(find.byTooltip('My Cart'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your cart is empty'), findsOneWidget);
+      expect(find.text('Browse Catalogue'), findsOneWidget);
+
+      // Tap Browse Catalogue -> must switch to Home / Our Services (tab 0)
+      await tester.tap(find.text('Browse Catalogue'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Your cart is empty'), findsNothing);
+      expect(find.text('Our Services'), findsOneWidget);
+    });
   });
 }

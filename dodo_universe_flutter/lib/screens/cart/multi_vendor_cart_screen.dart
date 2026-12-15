@@ -13,7 +13,9 @@ import '../../core/widgets/shared_location_picker.dart';
 import 'order_success_screen.dart';
 
 class MultiVendorCartScreen extends StatefulWidget {
-  const MultiVendorCartScreen({super.key});
+  final VoidCallback? onBrowseCatalog;
+
+  const MultiVendorCartScreen({super.key, this.onBrowseCatalog});
 
   @override
   State<MultiVendorCartScreen> createState() => _MultiVendorCartScreenState();
@@ -802,7 +804,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                   'Browse materials and services to add items to your cart.',
               actionLabel: 'Browse Catalogue',
               actionIcon: Icons.explore_outlined,
-              onAction: () => Navigator.pop(context),
+              onAction: () {
+                Navigator.pop(context, 'browse');
+                widget.onBrowseCatalog?.call();
+              },
             )
           : SingleChildScrollView(
               child: ResponsiveContainer(

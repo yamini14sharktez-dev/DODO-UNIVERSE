@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/location/external_map_launcher.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
@@ -817,6 +818,10 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
                     ),
             ),
           ),
+          if (hasCoordinates) ...[
+            const SizedBox(height: 10),
+            MapVerificationButtons(lat: lat, lng: lng),
+          ],
         ],
       ),
     );

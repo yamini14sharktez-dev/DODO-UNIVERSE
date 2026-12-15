@@ -139,7 +139,7 @@ void main() {
 
       expect(recordedQueries.last.queryParameters['lat'], '17.4483');
       expect(recordedQueries.last.queryParameters['lng'], '78.3915');
-      expect(find.textContaining('Delivering to Home • Hyderabad'),
+      expect(find.textContaining('Delivering to Home • Plot 10, Hyderabad'),
           findsOneWidget);
       expect(find.text('Yamini Traders'), findsOneWidget);
       expect(find.text('Far Bricks Co'), findsNothing);

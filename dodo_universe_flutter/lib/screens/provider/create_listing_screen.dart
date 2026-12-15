@@ -360,27 +360,42 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   List<Map<String, dynamic>> _collectEligibleNodes(Map<String, dynamic> root,
       {String? prefix}) {
     final List<Map<String, dynamic>> out = [];
-    void walk(Map<String, dynamic> node, String? parentPath) {
+    void walk(Map<String, dynamic> node, String? parentPath,
+        {bool isRoot = false}) {
       if (node['is_active'] == false) return;
       final name = node['name']?.toString() ?? 'Service';
-      final path = parentPath != null ? '$parentPath › $name' : name;
+      // Omit the already-selected root Main Service name from child paths so
+      // deeply nested categories remain readable instead of repeating it.
+      final String? childParentPath;
+      final String displayPath;
+      if (isRoot && parentPath == null) {
+        displayPath = name;
+        childParentPath = null;
+      } else {
+        displayPath = parentPath != null ? '$parentPath › $name' : name;
+        childParentPath = displayPath;
+      }
       final catType = node['category_type']?.toString().trim() ?? '';
       final isContainer = catType == 'container' || catType == 'category_only';
       final permitted = _permittedTypesForNode(node);
       if (!isContainer &&
           (node['allow_listings'] == true || permitted.isNotEmpty)) {
         final copy = Map<String, dynamic>.from(node);
-        copy['display_path'] = path;
+        copy['display_path'] = displayPath;
+        copy['leaf_name'] = name;
+        copy['group_path'] = parentPath ?? '';
         out.add(copy);
       }
       if (node['children'] is List) {
         for (final c in node['children'] as List) {
-          if (c is Map) walk(Map<String, dynamic>.from(c), path);
+          if (c is Map) {
+            walk(Map<String, dynamic>.from(c), childParentPath);
+          }
         }
       }
     }
 
-    walk(root, prefix);
+    walk(root, prefix, isRoot: true);
     return out;
   }
 
@@ -526,35 +541,45 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           'label': 'Bookable Service',
           'desc': 'Customers pick a date & time',
           'icon': Icons.calendar_month_outlined,
-          'color': AppTheme.primaryGreenDark
+          'color': AppTheme.infoBlue,
+          'bg': AppTheme.infoBg,
+          'border': AppTheme.infoBorder,
         };
       case 'direct_enquiry':
         return {
           'label': 'Enquiry / Quote',
           'desc': 'Customers request a custom quote',
           'icon': Icons.request_quote_outlined,
-          'color': AppTheme.primaryGreenDark
+          'color': AppTheme.purpleAccent,
+          'bg': AppTheme.purpleBg,
+          'border': const Color(0xFFDDD6FE),
         };
       case 'rental':
         return {
           'label': 'Rental',
           'desc': 'Rent by hour, day, or week',
           'icon': Icons.vpn_key_outlined,
-          'color': AppTheme.primaryGreenDark
+          'color': AppTheme.warningAmber,
+          'bg': AppTheme.warningBg,
+          'border': AppTheme.warningBorder,
         };
       case 'product_installation':
         return {
           'label': 'Product + Setup',
           'desc': 'Product with installation',
           'icon': Icons.build_circle_outlined,
-          'color': AppTheme.primaryGreenDark
+          'color': AppTheme.tealAccent,
+          'bg': AppTheme.tealBg,
+          'border': const Color(0xFF99F6E4),
         };
       default:
         return {
           'label': 'Product',
           'desc': 'Customers buy by quantity',
           'icon': Icons.inventory_2_outlined,
-          'color': AppTheme.primaryGreenDark
+          'color': AppTheme.successGreen,
+          'bg': AppTheme.successBg,
+          'border': AppTheme.successBorder,
         };
     }
   }
@@ -749,7 +774,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 ? 'Saved as draft.'
                 : 'Item submitted! We\'ll review and publish it shortly.',
           ),
-          backgroundColor: _purple,
+          backgroundColor: asDraft ? AppTheme.infoBlue : AppTheme.successGreen,
         ),
       );
       Navigator.pop(context, true);
@@ -819,12 +844,12 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // White & Green Sidebar Stepper
+        // Clean Sidebar Stepper
         Container(
           width: 240,
           decoration: const BoxDecoration(
             color: AppTheme.white,
-            border: Border(right: BorderSide(color: AppTheme.black)),
+            border: Border(right: BorderSide(color: AppTheme.borderSubtle)),
           ),
           padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
           child: Column(
@@ -844,34 +869,39 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 final done = i < _currentStep;
                 return InkWell(
                   onTap: () => setState(() => _currentStep = i),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: active ? AppTheme.black : AppTheme.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppTheme.borderSubtle),
+                      color: active ? AppTheme.infoBg : AppTheme.white,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: active
+                            ? AppTheme.infoBorder
+                            : AppTheme.borderSubtle,
+                      ),
                     ),
                     child: Row(
                       children: [
                         CircleAvatar(
                           radius: 11,
-                          backgroundColor:
-                              active ? AppTheme.white : AppTheme.black,
+                          backgroundColor: done
+                              ? AppTheme.successBg
+                              : (active
+                                  ? AppTheme.infoBlue
+                                  : AppTheme.surfaceMuted),
                           child: done
-                              ? Icon(Icons.check,
-                                  size: 13,
-                                  color:
-                                      active ? AppTheme.black : AppTheme.white)
+                              ? const Icon(Icons.check,
+                                  size: 13, color: AppTheme.successGreen)
                               : Text(
                                   '${i + 1}',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: active
-                                        ? AppTheme.black
-                                        : AppTheme.white,
+                                        ? AppTheme.white
+                                        : AppTheme.textSecondary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -884,7 +914,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                               fontSize: 13,
                               fontWeight:
                                   active ? FontWeight.bold : FontWeight.w500,
-                              color: active ? AppTheme.white : AppTheme.black,
+                              color: active
+                                  ? AppTheme.infoBlue
+                                  : AppTheme.textPrimary,
                             ),
                           ),
                         ),
@@ -942,8 +974,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               const SizedBox(height: 8),
               LinearProgressIndicator(
                 value: (_currentStep + 1) / steps.length,
-                backgroundColor: AppTheme.primaryGreenLight,
-                color: AppTheme.primaryGreen,
+                backgroundColor: AppTheme.infoBg,
+                color: AppTheme.infoBlue,
               ),
             ],
           ),
@@ -1000,16 +1032,27 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         children: [
           if (_error != null)
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
-                color: AppTheme.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.black, width: 1.5),
+                color: AppTheme.errorBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.errorBorder),
               ),
-              child: Text(_error!,
-                  style:
-                      const TextStyle(color: AppTheme.black, fontSize: 12.5)),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline,
+                      color: AppTheme.errorRed, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(_error!,
+                        style: const TextStyle(
+                            color: AppTheme.errorRed,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500)),
+                  ),
+                ],
+              ),
             ),
           if (stepId == 'basic') _buildStep1BasicAndType(),
           if (stepId == 'details') _buildStep2ServiceDetails(),
@@ -1100,7 +1143,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           initialValue: _selectedMainService?['id']?.toString(),
           isExpanded: true,
           decoration: const InputDecoration(
-            labelText: 'Main Category *',
+            labelText: 'Main Service *',
             border: OutlineInputBorder(),
           ),
           items: widget.approvedMainServices
@@ -1136,38 +1179,62 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 },
         ),
         const SizedBox(height: 14),
-        DropdownButtonFormField<String>(
-          initialValue: _selectedSubcategoryNode?['id']?.toString(),
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Sub-category *',
-            border: OutlineInputBorder(),
-          ),
-          items: eligibleNodes
-              .map((n) => DropdownMenuItem<String>(
-                    value: n['id']?.toString(),
-                    child: Text(
-                      n['display_path']?.toString() ??
-                          n['name']?.toString() ??
-                          'Node',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ))
-              .toList(),
-          onChanged: (val) {
-            if (val == null) return;
-            final match =
-                eligibleNodes.firstWhere((n) => n['id']?.toString() == val);
-            final allowed = _permittedTypesForNode(match);
-            setState(() {
-              _selectedSubcategoryNode = match;
-              if (allowed.isNotEmpty &&
-                  !allowed.contains(_selectedListingType)) {
-                _selectedListingType = allowed.first;
-              }
-            });
-            _loadPermittedComponents(val);
-          },
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _selectedSubcategoryNode?['id']?.toString(),
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Product or Service Type *',
+                  border: OutlineInputBorder(),
+                ),
+                items: eligibleNodes
+                    .map((n) => DropdownMenuItem<String>(
+                          value: n['id']?.toString(),
+                          child: Text(
+                            n['display_path']?.toString() ??
+                                n['name']?.toString() ??
+                                'Node',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (val) => _selectSubcategoryById(val, eligibleNodes),
+              ),
+            ),
+            if (_selectedMainService != null && eligibleNodes.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 54,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.textPrimary,
+                    side: const BorderSide(color: AppTheme.borderSubtle),
+                    backgroundColor: AppTheme.surfaceMuted,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: const Icon(Icons.account_tree_outlined,
+                      size: 18, color: AppTheme.infoBlue),
+                  label: const Text('Browse'),
+                  onPressed: () async {
+                    final pickedId = await showDialog<String>(
+                      context: context,
+                      builder: (_) => _ServiceCategoryTreePickerDialog(
+                        mainService: _selectedMainService!,
+                        selectedId: _selectedSubcategoryNode?['id']?.toString(),
+                        permittedTypesForNode: _permittedTypesForNode,
+                      ),
+                    );
+                    if (pickedId != null) {
+                      _selectSubcategoryById(pickedId, eligibleNodes);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 14),
         Builder(
@@ -1183,92 +1250,124 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                     groupOptions.any((o) => o.id == _selectedVendorCategoryId)
                 ? _selectedVendorCategoryId
                 : null;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey('vc_${mainId}_${groupOptions.length}'),
-                    initialValue: validSelected,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Store Folder (Optional)',
-                      hintText: 'Organise items into your store folders',
-                      border: OutlineInputBorder(),
+            return Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceMuted,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Optional: group items into your own shop shelves (e.g. Best Sellers). Customers still find items under Main Service above.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.textSecondary,
+                      height: 1.35,
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('None (Show directly under category)'),
-                      ),
-                      ...groupOptions.map((opt) => DropdownMenuItem<String?>(
-                            value: opt.id,
-                            child: Text(
-                              opt.path,
-                              overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String?>(
+                          key: ValueKey('vc_${mainId}_${groupOptions.length}'),
+                          initialValue: validSelected,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Store Folder (Optional)',
+                            hintText: 'Group into your own shop shelf',
+                            filled: true,
+                            fillColor: AppTheme.white,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            const DropdownMenuItem<String?>(
+                              value: null,
+                              child: Text('No folder (show in main shop)'),
                             ),
-                          )),
-                    ],
-                    onChanged: (val) =>
-                        setState(() => _selectedVendorCategoryId = val),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  height: 54,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _purple,
-                      side: const BorderSide(color: _purple),
-                    ),
-                    icon: const Icon(Icons.folder_outlined, size: 18),
-                    label: const Text('Folders'),
-                    onPressed: () async {
-                      await showDialog(
-                        context: context,
-                        builder: (_) => VendorCategoryManagerDialog(
-                          apiClient: _api,
-                          approvedMainServices: widget.approvedMainServices,
-                          lockedMainService: _selectedMainService,
-                          listings: const [],
+                            ...groupOptions
+                                .map((opt) => DropdownMenuItem<String?>(
+                                      value: opt.id,
+                                      child: Text(
+                                        opt.path,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _selectedVendorCategoryId = val),
                         ),
-                      );
-                      await _loadVendorCategories();
-                    },
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 54,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.textPrimary,
+                            side:
+                                const BorderSide(color: AppTheme.borderSubtle),
+                            backgroundColor: AppTheme.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          icon: const Icon(Icons.folder_outlined,
+                              size: 18, color: AppTheme.warningAmber),
+                          label: const Text('Folders'),
+                          onPressed: () async {
+                            await showDialog(
+                              context: context,
+                              builder: (_) => VendorCategoryManagerDialog(
+                                apiClient: _api,
+                                approvedMainServices:
+                                    widget.approvedMainServices,
+                                lockedMainService: _selectedMainService,
+                                listings: const [],
+                              ),
+                            );
+                            await _loadVendorCategories();
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
         const SizedBox(height: 16),
         if (permittedTypes.isEmpty)
           const Text('No selling types available for this sub-category.',
-              style: TextStyle(color: AppTheme.black, fontSize: 12))
+              style: TextStyle(color: AppTheme.errorRed, fontSize: 12))
         else if (permittedTypes.length == 1) ...[
           Builder(
             builder: (_) {
               final meta = _typeMeta(permittedTypes.first);
+              final accent = meta['color'] as Color;
+              final bg = meta['bg'] as Color;
+              final border = meta['border'] as Color;
               return Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppTheme.white,
+                  color: bg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.black, width: 1.5),
+                  border: Border.all(color: border),
                 ),
                 child: Row(
                   children: [
-                    Icon(meta['icon'] as IconData,
-                        color: AppTheme.primaryGreenDark, size: 18),
+                    Icon(meta['icon'] as IconData, color: accent, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Selling Type: ${meta['label']} — ${meta['desc']}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryGreenDark,
+                          color: accent,
                         ),
                       ),
                     ),
@@ -1287,6 +1386,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: permittedTypes.map((typeKey) {
               final meta = _typeMeta(typeKey);
               final selected = _selectedListingType == typeKey;
+              final accent = meta['color'] as Color;
+              final bg = meta['bg'] as Color;
               return InkWell(
                 onTap: () => setState(() => _selectedListingType = typeKey),
                 borderRadius: BorderRadius.circular(10),
@@ -1294,31 +1395,37 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   width: 170,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: selected ? AppTheme.black : AppTheme.white,
+                    color: selected ? bg : AppTheme.white,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                        color: AppTheme.black, width: selected ? 2.0 : 1.0),
+                      color: selected ? accent : AppTheme.borderSubtle,
+                      width: selected ? 1.5 : 1.0,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(meta['icon'] as IconData,
-                          color: selected ? AppTheme.white : AppTheme.black,
-                          size: 20),
-                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: selected ? AppTheme.white : bg,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(meta['icon'] as IconData,
+                            color: accent, size: 18),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
                         meta['label'] as String,
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 12.5,
-                            color: selected ? AppTheme.white : AppTheme.black),
+                            color: selected ? accent : AppTheme.textPrimary),
                       ),
                       const SizedBox(height: 2),
                       Text(meta['desc'] as String,
-                          style: TextStyle(
-                              fontSize: 11,
-                              color:
-                                  selected ? AppTheme.white : AppTheme.black)),
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.textSecondary)),
                     ],
                   ),
                 ),
@@ -1404,8 +1511,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               'Customers will see: ₹${_computedFinalPrice.toStringAsFixed(2)} per $unitLabel',
               style: const TextStyle(
                 fontSize: 12,
-                color: AppTheme.primaryGreenDark,
-                fontWeight: FontWeight.w500,
+                color: AppTheme.successGreen,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -1656,6 +1763,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           color: Colors.transparent,
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            activeThumbColor: AppTheme.successGreen,
+            activeTrackColor: AppTheme.successBorder,
             title:
                 Text(availabilityLabel, style: const TextStyle(fontSize: 13)),
             value: _isAvailable,
@@ -1680,7 +1789,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         const SizedBox(height: 4),
         const Text(
           'Choose which extra services you offer with this item.',
-          style: TextStyle(fontSize: 12, color: AppTheme.black),
+          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 14),
         ..._componentState.entries.map((entry) {
@@ -1741,15 +1850,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: AppTheme.black,
+                          color: AppTheme.warningBg,
                           borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.warningBorder),
                         ),
                         child: const Text(
                           'Required',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.white,
+                            color: AppTheme.warningAmber,
                           ),
                         ),
                       ),
@@ -1761,67 +1871,43 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   runSpacing: 6,
                   children: [
                     if (allowInc)
-                      ChoiceChip(
-                        label: const Text('Included in Price'),
+                      _buildModeChoiceChip(
+                        label: 'Included in Price',
                         selected: mode == 'INCLUDED_IN_BASE',
-                        backgroundColor: AppTheme.white,
-                        selectedColor: AppTheme.black,
-                        checkmarkColor: AppTheme.white,
-                        labelStyle: TextStyle(
-                          color: mode == 'INCLUDED_IN_BASE'
-                              ? AppTheme.white
-                              : AppTheme.black,
-                        ),
-                        side: const BorderSide(color: AppTheme.black),
-                        onSelected: (_) => setState(
+                        selectedColor: AppTheme.successGreen,
+                        selectedBg: AppTheme.successBg,
+                        selectedBorder: AppTheme.successBorder,
+                        onSelected: () => setState(
                             () => st['offering_mode'] = 'INCLUDED_IN_BASE'),
                       ),
                     if (allowOpt)
-                      ChoiceChip(
-                        label: const Text('Extra Charge'),
+                      _buildModeChoiceChip(
+                        label: 'Extra Charge',
                         selected: mode == 'OPTIONAL_ADDON',
-                        backgroundColor: AppTheme.white,
-                        selectedColor: AppTheme.black,
-                        checkmarkColor: AppTheme.white,
-                        labelStyle: TextStyle(
-                          color: mode == 'OPTIONAL_ADDON'
-                              ? AppTheme.white
-                              : AppTheme.black,
-                        ),
-                        side: const BorderSide(color: AppTheme.black),
-                        onSelected: (_) => setState(
+                        selectedColor: AppTheme.infoBlue,
+                        selectedBg: AppTheme.infoBg,
+                        selectedBorder: AppTheme.infoBorder,
+                        onSelected: () => setState(
                             () => st['offering_mode'] = 'OPTIONAL_ADDON'),
                       ),
                     if (allowCust)
-                      ChoiceChip(
-                        label: const Text('Customer Arranges'),
+                      _buildModeChoiceChip(
+                        label: 'Customer Arranges',
                         selected: mode == 'CUSTOMER_ARRANGED',
-                        backgroundColor: AppTheme.white,
-                        selectedColor: AppTheme.black,
-                        checkmarkColor: AppTheme.white,
-                        labelStyle: TextStyle(
-                          color: mode == 'CUSTOMER_ARRANGED'
-                              ? AppTheme.white
-                              : AppTheme.black,
-                        ),
-                        side: const BorderSide(color: AppTheme.black),
-                        onSelected: (_) => setState(
+                        selectedColor: AppTheme.warningAmber,
+                        selectedBg: AppTheme.warningBg,
+                        selectedBorder: AppTheme.warningBorder,
+                        onSelected: () => setState(
                             () => st['offering_mode'] = 'CUSTOMER_ARRANGED'),
                       ),
                     if (allowExcl)
-                      ChoiceChip(
-                        label: const Text('Not Available'),
+                      _buildModeChoiceChip(
+                        label: 'Not Available',
                         selected: mode == 'NOT_OFFERED',
-                        backgroundColor: AppTheme.white,
-                        selectedColor: AppTheme.black,
-                        checkmarkColor: AppTheme.white,
-                        labelStyle: TextStyle(
-                          color: mode == 'NOT_OFFERED'
-                              ? AppTheme.white
-                              : AppTheme.black,
-                        ),
-                        side: const BorderSide(color: AppTheme.black),
-                        onSelected: (_) =>
+                        selectedColor: AppTheme.textSecondary,
+                        selectedBg: AppTheme.surfaceMuted,
+                        selectedBorder: AppTheme.borderSubtle,
+                        onSelected: () =>
                             setState(() => st['offering_mode'] = 'NOT_OFFERED'),
                       ),
                   ],
@@ -1899,7 +1985,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         const SizedBox(height: 4),
         const Text(
           'Please check your details before submitting.',
-          style: TextStyle(fontSize: 12, color: AppTheme.black),
+          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 14),
         _reviewRow('Item Name', _titleCtrl.text.trim(),
@@ -1937,6 +2023,50 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     );
   }
 
+  Widget _buildModeChoiceChip({
+    required String label,
+    required bool selected,
+    required Color selectedColor,
+    required Color selectedBg,
+    required Color selectedBorder,
+    required VoidCallback onSelected,
+  }) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      backgroundColor: AppTheme.white,
+      selectedColor: selectedBg,
+      checkmarkColor: selectedColor,
+      labelStyle: TextStyle(
+        fontSize: 12.5,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected ? selectedColor : AppTheme.textSecondary,
+      ),
+      side: BorderSide(
+        color: selected ? selectedBorder : AppTheme.borderSubtle,
+      ),
+      onSelected: (_) => onSelected(),
+    );
+  }
+
+  void _selectSubcategoryById(
+    String? val,
+    List<Map<String, dynamic>> eligibleNodes,
+  ) {
+    if (val == null) return;
+    final idx = eligibleNodes.indexWhere((n) => n['id']?.toString() == val);
+    if (idx < 0) return;
+    final match = eligibleNodes[idx];
+    final allowed = _permittedTypesForNode(match);
+    setState(() {
+      _selectedSubcategoryNode = match;
+      if (allowed.isNotEmpty && !allowed.contains(_selectedListingType)) {
+        _selectedListingType = allowed.first;
+      }
+    });
+    _loadPermittedComponents(val);
+  }
+
   Widget _reviewRow(String label, String value, VoidCallback onEdit) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1953,8 +2083,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label,
-                    style:
-                        const TextStyle(fontSize: 11, color: AppTheme.black)),
+                    style: const TextStyle(
+                        fontSize: 11, color: AppTheme.textSecondary)),
                 const SizedBox(height: 2),
                 Text(value.isEmpty ? '-' : value,
                     style: const TextStyle(
@@ -1964,6 +2094,322 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           ),
           TextButton(onPressed: onEdit, child: const Text('Edit')),
         ],
+      ),
+    );
+  }
+}
+
+class _ServiceCategoryTreePickerDialog extends StatefulWidget {
+  final Map<String, dynamic> mainService;
+  final String? selectedId;
+  final List<String> Function(Map<String, dynamic> node) permittedTypesForNode;
+
+  const _ServiceCategoryTreePickerDialog({
+    required this.mainService,
+    required this.selectedId,
+    required this.permittedTypesForNode,
+  });
+
+  @override
+  State<_ServiceCategoryTreePickerDialog> createState() =>
+      _ServiceCategoryTreePickerDialogState();
+}
+
+class _ServiceCategoryTreePickerDialogState
+    extends State<_ServiceCategoryTreePickerDialog> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _expandedIds = {};
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _expandFirstTwoLevelsAndSelected();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _expandFirstTwoLevelsAndSelected() {
+    void walk(Map<String, dynamic> node, int depth, List<String> ancestors) {
+      final id = node['id']?.toString() ?? '';
+      if (id.isNotEmpty && depth <= 1) {
+        _expandedIds.add(id);
+      }
+      if (id == widget.selectedId) {
+        _expandedIds.addAll(ancestors);
+      }
+      if (node['children'] is List) {
+        for (final c in node['children'] as List) {
+          if (c is Map) {
+            walk(
+              Map<String, dynamic>.from(c),
+              depth + 1,
+              [...ancestors, if (id.isNotEmpty) id],
+            );
+          }
+        }
+      }
+    }
+
+    walk(widget.mainService, 0, const []);
+  }
+
+  bool _isSelectable(Map<String, dynamic> node) {
+    final catType = node['category_type']?.toString().trim() ?? '';
+    final isContainer = catType == 'container' || catType == 'category_only';
+    final permitted = widget.permittedTypesForNode(node);
+    return !isContainer &&
+        (node['allow_listings'] == true || permitted.isNotEmpty);
+  }
+
+  bool _subtreeHasSelectableOrMatch(Map<String, dynamic> node, String q) {
+    if (node['is_active'] == false) return false;
+    final name = node['name']?.toString().toLowerCase() ?? '';
+    final selectable = _isSelectable(node);
+    if (selectable && (q.isEmpty || name.contains(q))) {
+      return true;
+    }
+    if (node['children'] is List) {
+      for (final c in node['children'] as List) {
+        if (c is Map &&
+            _subtreeHasSelectableOrMatch(Map<String, dynamic>.from(c), q)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  List<Widget> _buildTreeRows(Map<String, dynamic> node, int depth) {
+    if (node['is_active'] == false) return const [];
+    final q = _query.trim().toLowerCase();
+    if (!_subtreeHasSelectableOrMatch(node, q)) return const [];
+
+    final id = node['id']?.toString() ?? '';
+    final name = node['name']?.toString() ?? 'Category';
+    final children = (node['children'] is List)
+        ? (node['children'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((c) => _subtreeHasSelectableOrMatch(c, q))
+            .toList()
+        : <Map<String, dynamic>>[];
+
+    final hasChildren = children.isNotEmpty;
+    final selectable = _isSelectable(node);
+    final isSelected = id.isNotEmpty && id == widget.selectedId;
+    final isExpanded = q.isNotEmpty || _expandedIds.contains(id);
+
+    final widgets = <Widget>[
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          if (selectable && id.isNotEmpty) {
+            Navigator.of(context).pop(id);
+          } else if (hasChildren && id.isNotEmpty) {
+            setState(() {
+              if (_expandedIds.contains(id)) {
+                _expandedIds.remove(id);
+              } else {
+                _expandedIds.add(id);
+              }
+            });
+          }
+        },
+        child: Container(
+          margin:
+              EdgeInsets.only(left: (depth * 16.0).clamp(0.0, 64.0), bottom: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? AppTheme.infoBg
+                : selectable
+                    ? AppTheme.white
+                    : AppTheme.surfaceMuted,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isSelected ? AppTheme.infoBlue : AppTheme.borderSubtle,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (hasChildren)
+                InkWell(
+                  onTap: id.isEmpty
+                      ? null
+                      : () {
+                          setState(() {
+                            if (_expandedIds.contains(id)) {
+                              _expandedIds.remove(id);
+                            } else {
+                              _expandedIds.add(id);
+                            }
+                          });
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(
+                      isExpanded ? Icons.expand_more : Icons.chevron_right,
+                      size: 18,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 24),
+              Icon(
+                selectable
+                    ? Icons.inventory_2_outlined
+                    : Icons.folder_open_outlined,
+                size: 16,
+                color: selectable ? AppTheme.infoBlue : AppTheme.warningAmber,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  name,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selectable ? FontWeight.w600 : FontWeight.w500,
+                    color: selectable
+                        ? AppTheme.textPrimary
+                        : AppTheme.textSecondary,
+                  ),
+                ),
+              ),
+              if (selectable)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color:
+                        isSelected ? AppTheme.infoBlue : AppTheme.surfaceMuted,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    isSelected ? 'Selected' : 'Select',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color:
+                          isSelected ? AppTheme.white : AppTheme.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                const Text(
+                  'Group',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ];
+
+    if (hasChildren && isExpanded) {
+      for (final c in children) {
+        widgets.addAll(_buildTreeRows(c, depth + 1));
+      }
+    }
+    return widgets;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mainName = widget.mainService['name']?.toString() ?? 'Service';
+    final topChildren = (widget.mainService['children'] is List)
+        ? (widget.mainService['children'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+
+    final rows = <Widget>[];
+    if (_isSelectable(widget.mainService)) {
+      rows.addAll(_buildTreeRows(widget.mainService, 0));
+    } else {
+      for (final c in topChildren) {
+        rows.addAll(_buildTreeRows(c, 0));
+      }
+    }
+
+    return Dialog(
+      backgroundColor: AppTheme.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.account_tree_outlined,
+                      size: 20, color: AppTheme.infoBlue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Choose $mainName Type',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const Text(
+                'Folders help organize categories. Tap any selectable item below.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(
+                  hintText: 'Search products or services...',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: rows.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'No matching product or service types found.',
+                            style: TextStyle(color: AppTheme.textSecondary),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        children: rows,
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../location/external_map_launcher.dart';
 import '../location/location_geocoding_service.dart';
 import '../theme/app_theme.dart';
 
@@ -117,6 +118,7 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
   }
 
   Future<void> _runSearch(String query) async {
+    if (!mounted) return;
     setState(() {
       _isSearching = true;
       _searchError = null;
@@ -429,6 +431,13 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
               ],
             ),
           ),
+        ),
+
+        const SizedBox(height: 10),
+        MapVerificationButtons(
+          lat: _lat,
+          lng: _lng,
+          helperLabel: 'Inspect road, gate or landmark before confirming pin:',
         ),
 
         if (widget.showRadiusControl) ...[

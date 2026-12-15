@@ -332,23 +332,25 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.only(bottom: 10),
             decoration: BoxDecoration(
-              color: AppTheme.white,
+              color: AppTheme.errorBg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppTheme.black, width: 1.5),
+              border: Border.all(color: AppTheme.errorBorder),
             ),
             child: Row(
               children: [
                 const Icon(Icons.error_outline,
-                    color: AppTheme.black, size: 18),
+                    color: AppTheme.errorRed, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: AppTheme.black, fontSize: 12),
+                    style:
+                        const TextStyle(color: AppTheme.errorRed, fontSize: 12),
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, size: 16),
+                  icon: const Icon(Icons.close,
+                      size: 16, color: AppTheme.errorRed),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   onPressed: () => setState(() => _error = null),
@@ -363,7 +365,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
           children: [
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
+                backgroundColor: AppTheme.black,
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -374,12 +376,14 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
             ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.primaryGreen,
-                side: const BorderSide(color: AppTheme.primaryGreen),
+                foregroundColor: AppTheme.textPrimary,
+                side: const BorderSide(color: AppTheme.borderSubtle),
+                backgroundColor: AppTheme.surfaceWhite,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               ),
-              icon: const Icon(Icons.photo_camera_outlined, size: 18),
+              icon: const Icon(Icons.photo_camera_outlined,
+                  size: 18, color: AppTheme.infoBlue),
               label: const Text('Take Photo'),
               onPressed: _isUploading ? null : _takePhoto,
             ),
@@ -389,8 +393,8 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
           const SizedBox(height: 10),
           LinearProgressIndicator(
             value: _progress,
-            backgroundColor: AppTheme.primaryGreenLight,
-            color: AppTheme.primaryGreen,
+            backgroundColor: AppTheme.infoBg,
+            color: AppTheme.infoBlue,
           ),
           if (_statusText != null) ...[
             const SizedBox(height: 4),
@@ -398,7 +402,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
               _statusText!,
               style: const TextStyle(
                 fontSize: 11.5,
-                color: AppTheme.primaryGreenDark,
+                color: AppTheme.infoBlue,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -410,13 +414,13 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppTheme.white,
+              color: AppTheme.surfaceMuted,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.black),
+              border: Border.all(color: AppTheme.borderSubtle),
             ),
             child: const Row(
               children: [
-                Icon(Icons.image_outlined, color: AppTheme.black, size: 28),
+                Icon(Icons.image_outlined, color: AppTheme.infoBlue, size: 28),
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -442,8 +446,9 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: AppTheme.black,
-                    width: isCover ? 2.0 : 1.0,
+                    color:
+                        isCover ? AppTheme.successGreen : AppTheme.borderSubtle,
+                    width: isCover ? 1.5 : 1.0,
                   ),
                 ),
                 child: Column(
@@ -462,9 +467,9 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Container(
                               height: 104,
-                              color: AppTheme.white,
+                              color: AppTheme.surfaceMuted,
                               child: const Icon(Icons.broken_image_outlined,
-                                  color: AppTheme.black, size: 28),
+                                  color: AppTheme.textMuted, size: 28),
                             ),
                           ),
                         ),
@@ -476,7 +481,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppTheme.primaryGreen,
+                                color: AppTheme.successGreen,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: const Text(
@@ -502,7 +507,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                               message: 'Make Cover Image',
                               child: IconButton(
                                 icon: const Icon(Icons.star_outline_rounded,
-                                    size: 18, color: AppTheme.primaryGreen),
+                                    size: 18, color: AppTheme.warningAmber),
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
                                     minWidth: 28, minHeight: 28),
@@ -523,7 +528,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                               message: 'Move Right',
                               child: IconButton(
                                 icon: const Icon(Icons.arrow_forward_rounded,
-                                    size: 16, color: AppTheme.black),
+                                    size: 16, color: AppTheme.textSecondary),
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
                                     minWidth: 28, minHeight: 28),
@@ -544,7 +549,7 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
                             message: 'Replace Photo',
                             child: IconButton(
                               icon: const Icon(Icons.swap_horiz_rounded,
-                                  size: 18, color: AppTheme.black),
+                                  size: 18, color: AppTheme.infoBlue),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
                                   minWidth: 28, minHeight: 28),
