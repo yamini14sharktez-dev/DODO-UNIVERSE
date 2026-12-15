@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
+import '../location/external_map_launcher.dart';
 import '../sync/data_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'category_visuals.dart';
@@ -103,7 +104,11 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
       DataSyncService.instance.updateAddressesCache(parsed);
     }
     if (notifyParent) {
-      widget.onAddressesUpdated(parsed);
+      try {
+        widget.onAddressesUpdated(parsed);
+      } catch (e) {
+        debugPrint('Ignored parent address callback error: $e');
+      }
     }
   }
 
@@ -664,9 +669,9 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
     final (lat, lng) = ApiClient.extractAddressCoordinates(_activeAddress);
     final hasCoords = lat != null && lng != null;
     final label = _activeAddress?['label']?.toString().trim() ?? '';
-    final city = _activeAddress?['city']?.toString().trim() ?? '';
+    final place = formatCompactPlaceLabel(_activeAddress);
     final addrSummary =
-        [if (label.isNotEmpty) label, if (city.isNotEmpty) city].join(' • ');
+        [if (label.isNotEmpty) label, if (place.isNotEmpty) place].join(' • ');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

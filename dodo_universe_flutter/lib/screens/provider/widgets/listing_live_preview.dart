@@ -50,7 +50,7 @@ class ListingLivePreviewPanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppTheme.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.black),
+        border: Border.all(color: AppTheme.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,17 +59,19 @@ class ListingLivePreviewPanel extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: const BoxDecoration(
-              color: AppTheme.primaryGreen,
+              color: AppTheme.infoBg,
               borderRadius: BorderRadius.vertical(top: Radius.circular(13)),
+              border: Border(bottom: BorderSide(color: AppTheme.infoBorder)),
             ),
             child: const Row(
               children: [
-                Icon(Icons.visibility_outlined, color: Colors.white, size: 16),
+                Icon(Icons.visibility_outlined,
+                    color: AppTheme.infoBlue, size: 16),
                 SizedBox(width: 8),
                 Text(
                   'Customer Preview',
                   style: TextStyle(
-                      color: Colors.white,
+                      color: AppTheme.infoBlue,
                       fontWeight: FontWeight.bold,
                       fontSize: 13),
                 ),
@@ -84,10 +86,10 @@ class ListingLivePreviewPanel extends StatelessWidget {
                 images.first,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
-                  color: AppTheme.white,
+                  color: AppTheme.surfaceMuted,
                   child: const Center(
                       child: Icon(Icons.image_not_supported_outlined,
-                          color: AppTheme.black)),
+                          color: AppTheme.textMuted)),
                 ),
               ),
             )
@@ -96,17 +98,18 @@ class ListingLivePreviewPanel extends StatelessWidget {
               height: 110,
               width: double.infinity,
               decoration: const BoxDecoration(
-                color: AppTheme.white,
-                border: Border(bottom: BorderSide(color: AppTheme.black)),
+                color: AppTheme.surfaceMuted,
+                border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
               ),
               child: const Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(Icons.add_photo_alternate_outlined,
-                      size: 30, color: AppTheme.black),
+                      size: 30, color: AppTheme.infoBlue),
                   SizedBox(height: 4),
                   Text('No photo added yet',
-                      style: TextStyle(fontSize: 11, color: AppTheme.black)),
+                      style: TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary)),
                 ],
               ),
             ),
@@ -123,32 +126,40 @@ class ListingLivePreviewPanel extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: AppTheme.white,
+                        color: serviceTypeColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.black),
+                        border: Border.all(
+                            color: serviceTypeColor.withValues(alpha: 0.35)),
                       ),
                       child: Text(
                         serviceTypeLabel,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.black),
+                            color: serviceTypeColor),
                       ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: isAvailable ? AppTheme.black : AppTheme.white,
+                        color:
+                            isAvailable ? AppTheme.successBg : AppTheme.errorBg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.black),
+                        border: Border.all(
+                          color: isAvailable
+                              ? AppTheme.successBorder
+                              : AppTheme.errorBorder,
+                        ),
                       ),
                       child: Text(
                         isAvailable ? 'Available' : 'Unavailable',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
-                          color: isAvailable ? AppTheme.white : AppTheme.black,
+                          color: isAvailable
+                              ? AppTheme.successGreen
+                              : AppTheme.errorRed,
                         ),
                       ),
                     ),
@@ -160,12 +171,12 @@ class ListingLivePreviewPanel extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: AppTheme.black),
+                      color: AppTheme.textPrimary),
                 ),
                 const SizedBox(height: 4),
                 Text(path,
-                    style:
-                        const TextStyle(fontSize: 12, color: AppTheme.black)),
+                    style: const TextStyle(
+                        fontSize: 12, color: AppTheme.textSecondary)),
                 const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -176,12 +187,12 @@ class ListingLivePreviewPanel extends StatelessWidget {
                       style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.black),
+                          color: AppTheme.textPrimary),
                     ),
                     const SizedBox(width: 4),
                     Text('/ $pricingUnit',
                         style: const TextStyle(
-                            fontSize: 12, color: AppTheme.black)),
+                            fontSize: 12, color: AppTheme.textSecondary)),
                     if (discountType != 'none' &&
                         discountValue > 0 &&
                         regularPrice > finalPrice) ...[
@@ -190,7 +201,7 @@ class ListingLivePreviewPanel extends StatelessWidget {
                         '₹${regularPrice.toStringAsFixed(2)}',
                         style: const TextStyle(
                           fontSize: 12,
-                          color: AppTheme.black,
+                          color: AppTheme.textMuted,
                           decoration: TextDecoration.lineThrough,
                         ),
                       ),
@@ -203,8 +214,8 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     description.trim(),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        const TextStyle(fontSize: 12.5, color: AppTheme.black),
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppTheme.textSecondary),
                   ),
                 ],
                 if (showComponents && configuredComponents.isNotEmpty) ...[
@@ -214,7 +225,7 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.black),
+                        color: AppTheme.textPrimary),
                   ),
                   const SizedBox(height: 6),
                   ...configuredComponents.map((c) {
@@ -223,16 +234,21 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     final name = c['name']?.toString() ?? 'Component';
                     final fee = (c['fee'] as num?)?.toDouble() ?? 0.0;
                     String badge;
+                    Color badgeColor;
                     if (mode == 'INCLUDED_IN_BASE') {
                       badge = 'Included in Price';
+                      badgeColor = AppTheme.successGreen;
                     } else if (mode == 'OPTIONAL_ADDON') {
                       badge = fee > 0
                           ? '+₹${fee.toStringAsFixed(0)}'
                           : 'Extra Charge (₹0)';
+                      badgeColor = AppTheme.infoBlue;
                     } else if (mode == 'CUSTOMER_ARRANGED') {
                       badge = 'Customer Arranges';
+                      badgeColor = AppTheme.warningAmber;
                     } else {
                       badge = 'Not Available';
+                      badgeColor = AppTheme.textSecondary;
                     }
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 4),
@@ -244,7 +260,7 @@ class ListingLivePreviewPanel extends StatelessWidget {
                             child: Text(
                               name,
                               style: const TextStyle(
-                                  fontSize: 12, color: AppTheme.black),
+                                  fontSize: 12, color: AppTheme.textPrimary),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -255,10 +271,10 @@ class ListingLivePreviewPanel extends StatelessWidget {
                               textAlign: TextAlign.right,
                               overflow: TextOverflow.ellipsis,
                               maxLines: 2,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.black,
+                                color: badgeColor,
                               ),
                             ),
                           ),

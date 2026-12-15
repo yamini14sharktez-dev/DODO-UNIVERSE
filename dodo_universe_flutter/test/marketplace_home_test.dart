@@ -340,6 +340,16 @@ void main() {
             'destination_category_name': 'Cleaning Services',
             'display_order': 2,
           },
+          {
+            'id': 'ban-3',
+            'name': 'Paint Offers',
+            'image_url': 'mock://banner-3',
+            'title': 'Monsoon Paint Offers',
+            'destination_type': 'main_service',
+            'destination_category_id': 'cat-paint',
+            'destination_category_name': 'Painting Services',
+            'display_order': 3,
+          },
         ],
         carouselConfig: const {
           'auto_rotate_enabled': true,
@@ -373,18 +383,29 @@ void main() {
     expect(find.byKey(const Key('banner_carousel_next')), findsOneWidget);
     expect(find.byKey(const Key('banner_indicator_0')), findsOneWidget);
     expect(find.byKey(const Key('banner_indicator_1')), findsOneWidget);
+    expect(find.byKey(const Key('banner_indicator_2')), findsOneWidget);
 
-    // Advance manually to second slide using arrow
+    // Advance manually to second slide using arrow -> shows Deep Home Cleaning.
     await tester.tap(find.byKey(const Key('banner_carousel_next')));
     await tester.pumpAndSettle();
     expect(find.text('Deep Home Cleaning'), findsOneWidget);
 
-    // Tap second slide -> navigates to cat-clean Main Service
+    // Tap slide 1 -> navigates to cat-clean Main Service.
     await tester.tap(find.text('Deep Home Cleaning'));
     await tester.pumpAndSettle();
     expect(navigatedCategory?['id'], 'cat-clean');
 
-    // Auto-rotation advances back to slide 0 after 3 seconds
+    // Auto-rotation advances to slide 2 after 3 seconds -> shows Monsoon Paint Offers.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Monsoon Paint Offers'), findsOneWidget);
+
+    // Tap slide 2 -> navigates to cat-paint Main Service.
+    await tester.tap(find.text('Monsoon Paint Offers'));
+    await tester.pumpAndSettle();
+    expect(navigatedCategory?['id'], 'cat-paint');
+
+    // Auto-rotation wraps back to slide 0 after 3 seconds.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('Electrical Safety Week'), findsOneWidget);
@@ -555,6 +576,7 @@ void main() {
     );
 
     Map<String, dynamic>? tappedPopular;
+    Map<String, dynamic>? tappedCategory;
     for (final size in const [
       Size(1440, 900),
       Size(768, 1024),
@@ -575,6 +597,7 @@ void main() {
                 'lat': 17.44,
                 'lng': 78.38,
               },
+              onSelectCategory: (cat) => tappedCategory = cat,
               onSelectPopularService: (cat) => tappedPopular = cat,
               onNavigateToExplore: () {},
               onOrderPlaced: () {},
@@ -624,15 +647,11 @@ void main() {
       expect(find.text('Red Bricks'), findsNothing);
     }
 
-    // Tapping a service filter narrows cards; tapping All restores all services.
+    // Tapping a service in the top strip opens that service directly without leaving empty Popular Services boxes.
     await tester.tap(find.byKey(const Key('home_filter_cat-bricks')));
     await tester.pumpAndSettle();
-    expect(find.text('Labour'), findsOneWidget); // Only in filter strip
-    expect(find.text('Bricks'), findsNWidgets(3));
-
-    await tester.tap(find.byKey(const Key('home_filter_all')));
-    await tester.pumpAndSettle();
-    expect(find.text('Labour'), findsNWidgets(2));
+    expect(tappedCategory?['id'], 'cat-bricks');
+    expect(tappedCategory?['name'], 'Bricks');
 
     // Tapping Popular Services card invokes onSelectPopularService.
     await tester.tap(find.text('Bricks').last);
@@ -780,7 +799,7 @@ void main() {
   });
 
   testWidgets(
-      'MarketplaceHomeScreen shows Available near city pill without fake booking counts for nearby_platform_popular',
+      'MarketplaceHomeScreen renders clean Popular Services without Available near pill or fake counts for nearby_platform_popular',
       (tester) async {
     GoAuthService.instance = GoAuthService(
       apiClient: buildMockCatalogClient(
@@ -825,8 +844,183 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Available near Bangalore'), findsOneWidget);
+    expect(find.text('Popular Services'), findsOneWidget);
+    expect(find.textContaining('Available near'), findsNothing);
     expect(find.text('3 options'), findsOneWidget);
     expect(find.textContaining('booked'), findsNothing);
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen shows more than 3 service cards visible simultaneously on 400px and 360px mobile viewports',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        ourServices: const [
+          {
+            'id': 's1',
+            'section_type': 'our_services',
+            'category_id': 's1',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Auto Mobile',
+            'option_count': 0,
+          },
+          {
+            'id': 's2',
+            'section_type': 'our_services',
+            'category_id': 's2',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Bricks',
+            'option_count': 2,
+          },
+          {
+            'id': 's3',
+            'section_type': 'our_services',
+            'category_id': 's3',
+            'display_order': 2,
+            'is_active': true,
+            'name': 'Cement',
+            'option_count': 1,
+          },
+          {
+            'id': 's4',
+            'section_type': 'our_services',
+            'category_id': 's4',
+            'display_order': 3,
+            'is_active': true,
+            'name': 'Labour',
+            'option_count': 0,
+          },
+        ],
+        popularServices: const [],
+      ),
+    );
+
+    for (final width in const [400.0, 360.0]) {
+      setSize(tester, Size(width, 740));
+      addTearDown(() => resetSize(tester));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: MarketplaceHomeScreen(
+              key: ValueKey('mobile-$width'),
+              onNavigateToExplore: () {},
+              onOrderPlaced: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // First 3 full cards + 4th card peeking inside the viewport width
+      expect(find.text('Auto Mobile'), findsNWidgets(2));
+      expect(find.text('Bricks'), findsNWidgets(2));
+      expect(find.text('Cement'), findsNWidgets(2));
+      final fourthRect = tester.getRect(find.text('Labour').last);
+      expect(fourthRect.left < width, isTrue);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+      'MarketplaceHomeScreen shows See all button when section overflows and opens responsive grid page',
+      (tester) async {
+    GoAuthService.instance = GoAuthService(
+      apiClient: buildMockCatalogClient(
+        ourServices: const [
+          {
+            'id': 's1',
+            'section_type': 'our_services',
+            'category_id': 's1',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Auto Mobile',
+            'option_count': 0,
+          },
+          {
+            'id': 's2',
+            'section_type': 'our_services',
+            'category_id': 's2',
+            'display_order': 1,
+            'is_active': true,
+            'name': 'Bricks',
+            'option_count': 2,
+          },
+          {
+            'id': 's3',
+            'section_type': 'our_services',
+            'category_id': 's3',
+            'display_order': 2,
+            'is_active': true,
+            'name': 'Cement',
+            'option_count': 1,
+          },
+          {
+            'id': 's4',
+            'section_type': 'our_services',
+            'category_id': 's4',
+            'display_order': 3,
+            'is_active': true,
+            'name': 'Labour',
+            'option_count': 0,
+          },
+          {
+            'id': 's5',
+            'section_type': 'our_services',
+            'category_id': 's5',
+            'display_order': 4,
+            'is_active': true,
+            'name': 'Painting',
+            'option_count': 3,
+          },
+        ],
+        popularServices: const [
+          {
+            'id': 's2',
+            'section_type': 'popular_services',
+            'category_id': 's2',
+            'display_order': 0,
+            'is_active': true,
+            'name': 'Bricks',
+            'option_count': 2,
+          },
+        ],
+      ),
+    );
+
+    Map<String, dynamic>? selected;
+    setSize(tester, const Size(400, 800));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MarketplaceHomeScreen(
+            onSelectCategory: (cat) => selected = cat,
+            onNavigateToExplore: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('see_all_our_services')), findsOneWidget);
+    expect(find.byKey(const Key('see_all_popular_services')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('see_all_our_services')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('Painting'), findsOneWidget);
+
+    await tester.tap(find.text('Painting'));
+    await tester.pumpAndSettle();
+    expect(selected?['id'], 's5');
+    expect(tester.takeException(), isNull);
   });
 }

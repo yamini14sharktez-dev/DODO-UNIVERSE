@@ -213,8 +213,9 @@ void main() {
     );
   }
 
-  Future<void> pumpWizard(WidgetTester tester, Widget child) async {
-    tester.view.physicalSize = const Size(1280, 900);
+  Future<void> pumpWizard(WidgetTester tester, Widget child,
+      {Size size = const Size(1280, 900)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
@@ -415,11 +416,9 @@ void main() {
       );
 
       // Switch Sub-category to Doors & Frames (product_installation)
-      await tester
-          .tap(find.text('Construction Materials › Red Clay Bricks').first);
+      await tester.tap(find.text('Red Clay Bricks').first);
       await tester.pumpAndSettle();
-      await tester
-          .tap(find.text('Construction Materials › Doors & Frames').last);
+      await tester.tap(find.text('Doors & Frames').last);
       await tester.pumpAndSettle();
 
       expect(
@@ -472,9 +471,9 @@ void main() {
       );
 
       // Switch Sub-category to Interior Design Quote (direct_enquiry, no components)
-      await tester.tap(find.text('Home Services › Cleaning').first);
+      await tester.tap(find.text('Cleaning').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Home Services › Interior Design Quote').last);
+      await tester.tap(find.text('Interior Design Quote').last);
       await tester.pumpAndSettle();
 
       // Step 3 must be skipped because there are zero Admin components
@@ -529,9 +528,9 @@ void main() {
       );
 
       // Switch Sub-category to Equipment Rental
-      await tester.tap(find.text('Home Services › Cleaning').first);
+      await tester.tap(find.text('Cleaning').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Home Services › Equipment Rental').last);
+      await tester.tap(find.text('Equipment Rental').last);
       await tester.pumpAndSettle();
 
       await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
@@ -708,5 +707,94 @@ void main() {
         expect(savedComponents!.first['service_radius_km'], 30.0);
       });
     }
+
+    testWidgets(
+        '8. Deeply nested categories omit redundant Main Service prefix and open Browse tree picker cleanly on mobile & desktop',
+        (tester) async {
+      final deepTree = [
+        {
+          'id': 'ms-bricks',
+          'name': 'Bricks',
+          'category_type': 'container',
+          'is_active': true,
+          'children': [
+            {
+              'id': 'cat-black',
+              'name': 'balck clay bricks',
+              'category_type': 'container',
+              'is_active': true,
+              'children': [
+                {
+                  'id': 'cat-premium',
+                  'name': 'premium red clay bricks',
+                  'category_type': 'container',
+                  'is_active': true,
+                  'children': [
+                    {
+                      'id': 'leaf-red',
+                      'name': 'red clay bricks',
+                      'category_type': 'direct_order',
+                      'allow_listings': true,
+                      'permitted_listing_types': ['direct_order'],
+                      'is_active': true,
+                    },
+                    {
+                      'id': 'leaf-wirecut',
+                      'name': 'wirecut bricks',
+                      'category_type': 'direct_order',
+                      'allow_listings': true,
+                      'permitted_listing_types': ['direct_order'],
+                      'is_active': true,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      final api = buildMockApi();
+
+      // Mobile viewport (400px) check
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: deepTree,
+          apiClient: api,
+        ),
+        size: const Size(400, 820),
+      );
+
+      // Should NOT repeat "Bricks › " in nested path
+      expect(
+        find.text('Bricks › balck clay bricks › premium red clay bricks › red clay bricks'),
+        findsNothing,
+      );
+      expect(
+        find.text('balck clay bricks › premium red clay bricks › red clay bricks'),
+        findsOneWidget,
+      );
+
+      // Tap Browse button to open tree picker modal
+      await tester.tap(find.text('Browse'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose Bricks Type'), findsOneWidget);
+      // Search filters cleanly to wirecut bricks and selecting it updates selection
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Search products or services...'),
+          'wirecut');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('wirecut bricks').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('balck clay bricks › premium red clay bricks › wirecut bricks'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }

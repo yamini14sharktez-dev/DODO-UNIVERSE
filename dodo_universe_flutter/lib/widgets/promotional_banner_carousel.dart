@@ -96,6 +96,8 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
   Timer? _autoRotateTimer;
   int _currentIndex = 0;
 
+  int _pageCountForWidth(double width) => widget.banners.length;
+
   @override
   void initState() {
     super.initState();
@@ -141,14 +143,17 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
           !_pageController.hasClients) {
         return;
       }
-      final next = (_currentIndex + 1) % widget.banners.length;
-      _animateToPage(next);
+      final width = MediaQuery.sizeOf(context).width;
+      final pageCount = _pageCountForWidth(width);
+      if (pageCount <= 1) return;
+      final next = (_currentIndex + 1) % pageCount;
+      _animateToPage(next, pageCount);
     });
   }
 
-  void _animateToPage(int index) {
-    if (!_pageController.hasClients || widget.banners.isEmpty) return;
-    final target = index.clamp(0, widget.banners.length - 1);
+  void _animateToPage(int index, int pageCount) {
+    if (!_pageController.hasClients || pageCount <= 0) return;
+    final target = index.clamp(0, pageCount - 1);
     _pageController.animateToPage(
       target,
       duration: const Duration(milliseconds: 420),
@@ -156,11 +161,10 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
     );
   }
 
-  void _goToManualPage(int delta) {
-    if (widget.banners.length <= 1) return;
-    final next =
-        (_currentIndex + delta + widget.banners.length) % widget.banners.length;
-    _animateToPage(next);
+  void _goToManualPage(int delta, int pageCount) {
+    if (pageCount <= 1) return;
+    final next = (_currentIndex + delta + pageCount) % pageCount;
+    _animateToPage(next, pageCount);
     _syncAutoRotateTimer();
   }
 
@@ -177,101 +181,121 @@ class _PromotionalBannerCarouselState extends State<PromotionalBannerCarousel> {
             : MediaQuery.sizeOf(context).width;
         final isDesktop = maxW >= 1024;
         final isTablet = maxW >= 600 && maxW < 1024;
+        final pageCount = _pageCountForWidth(maxW);
 
         final bannerHeight = isDesktop
-            ? math.min(350.0, math.max(250.0, maxW * 0.25))
+            ? 345.0
             : (isTablet
-                ? math.min(250.0, math.max(196.0, maxW * 0.30))
-                : math.min(200.0, math.max(164.0, maxW * 0.46)));
+                ? math.min(300.0, math.max(210.0, maxW * 0.40))
+                : math.min(220.0, math.max(170.0, maxW * 0.48)));
 
         final showArrows = widget.config.manualNavigationEnabled &&
-            widget.banners.length > 1 &&
+            pageCount > 1 &&
             maxW >= 600;
         final showIndicators =
-            widget.config.manualNavigationEnabled && widget.banners.length > 1;
+            widget.config.manualNavigationEnabled && pageCount > 1;
+
+        Widget buildFramedSlide(PromotionalBannerModel banner) {
+          return Container(
+            height: bannerHeight,
+            decoration: BoxDecoration(
+              color: AppTheme.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.borderSubtle),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: _BannerSlide(
+              banner: banner,
+              isDesktop: isDesktop,
+              isTablet: isTablet,
+              onTap: () => widget.onBannerTap(banner),
+            ),
+          );
+        }
+
+        final pageView = NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is ScrollStartNotification && n.dragDetails != null) {
+              _syncAutoRotateTimer();
+            }
+            return false;
+          },
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: pageCount,
+            onPageChanged: (idx) {
+              if (mounted) {
+                setState(() => _currentIndex = idx);
+              }
+            },
+            itemBuilder: (context, index) =>
+                buildFramedSlide(widget.banners[index]),
+          ),
+        );
+
+        final carouselBox = SizedBox(
+          height: bannerHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              pageView,
+              if (showArrows) ...[
+                Positioned(
+                  left: 14,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _CarouselArrowButton(
+                      key: const Key('banner_carousel_prev'),
+                      icon: Icons.chevron_left_rounded,
+                      tooltip: 'Previous banner',
+                      onPressed: () => _goToManualPage(-1, pageCount),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 14,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: _CarouselArrowButton(
+                      key: const Key('banner_carousel_next'),
+                      icon: Icons.chevron_right_rounded,
+                      tooltip: 'Next banner',
+                      onPressed: () => _goToManualPage(1, pageCount),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              height: bannerHeight,
-              decoration: BoxDecoration(
-                color: AppTheme.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppTheme.black),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  NotificationListener<ScrollNotification>(
-                    onNotification: (n) {
-                      if (n is ScrollStartNotification &&
-                          n.dragDetails != null) {
-                        _syncAutoRotateTimer();
-                      }
-                      return false;
-                    },
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: widget.banners.length,
-                      onPageChanged: (idx) {
-                        if (mounted) {
-                          setState(() => _currentIndex = idx);
-                        }
-                      },
-                      itemBuilder: (context, index) => _BannerSlide(
-                        banner: widget.banners[index],
-                        isDesktop: isDesktop,
-                        isTablet: isTablet,
-                        onTap: () => widget.onBannerTap(widget.banners[index]),
-                      ),
-                    ),
-                  ),
-                  if (showArrows) ...[
-                    Positioned(
-                      left: 14,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _CarouselArrowButton(
-                          key: const Key('banner_carousel_prev'),
-                          icon: Icons.chevron_left_rounded,
-                          tooltip: 'Previous banner',
-                          onPressed: () => _goToManualPage(-1),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 14,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: _CarouselArrowButton(
-                          key: const Key('banner_carousel_next'),
-                          icon: Icons.chevron_right_rounded,
-                          tooltip: 'Next banner',
-                          onPressed: () => _goToManualPage(1),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            if (isDesktop)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: carouselBox,
+                ),
+              )
+            else
+              carouselBox,
             if (showIndicators) ...[
               const SizedBox(height: 10),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(widget.banners.length, (i) {
-                  final active = i == _currentIndex;
+                children: List.generate(pageCount, (i) {
+                  final active = i == (_currentIndex % pageCount);
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: InkWell(
                       key: Key('banner_indicator_$i'),
                       borderRadius: BorderRadius.circular(999),
                       onTap: () {
-                        _animateToPage(i);
+                        _animateToPage(i, pageCount);
                         _syncAutoRotateTimer();
                       },
                       child: AnimatedContainer(
@@ -329,11 +353,14 @@ class _BannerSlide extends StatelessWidget {
     );
 
     final imageWidget = banner.imageUrl.startsWith('http')
-        ? Image.network(
-            banner.imageUrl,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
+        ? Container(
+            color: AppTheme.white,
+            alignment: Alignment.center,
+            child: Image.network(
+              banner.imageUrl,
+              fit: BoxFit.contain,
+              width: double.infinity,
+              height: double.infinity,
             loadingBuilder: (context, child, progress) {
               if (progress == null) return child;
               return Container(
@@ -350,7 +377,8 @@ class _BannerSlide extends StatelessWidget {
                 ),
               );
             },
-            errorBuilder: (_, __, ___) => fallback,
+              errorBuilder: (_, __, ___) => fallback,
+            ),
           )
         : fallback;
 
@@ -475,7 +503,7 @@ class _CarouselArrowButton extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: AppTheme.black),
+              border: Border.all(color: AppTheme.borderSubtle),
             ),
             child: Icon(icon, color: AppTheme.black, size: 22),
           ),

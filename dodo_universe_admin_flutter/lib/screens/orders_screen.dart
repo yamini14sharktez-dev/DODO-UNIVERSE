@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
+import '../core/location_link_helper.dart';
 import '../core/models.dart';
 import '../core/sync/admin_auto_refresh_mixin.dart';
 import '../core/sync/admin_sync_service.dart';
@@ -174,7 +175,51 @@ class _OrdersScreenState extends State<OrdersScreen>
                             _row('Reschedule Count', '${booking.rescheduleCount} / 3'),
                             if (booking.specialInstructions != null && booking.specialInstructions!.isNotEmpty)
                               _row('Special Instructions', booking.specialInstructions!),
-                            _row('Service Location', booking.serviceAddress.isEmpty ? 'Not specified' : booking.serviceAddress.toString()),
+                            ...() {
+                              final lines = extractReadableAddressLines(booking.serviceAddress);
+                              if (lines.isNotEmpty) {
+                                return lines.map((l) => _row(l.label, l.value)).toList();
+                              }
+                              return [
+                                _row('Service Location', booking.serviceAddress.isEmpty ? 'Not specified' : booking.serviceAddress.toString()),
+                              ];
+                            }(),
+                            if (extractCoordinates(booking.serviceAddress) != null) ...[
+                              const SizedBox(height: 8),
+                              Builder(builder: (_) {
+                                final coords = extractCoordinates(booking.serviceAddress)!;
+                                return LocationPreviewActions(lat: coords.lat, lng: coords.lng);
+                              }),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    if (booking == null && extractCoordinates(fullOrder.orderDetails) != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AdminTheme.surfaceAlt,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AdminTheme.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Delivery Location',
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800),
+                            ),
+                            const SizedBox(height: 8),
+                            ...extractReadableAddressLines(fullOrder.orderDetails)
+                                .map((l) => _row(l.label, l.value)),
+                            const SizedBox(height: 8),
+                            Builder(builder: (_) {
+                              final coords = extractCoordinates(fullOrder.orderDetails)!;
+                              return LocationPreviewActions(lat: coords.lat, lng: coords.lng);
+                            }),
                           ],
                         ),
                       ),

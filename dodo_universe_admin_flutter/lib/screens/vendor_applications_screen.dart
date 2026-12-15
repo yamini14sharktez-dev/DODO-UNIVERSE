@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/api_client.dart';
 import '../core/document_launcher.dart';
+import '../core/location_link_helper.dart';
 import '../core/models.dart';
 import '../core/sync/admin_auto_refresh_mixin.dart';
 import '../core/sync/admin_sync_service.dart';
@@ -215,7 +216,7 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                   _detailRow('Admin Review Notes', reg.reviewNotes!),
                 const Divider(height: 24),
                 const Text(
-                  'Operating Address (JSONB):',
+                  'Shop / Warehouse Location:',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800),
                 ),
                 const SizedBox(height: 8),
@@ -224,12 +225,33 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AdminTheme.surfaceAlt,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AdminTheme.border),
                   ),
-                  child: Text(
-                    reg.businessAddress.isEmpty ? 'No address specified.' : reg.businessAddress.toString(),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  child: Builder(
+                    builder: (_) {
+                      if (reg.businessAddress.isEmpty) {
+                        return const Text('No address specified.');
+                      }
+                      final lines = extractReadableAddressLines(reg.businessAddress);
+                      final coords = extractCoordinates(reg.businessAddress);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (lines.isNotEmpty)
+                            ...lines.map((line) => _detailRow(line.label, line.value))
+                          else
+                            Text(
+                              reg.businessAddress.toString(),
+                              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                            ),
+                          if (coords != null) ...[
+                            const SizedBox(height: 10),
+                            LocationPreviewActions(lat: coords.lat, lng: coords.lng),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 16),

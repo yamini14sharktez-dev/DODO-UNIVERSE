@@ -4,6 +4,7 @@ import '../core/auth/auth_service.dart';
 import '../core/auth/go_auth_service.dart';
 import '../core/auth/guest_auth_guard.dart';
 import '../core/cart/cart_service.dart';
+import '../core/location/external_map_launcher.dart';
 import '../core/sync/auto_refresh_mixin.dart';
 import '../core/sync/data_sync_service.dart';
 import '../core/theme/app_theme.dart';
@@ -106,6 +107,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (updateSyncCache) {
       DataSyncService.instance.updateAddressesCache(parsed);
     }
+    if (!mounted) return;
     setState(() {
       _savedAddresses = parsed;
       _selectedAddress = def;
@@ -119,9 +121,9 @@ class _HomeScreenState extends State<HomeScreen>
     final addr = _selectedAddress;
     if (addr == null) return 'Set location';
     final label = addr['label']?.toString().trim() ?? '';
-    final city = addr['city']?.toString().trim() ?? '';
-    if (label.isNotEmpty && city.isNotEmpty) return '$label • $city';
-    if (city.isNotEmpty) return city;
+    final place = formatCompactPlaceLabel(addr);
+    if (label.isNotEmpty && place.isNotEmpty) return '$label • $place';
+    if (place.isNotEmpty) return place;
     if (label.isNotEmpty) return label;
     final full = addr['full_address']?.toString().trim() ?? '';
     return full.isNotEmpty ? full : 'Set location';
@@ -168,6 +170,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
       if (!ok || !mounted) return;
     }
+    if (!mounted) return;
     setState(() {
       _currentIndex = idx;
       _loadedTabs.add(idx);
@@ -179,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _navigateToExplore({Map<String, dynamic>? category, String? filter}) {
+    if (!mounted) return;
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
     if (!isWide) {
       _openExploreCatalogScreen(category: category, filter: filter);
@@ -465,6 +469,16 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     }
+  }
+
+  void _openCartScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MultiVendorCartScreen(
+          onBrowseCatalog: () => _selectTab(0),
+        ),
+      ),
+    );
   }
 
   void _openVendorDiscovery({Map<String, dynamic>? category, String? query}) {
@@ -776,12 +790,7 @@ class _HomeScreenState extends State<HomeScreen>
                     color: AppTheme.primaryGreenDark),
               ),
               tooltip: 'My Cart',
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (_) => const MultiVendorCartScreen()),
-                );
-              },
+              onPressed: _openCartScreen,
             );
           },
         ),
@@ -910,7 +919,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           const SizedBox(width: 14),
-          _buildLocationPill(maxLabelWidth: 180),
+          _buildLocationPill(maxLabelWidth: 230),
           const SizedBox(width: 20),
 
           // Center: Contextual Pill Search Bar
@@ -1011,12 +1020,7 @@ class _HomeScreenState extends State<HomeScreen>
                   final count = CartService.instance.itemCount;
                   return IconButton(
                     key: const Key('header_cart_button'),
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                            builder: (_) => const MultiVendorCartScreen()),
-                      );
-                    },
+                    onPressed: _openCartScreen,
                     tooltip: 'My Cart',
                     icon: Badge(
                       isLabelVisible: count > 0,

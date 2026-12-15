@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../core/location/external_map_launcher.dart';
 import '../../../core/location/location_geocoding_service.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -816,6 +817,12 @@ class _LocationPickerWithRadiusState extends State<LocationPickerWithRadius> {
                 ],
               ),
             ),
+          ),
+          const SizedBox(height: 10),
+          MapVerificationButtons(
+            lat: _lat,
+            lng: _lng,
+            helperLabel: 'Verify your shop, brand or warehouse pin:',
           ),
           const SizedBox(height: 16),
 

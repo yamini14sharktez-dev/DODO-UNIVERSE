@@ -540,6 +540,6 @@ void main() {
       find.text('Red Bricks › Standard Bricks › Grade A 9-inch'),
       findsNothing,
     );
-    expect(find.text('None (Show directly under category)'), findsOneWidget);
+    expect(find.text('No folder (show in main shop)'), findsOneWidget);
   });
 }

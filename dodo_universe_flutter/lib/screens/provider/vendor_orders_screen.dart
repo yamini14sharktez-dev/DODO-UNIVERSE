@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/location/external_map_launcher.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
@@ -1150,6 +1151,23 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                                   : 'Delivery Address',
                               deliveryAddress,
                             ),
+                            ...() {
+                              final coords = extractCoordinatesFromAny(
+                                    booking.isNotEmpty
+                                        ? booking['service_address']
+                                        : null,
+                                  ) ??
+                                  extractCoordinatesFromAny(
+                                      order['order_details']);
+                              if (coords == null) return const <Widget>[];
+                              return [
+                                const SizedBox(height: 8),
+                                MapVerificationButtons(
+                                  lat: coords.lat,
+                                  lng: coords.lng,
+                                ),
+                              ];
+                            }(),
                             if (order['customer_notes'] != null &&
                                 order['customer_notes'].toString().isNotEmpty)
                               _buildInfoRow('Customer Instructions',

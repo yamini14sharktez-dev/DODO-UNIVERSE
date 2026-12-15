@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
+import '../../core/location/external_map_launcher.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
@@ -48,7 +49,6 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
   List<Map<String, dynamic>> _ourServices = [];
   List<Map<String, dynamic>> _popularServices = [];
   String _popularSource = '';
-  String? _selectedServiceFilterId; // null == 'All'
   List<PromotionalBannerModel> _banners = [];
   BannerCarouselConfigModel _carouselConfig = const BannerCarouselConfigModel();
   bool _bannersLoaded = false;
@@ -183,13 +183,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
   Widget? _buildPopularSourcePill() {
     String? label;
     IconData? icon;
-    final city = widget.selectedAddress?['city']?.toString().trim() ?? '';
+    final place = formatCompactPlaceLabel(widget.selectedAddress);
     if (_popularSource == 'location_bookings') {
-      label = city.isNotEmpty ? 'Popular near $city' : 'Popular near you';
+      label = place.isNotEmpty ? 'Popular near $place' : 'Popular near you';
       icon = Icons.location_on_outlined;
-    } else if (_popularSource == 'nearby_platform_popular') {
-      label = city.isNotEmpty ? 'Available near $city' : 'Popular nearby';
-      icon = Icons.near_me_outlined;
     } else if (_popularSource == 'platform_bookings') {
       label = 'Most booked';
       icon = Icons.trending_up_rounded;
@@ -232,16 +229,6 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
       }
     }
     return combined;
-  }
-
-  List<Map<String, dynamic>> _applyServiceFilter(
-    List<Map<String, dynamic>> source,
-  ) {
-    final selectedId = _selectedServiceFilterId;
-    if (selectedId == null || selectedId.isEmpty) return source;
-    return source
-        .where((item) => item['id']?.toString() == selectedId)
-        .toList();
   }
 
   Widget _buildServiceFilterStrip(double hPad) {
@@ -310,8 +297,8 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                 key: const Key('home_filter_all'),
                 label: 'All',
                 icon: Icons.grid_view_rounded,
-                selected: _selectedServiceFilterId == null,
-                onTap: () => setState(() => _selectedServiceFilterId = null),
+                selected: true,
+                onTap: () {},
               ),
               const SizedBox(width: 4),
               for (final cat in items) ...[
@@ -321,13 +308,13 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                   icon: CategoryVisuals.iconForName(
                     cat['name']?.toString() ?? 'Service',
                   ),
-                  selected: _selectedServiceFilterId == cat['id']?.toString(),
+                  selected: false,
                   onTap: () {
-                    final id = cat['id']?.toString();
-                    setState(() {
-                      _selectedServiceFilterId =
-                          _selectedServiceFilterId == id ? null : id;
-                    });
+                    if (widget.onSelectCategory != null) {
+                      widget.onSelectCategory!(cat);
+                    } else {
+                      widget.onNavigateToExplore();
+                    }
                   },
                 ),
                 const SizedBox(width: 4),
@@ -366,52 +353,6 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
       target,
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOut,
-    );
-  }
-
-  Widget _buildCategoryPhoto(
-    Map<String, dynamic> cat, {
-    required double height,
-    BorderRadius borderRadius = const BorderRadius.vertical(
-      top: Radius.circular(16),
-    ),
-  }) {
-    final title = cat['name']?.toString() ?? 'Service';
-    final url = CategoryVisuals.extractImageUrl(cat);
-    final fallback = Container(
-      height: height,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppTheme.white,
-        borderRadius: borderRadius,
-        border: const Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
-      ),
-      child: Center(
-        child: Icon(
-          CategoryVisuals.iconForName(title),
-          size: 40,
-          color: AppTheme.black,
-        ),
-      ),
-    );
-
-    if (url == null || !url.startsWith('http')) {
-      return fallback;
-    }
-
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: Image.network(
-          url,
-          height: height,
-          width: double.infinity,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => fallback,
-        ),
-      ),
     );
   }
 
@@ -586,11 +527,30 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
     );
   }
 
+  void _openAllServicesGrid({
+    required String title,
+    required List<Map<String, dynamic>> items,
+    required ValueChanged<Map<String, dynamic>> onTapItem,
+    Widget? badge,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _AllServicesGridScreen(
+          title: title,
+          items: items,
+          badge: badge,
+          onTapItem: onTapItem,
+        ),
+      ),
+    );
+  }
+
   Widget _buildServiceSection({
     required String title,
     required List<Map<String, dynamic>> items,
     required ScrollController scrollController,
     required Key scrollButtonKey,
+    Key? seeAllButtonKey,
     required bool isDesktop,
     required bool isTablet,
     required ValueChanged<Map<String, dynamic>> onTapItem,
@@ -598,29 +558,79 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
     String? subtitleBanner,
     String emptyMessage = 'No services configured for this section yet.',
   }) {
-    final cardWidth = isDesktop ? 226.0 : (isTablet ? 192.0 : 162.0);
-    final imageHeight = isDesktop ? 150.0 : (isTablet ? 128.0 : 108.0);
-    final cardHeight = isDesktop ? 262.0 : (isTablet ? 236.0 : 214.0);
+    final isCompactMobile = !isDesktop && !isTablet;
+    final cardGap = isCompactMobile ? 8.0 : 14.0;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final cardWidth = isDesktop
+        ? 226.0
+        : (isTablet
+            ? 192.0
+            : ((screenW - 28.0 - (cardGap * 3)) / 3.25).clamp(92.0, 128.0));
+    final imageHeight = isDesktop ? 150.0 : (isTablet ? 128.0 : 74.0);
+    final cardHeight = isDesktop ? 262.0 : (isTablet ? 236.0 : 162.0);
+    final showSeeAll = items.length > (isDesktop ? 4 : 3);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 6,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 21,
-                letterSpacing: -0.3,
-                color: AppTheme.textPrimary,
+            Expanded(
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 21,
+                      letterSpacing: -0.3,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  if (headerTrailing != null) headerTrailing,
+                ],
               ),
             ),
-            if (headerTrailing != null) headerTrailing,
+            if (showSeeAll)
+              TextButton(
+                key: seeAllButtonKey,
+                onPressed: () => _openAllServicesGrid(
+                  title: title,
+                  items: items,
+                  badge: headerTrailing,
+                  onTapItem: onTapItem,
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.textPrimary,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'See all',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    SizedBox(width: 3),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 15,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         if (subtitleBanner != null) ...[
@@ -696,7 +706,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                   controller: scrollController,
                   scrollDirection: Axis.horizontal,
                   itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                  separatorBuilder: (_, __) => SizedBox(width: cardGap),
                   itemBuilder: (context, index) {
                     final cat = items[index];
                     final name = cat['name']?.toString() ?? 'Service';
@@ -713,11 +723,12 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                         options: options,
                         bookingCount: bookingCount,
                         imageHeight: imageHeight,
-                        photo: _buildCategoryPhoto(
+                        isCompact: isCompactMobile,
+                        photo: _buildHomeCategoryPhoto(
                           cat,
                           height: imageHeight,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(16),
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(isCompactMobile ? 12 : 16),
                           ),
                         ),
                         onTap: () => onTapItem(cat),
@@ -828,9 +839,10 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                 children: [
                   _buildServiceSection(
                     title: 'Our Services',
-                    items: _applyServiceFilter(_ourServices),
+                    items: _ourServices,
                     scrollController: _ourServicesCtrl,
                     scrollButtonKey: const Key('our_services_scroll_right'),
+                    seeAllButtonKey: const Key('see_all_our_services'),
                     isDesktop: isDesktop,
                     isTablet: isTablet,
                     onTapItem: (cat) {
@@ -840,17 +852,16 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                         widget.onNavigateToExplore();
                       }
                     },
-                    emptyMessage: _selectedServiceFilterId != null
-                        ? 'No matching services in Our Services.'
-                        : 'No Our Services configured yet.',
+                    emptyMessage: 'No Our Services configured yet.',
                   ),
                   const SizedBox(height: 28),
                   _buildServiceSection(
                     title: 'Popular Services',
                     headerTrailing: _buildPopularSourcePill(),
-                    items: _applyServiceFilter(_popularServices),
+                    items: _popularServices,
                     scrollController: _popularServicesCtrl,
                     scrollButtonKey: const Key('popular_services_scroll_right'),
+                    seeAllButtonKey: const Key('see_all_popular_services'),
                     isDesktop: isDesktop,
                     isTablet: isTablet,
                     onTapItem: (cat) {
@@ -862,9 +873,7 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
                         widget.onNavigateToExplore();
                       }
                     },
-                    emptyMessage: _selectedServiceFilterId != null
-                        ? 'No matching services in Popular Services.'
-                        : 'No Popular Services configured yet.',
+                    emptyMessage: 'No Popular Services configured yet.',
                   ),
                   if (_banners.isNotEmpty) ...[
                     const SizedBox(height: 28),
@@ -887,6 +896,148 @@ class _MarketplaceHomeScreenState extends State<MarketplaceHomeScreen>
   }
 }
 
+Widget _buildHomeCategoryPhoto(
+  Map<String, dynamic> cat, {
+  required double height,
+  BorderRadius borderRadius = const BorderRadius.vertical(
+    top: Radius.circular(16),
+  ),
+}) {
+  final title = cat['name']?.toString() ?? 'Service';
+  final url = CategoryVisuals.extractImageUrl(cat);
+  final fallback = Container(
+    height: height,
+    width: double.infinity,
+    decoration: BoxDecoration(
+      color: AppTheme.white,
+      borderRadius: borderRadius,
+      border: const Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
+    ),
+    child: Center(
+      child: Icon(
+        CategoryVisuals.iconForName(title),
+        size: 40,
+        color: AppTheme.black,
+      ),
+    ),
+  );
+
+  if (url == null || !url.startsWith('http')) {
+    return fallback;
+  }
+
+  return ClipRRect(
+    borderRadius: borderRadius,
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Image.network(
+        url,
+        height: height,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallback,
+      ),
+    ),
+  );
+}
+
+class _AllServicesGridScreen extends StatelessWidget {
+  final String title;
+  final List<Map<String, dynamic>> items;
+  final Widget? badge;
+  final ValueChanged<Map<String, dynamic>> onTapItem;
+
+  const _AllServicesGridScreen({
+    required this.title,
+    required this.items,
+    this.badge,
+    required this.onTapItem,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 1024;
+    final isTablet = width >= 600 && width < 1024;
+    final cols = isDesktop ? 5 : (isTablet ? 4 : 3);
+    final gap = isDesktop ? 16.0 : (isTablet ? 14.0 : 8.0);
+    final isCompact = !isDesktop && !isTablet;
+    final imageHeight = isDesktop ? 150.0 : (isTablet ? 128.0 : 74.0);
+    final cardExtent = isDesktop ? 262.0 : (isTablet ? 236.0 : 162.0);
+
+    return Scaffold(
+      backgroundColor: AppTheme.backgroundLight,
+      appBar: AppBar(
+        backgroundColor: AppTheme.surfaceWhite,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        foregroundColor: AppTheme.textPrimary,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: AppTheme.borderSubtle),
+        ),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ),
+            if (badge != null) ...[
+              const SizedBox(width: 10),
+              badge!,
+            ],
+          ],
+        ),
+      ),
+      body: ResponsiveContainer(
+        maxWidth: 1280,
+        padding: EdgeInsets.all(isDesktop ? 24 : (isTablet ? 18 : 14)),
+        child: GridView.builder(
+          itemCount: items.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: gap,
+            mainAxisSpacing: gap,
+            mainAxisExtent: cardExtent,
+          ),
+          itemBuilder: (_, index) {
+            final cat = items[index];
+            final name = cat['name']?.toString() ?? 'Service';
+            final options = (cat['option_count'] as num?)?.toInt() ?? 0;
+            final bookingCount = (cat['booking_count'] as num?)?.toInt() ?? 0;
+
+            return _HomeServiceCard(
+              name: name,
+              options: options,
+              bookingCount: bookingCount,
+              imageHeight: imageHeight,
+              isCompact: isCompact,
+              photo: _buildHomeCategoryPhoto(
+                cat,
+                height: imageHeight,
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(isCompact ? 12 : 16),
+                ),
+              ),
+              onTap: () => onTapItem(cat),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 /// Clean, neutral Home service card: white surface, subtle border,
 /// Main Service photo on top, name + option count below, subtle green accent.
 class _HomeServiceCard extends StatefulWidget {
@@ -894,6 +1045,7 @@ class _HomeServiceCard extends StatefulWidget {
   final int options;
   final int bookingCount;
   final double imageHeight;
+  final bool isCompact;
   final Widget photo;
   final VoidCallback onTap;
 
@@ -902,6 +1054,7 @@ class _HomeServiceCard extends StatefulWidget {
     required this.options,
     this.bookingCount = 0,
     required this.imageHeight,
+    this.isCompact = false,
     required this.photo,
     required this.onTap,
   });
@@ -925,7 +1078,7 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
         transform: Matrix4.translationValues(0, _hovered ? -3 : 0, 0),
         decoration: BoxDecoration(
           color: AppTheme.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(widget.isCompact ? 12 : 16),
           border: Border.all(
             color: _hovered ? AppTheme.borderFocused : AppTheme.borderSubtle,
             width: _hovered ? 1.5 : 1.0,
@@ -933,7 +1086,7 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
         ),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(widget.isCompact ? 12 : 16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: widget.onTap,
@@ -943,7 +1096,9 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                 SizedBox(height: widget.imageHeight, child: widget.photo),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    padding: widget.isCompact
+                        ? const EdgeInsets.fromLTRB(9, 8, 9, 8)
+                        : const EdgeInsets.fromLTRB(14, 12, 14, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -951,27 +1106,27 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                           widget.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 15,
+                            fontSize: widget.isCompact ? 12.5 : 15,
                             height: 1.25,
                             color: AppTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        SizedBox(height: widget.isCompact ? 2 : 3),
                         Text(
                           widget.bookingCount > 0
                               ? '$options ${options == 1 ? 'option' : 'options'} • ${widget.bookingCount} booked'
                               : '$options ${options == 1 ? 'option' : 'options'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
+                          style: TextStyle(
+                            fontSize: widget.isCompact ? 11 : 12.5,
                             color: AppTheme.textSecondary,
                           ),
                         ),
                         const Spacer(),
-                        const Row(
+                        Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
@@ -979,13 +1134,13 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                               style: TextStyle(
                                 color: AppTheme.textSecondary,
                                 fontWeight: FontWeight.w700,
-                                fontSize: 13,
+                                fontSize: widget.isCompact ? 11 : 13,
                               ),
                             ),
-                            SizedBox(width: 4),
+                            const SizedBox(width: 4),
                             Icon(
                               Icons.arrow_forward_rounded,
-                              size: 15,
+                              size: widget.isCompact ? 13 : 15,
                               color: AppTheme.textSecondary,
                             ),
                           ],

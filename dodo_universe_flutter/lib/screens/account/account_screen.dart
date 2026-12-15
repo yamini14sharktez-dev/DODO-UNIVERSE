@@ -682,6 +682,7 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
   List<Map<String, dynamic>> _addresses = [];
   bool _isLoading = true;
   bool _hasLoadedOnce = false;
+  bool _showAllAddresses = false;
   String? _error;
 
   @override
@@ -1079,17 +1080,25 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
           children: [
             Row(
               children: [
-                Text(
-                  'Delivery Addresses',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
+                Expanded(
+                  child: Text(
+                    'Delivery Addresses',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textPrimary,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                      foregroundColor: AppTheme.primaryGreen),
+                    foregroundColor: AppTheme.primaryGreen,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   icon: const Icon(Icons.add_location_alt_outlined, size: 16),
                   label: const Text('+ Add New',
                       style:
@@ -1161,137 +1170,185 @@ class _SavedAddressesCardState extends State<SavedAddressesCard>
                   ],
                 ),
               )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _addresses.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 10),
-                itemBuilder: (ctx, i) {
-                  final addr = _addresses[i];
-                  final label = addr['label']?.toString() ?? 'Address';
-                  final fullAddr =
-                      addr['full_address']?.toString().trim() ?? '';
-                  final line1 = addr['address_line1']?.toString() ?? '';
-                  final line2 = addr['address_line2']?.toString() ??
-                      addr['landmark']?.toString() ??
-                      '';
-                  final city = addr['city']?.toString() ?? '';
-                  final state = addr['state']?.toString() ?? '';
-                  final postal = addr['postal_code']?.toString() ?? '';
-                  final isDefault = addr['is_default'] == true;
+            else ...() {
+              final defaultAddr = _addresses.firstWhere(
+                (a) => a['is_default'] == true,
+                orElse: () => _addresses.first,
+              );
+              final visibleAddresses =
+                  _showAllAddresses ? _addresses : [defaultAddr];
+              final hiddenCount = _addresses.length - 1;
 
-                  final fullLines = fullAddr.isNotEmpty
-                      ? [
-                          fullAddr,
-                          if (line2.isNotEmpty && !fullAddr.contains(line2))
-                            line2
-                        ].join('\n')
-                      : [
-                          line1,
-                          line2,
-                          '$city, $state $postal'.trim(),
-                        ].where((s) => s.trim().isNotEmpty).join('\n');
+              return [
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: visibleAddresses.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (ctx, i) {
+                    final addr = visibleAddresses[i];
+                    final label = addr['label']?.toString() ?? 'Address';
+                    final fullAddr =
+                        addr['full_address']?.toString().trim() ?? '';
+                    final line1 = addr['address_line1']?.toString() ?? '';
+                    final line2 = addr['address_line2']?.toString() ??
+                        addr['landmark']?.toString() ??
+                        '';
+                    final city = addr['city']?.toString() ?? '';
+                    final state = addr['state']?.toString() ?? '';
+                    final postal = addr['postal_code']?.toString() ?? '';
+                    final isDefault = addr['is_default'] == true;
 
-                  return Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppTheme.white,
-                      borderRadius:
-                          BorderRadius.circular(AppTheme.radiusMedium),
-                      border: Border.all(
-                        color:
-                            isDefault ? AppTheme.black : AppTheme.borderSubtle,
-                        width: isDefault ? 1.5 : 1.0,
+                    final fullLines = fullAddr.isNotEmpty
+                        ? [
+                            fullAddr,
+                            if (line2.isNotEmpty && !fullAddr.contains(line2))
+                              line2
+                          ].join('\n')
+                        : [
+                            line1,
+                            line2,
+                            '$city, $state $postal'.trim(),
+                          ].where((s) => s.trim().isNotEmpty).join('\n');
+
+                    return Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.white,
+                        borderRadius:
+                            BorderRadius.circular(AppTheme.radiusMedium),
+                        border: Border.all(
+                          color: isDefault
+                              ? AppTheme.black
+                              : AppTheme.borderSubtle,
+                          width: isDefault ? 1.5 : 1.0,
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppTheme.black,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                label.toUpperCase(),
-                                style: const TextStyle(
-                                    color: AppTheme.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            if (isDefault) ...[
-                              const SizedBox(width: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 2),
+                                    horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.successBg,
+                                  color: AppTheme.black,
                                   borderRadius: BorderRadius.circular(4),
-                                  border:
-                                      Border.all(color: AppTheme.successBorder),
                                 ),
-                                child: const Text('DEFAULT',
-                                    style: TextStyle(
-                                        color: AppTheme.successGreen,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  label.toUpperCase(),
+                                  style: const TextStyle(
+                                      color: AppTheme.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              if (isDefault) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.successBg,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(
+                                        color: AppTheme.successBorder),
+                                  ),
+                                  child: const Text('DEFAULT',
+                                      style: TextStyle(
+                                          color: AppTheme.successGreen,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold)),
+                                ),
+                              ],
+                              const Spacer(),
+                              IconButton(
+                                icon:
+                                    const Icon(Icons.edit_outlined, size: 16),
+                                tooltip: 'Edit',
+                                onPressed: () =>
+                                    _showAddressFormDialog(existingAddress: addr),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 16, color: AppTheme.errorRed),
+                                tooltip: 'Delete',
+                                onPressed: () => _deleteAddress(addr),
+                                visualDensity: VisualDensity.compact,
                               ),
                             ],
-                            const Spacer(),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 16),
-                              tooltip: 'Edit',
-                              onPressed: () =>
-                                  _showAddressFormDialog(existingAddress: addr),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline,
-                                  size: 16, color: AppTheme.errorRed),
-                              tooltip: 'Delete',
-                              onPressed: () => _deleteAddress(addr),
-                              visualDensity: VisualDensity.compact,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            fullLines,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.4,
+                                color: AppTheme.textPrimary),
+                          ),
+                          if (!isDefault) ...[
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => _setDefaultAddress(addr),
+                                child: const Text('Set as Default',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.primaryGreen)),
+                              ),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          fullLines,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              color: AppTheme.textPrimary),
-                        ),
-                        if (!isDefault) ...[
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => _setDefaultAddress(addr),
-                              child: const Text('Set as Default',
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppTheme.primaryGreen)),
-                            ),
-                          ),
                         ],
-                      ],
+                      ),
+                    );
+                  },
+                ),
+                if (hiddenCount > 0) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('toggle_all_addresses_button'),
+                      onPressed: () => setState(
+                          () => _showAllAddresses = !_showAllAddresses),
+                      icon: Icon(
+                        _showAllAddresses
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
+                        color: AppTheme.textPrimary,
+                      ),
+                      label: Text(
+                        _showAllAddresses
+                            ? 'Show only default address'
+                            : 'View $hiddenCount more saved ${hiddenCount == 1 ? 'address' : 'addresses'}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppTheme.borderSubtle),
+                        backgroundColor: AppTheme.surfaceMuted,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                      ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                ],
+              ];
+            }(),
           ],
         ),
       ),
