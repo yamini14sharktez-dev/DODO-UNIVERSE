@@ -395,7 +395,7 @@ void main() {
           tester.widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
       expect(
         vendorNavBar.items.map((i) => i.label).toList(),
-        equals(['Overview', 'Orders', 'My Items', 'Categories', 'Earnings']),
+        equals(['Overview', 'Categories', 'My Items', 'Orders', 'Earnings']),
       );
 
       // 3. Returning via Back restores previous Customer App tab (Orders)

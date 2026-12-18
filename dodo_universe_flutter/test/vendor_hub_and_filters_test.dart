@@ -263,7 +263,7 @@ void main() {
             .widget<BottomNavigationBar>(find.byType(BottomNavigationBar));
         expect(
           navBar.items.map((i) => i.label).toList(),
-          equals(['Overview', 'Orders', 'My Items', 'Categories', 'Earnings']),
+          equals(['Overview', 'Categories', 'My Items', 'Orders', 'Earnings']),
         );
 
         // Card 1 and Card 2 are side by side with equal widths; Drafts aligns with column 1
@@ -610,6 +610,157 @@ void main() {
       expect(sentPayload!['operating_locations'], ['Kukatpally']);
       expect(statusCallbackFired, isTrue);
       expect(find.textContaining('KPHB Colony Phase 3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'VendorListingsScreen supports quick Stock update and Stock/Max Order in Edit dialog preserving transport fee',
+        (tester) async {
+      final List<Map<String, dynamic>> putBodies = [];
+      double currentStock = 1000;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/api/v1/vendor/services/applications')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'app-1',
+                  'category_id': 'cat-bricks',
+                  'status': 'approved'
+                }
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/services/available')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'cat-bricks',
+                  'name': 'Bricks',
+                  'category_type': 'container',
+                  'is_active': true,
+                  'children': [],
+                }
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/listings') &&
+            request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'l-live',
+                  'category_id': 'cat-bricks',
+                  'title': 'Red Clay Bricks Live',
+                  'listing_type': 'direct_order',
+                  'unit_price': 12.0,
+                  'final_price': 12.0,
+                  'pricing_unit': 'piece',
+                  'min_order_quantity': 100,
+                  'max_order_quantity': 2000,
+                  'available_stock': currentStock,
+                  'has_transportation': true,
+                  'transportation_fee': 450.0,
+                  'approval_status': 'approved',
+                  'is_active': true,
+                }
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/listings/l-live') &&
+            request.method == 'PUT') {
+          final decoded = jsonDecode(request.body) as Map<String, dynamic>;
+          putBodies.add(decoded);
+          if (decoded['available_stock'] != null) {
+            currentStock = (decoded['available_stock'] as num).toDouble();
+          }
+          return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'id': 'l-live'}
+              }),
+              200);
+        }
+        if (path.endsWith('/api/v1/vendor/listings/update-requests') ||
+            path.endsWith('/api/v1/vendor/categories')) {
+          return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+        }
+        return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+      });
+
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: mockHttp,
+        tokenStorage: InMemoryTokenStorage(),
+      );
+
+      tester.view.physicalSize = const Size(360, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VendorListingsScreen(apiClient: api),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Red Clay Bricks Live'), findsOneWidget);
+      expect(find.text('Stock'), findsOneWidget);
+      expect(find.text('Add Item'), findsOneWidget);
+      expect(find.text('Add Listing'), findsNothing);
+
+      // 1. Open quick Stock popup
+      await tester.ensureVisible(find.text('Stock'));
+      await tester.tap(find.text('Stock'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update Stock: Red Clay Bricks Live'), findsOneWidget);
+      expect(find.text('Current stock: 1000 piece'), findsOneWidget);
+      expect(find.text('Saves immediately — no Admin re-approval needed.'),
+          findsOneWidget);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Available Stock (piece) *'), '3500');
+      await tester.tap(find.text('Save Stock'));
+      await tester.pumpAndSettle();
+
+      expect(putBodies.length, 1);
+      expect(putBodies.first['available_stock'], 3500.0);
+      expect(putBodies.first['has_transportation'], isTrue);
+      expect(putBodies.first['transportation_fee'], 450.0);
+
+      // 2. Open Edit dialog on narrow 360px viewport and verify Stock & Max Order fields
+      await tester.ensureVisible(find.text('Edit'));
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit: Red Clay Bricks Live'), findsOneWidget);
+      expect(find.text('Available Stock'), findsOneWidget);
+      expect(find.text('Max Order (Optional)'), findsOneWidget);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Available Stock'), '4200');
+      await tester.ensureVisible(find.text('Save Changes'));
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(putBodies.length, 2);
+      expect(putBodies[1]['available_stock'], 4200.0);
+      expect(putBodies[1]['max_order_quantity'], 2000.0);
+      expect(putBodies[1]['has_transportation'], isTrue);
+      expect(putBodies[1]['transportation_fee'], 450.0);
       expect(tester.takeException(), isNull);
     });
   });

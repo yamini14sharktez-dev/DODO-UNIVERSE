@@ -262,7 +262,7 @@ void main() {
     expect(find.text('Choose from Gallery'), findsOneWidget);
     expect(find.text('Take Photo'), findsOneWidget);
     expect(find.text('Add Image URL'), findsNothing);
-    expect(find.text('Store Folder (Optional)'), findsOneWidget);
+    expect(find.text('Store Folder (Optional)'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -518,12 +518,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('Red Bricks › Standard Bricks › Grade A 9-inch'),
-      findsOneWidget,
-    );
+    expect(find.text('Store Folder (Optional)'), findsNothing);
+    expect(find.text('Bricks'), findsWidgets);
+    expect(find.text('Clay Bricks'), findsWidgets);
 
-    // 2. Locked to Cement with Bricks initialVendorCategoryId must clear/reject cross-Main-Service preselection
+    // 2. Locked to Cement with Bricks initialVendorCategoryId keeps Cement selected
     await tester.pumpWidget(
       MaterialApp(
         home: CreateListingScreen(
@@ -536,10 +535,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('Red Bricks › Standard Bricks › Grade A 9-inch'),
-      findsNothing,
-    );
-    expect(find.text('No folder (show in main shop)'), findsOneWidget);
+    expect(find.text('Cement'), findsWidgets);
+    expect(find.text('Bricks'), findsNothing);
   });
 }

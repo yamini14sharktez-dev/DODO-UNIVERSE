@@ -215,8 +215,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-        find.text('Vendor Catalog  ›  Electrician Services'), findsOneWidget);
+    expect(find.text('Electrician Services'), findsWidgets);
+    expect(find.text('Vendor Catalog  ›  Electrician Services'), findsNothing);
     expect(find.text('1 vendor available'), findsOneWidget);
     expect(find.text('Mandula Electricals'), findsOneWidget);
     expect(find.text('Hyderabad'), findsOneWidget);
@@ -227,5 +227,119 @@ void main() {
     // Must NOT display fake online status or fake ratings
     expect(find.textContaining('Online'), findsNothing);
     expect(find.text('0.0'), findsNothing);
+  });
+
+  testWidgets(
+      'CatalogBrowseScreen scopeToInitialRoot locks sidebar and All chip strictly inside chosen Main Service',
+      (tester) async {
+    final mockHttp = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/api/v1/admin/categories') ||
+          path.endsWith('/api/v1/catalog/categories')) {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': [
+              {
+                'id': 'svc-bricks',
+                'parent_id': null,
+                'name': 'Bricks',
+                'is_active': true,
+              },
+              {
+                'id': 'sub-red',
+                'parent_id': 'svc-bricks',
+                'name': 'Red Clay Bricks',
+                'is_active': true,
+              },
+              {
+                'id': 'svc-plumb',
+                'parent_id': null,
+                'name': 'Plumbing',
+                'is_active': true,
+              },
+              {
+                'id': 'sub-pipe',
+                'parent_id': 'svc-plumb',
+                'name': 'Pipe Fitting',
+                'is_active': true,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (path.endsWith('/api/v1/admin/listings') ||
+          path.endsWith('/api/v1/catalog/listings')) {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'items': [
+                {
+                  'id': 'l-brick-1',
+                  'category_id': 'sub-red',
+                  'title': 'Kiln Fired Red Bricks',
+                  'listing_type': 'direct_order',
+                  'unit_price': 10,
+                  'pricing_unit': 'piece',
+                  'is_active': true,
+                  'approval_status': 'approved',
+                },
+                {
+                  'id': 'l-plumb-1',
+                  'category_id': 'sub-pipe',
+                  'title': 'Bathroom Pipe Fix',
+                  'listing_type': 'bookable_service',
+                  'unit_price': 499,
+                  'pricing_unit': 'visit',
+                  'is_active': true,
+                  'approval_status': 'approved',
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+    });
+
+    GoAuthService.instance = GoAuthService(
+      apiClient: ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: mockHttp,
+      ),
+    );
+    setSize(tester, const Size(1280, 900));
+    addTearDown(() => resetSize(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: CatalogBrowseScreen(
+          initialCategory: const {'id': 'svc-bricks', 'name': 'Bricks'},
+          scopeToInitialRoot: true,
+          onOrderPlaced: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('All in Bricks'), findsOneWidget);
+    expect(find.text('Kiln Fired Red Bricks'), findsOneWidget);
+    expect(find.text('Bathroom Pipe Fix'), findsNothing);
+    expect(find.text('Plumbing'), findsNothing);
+
+    // Drill into Red Clay Bricks then tap All -> stays strictly inside Bricks
+    await tester.tap(find.text('Red Clay Bricks').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kiln Fired Red Bricks'), findsOneWidget);
+    expect(find.text('Bathroom Pipe Fix'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -33,8 +33,18 @@ void main() {
         unitPrice: 12,
         moq: 100,
         pricingUnit: 'piece',
-        selectedComponentIds: const {'c-trans'},
-        selectedComponents: const [],
+        selectedComponentIds: const {'c-trans', 'c-load'},
+        selectedComponents: const [
+          {
+            'component_id': 'c-load',
+            'provision_mode': 'CUSTOMER_ARRANGED',
+            'component': {
+              'id': 'c-load',
+              'component_key': 'loading',
+              'display_name': 'Loading Services',
+            },
+          },
+        ],
         customerInputs: const {},
         deliveryDistanceKm: 8,
         latestQuote: const {
@@ -159,6 +169,9 @@ void main() {
       // Cart body is NOT covered by bottomNavigationBar
       expect(find.text('Deliver to · Site A'), findsOneWidget);
       expect(find.text('Premium Red Clay Bricks'), findsOneWidget);
+      expect(
+          find.text('• Loading Services: Self-Arranged (₹0)'), findsOneWidget);
+      expect(find.text('• Service: Self-Arranged (₹0)'), findsNothing);
       // Duplicate Delivery Address TextField is gone
       expect(
           find.widgetWithText(TextField, 'Delivery Address *'), findsNothing);

@@ -254,13 +254,19 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final isService = type.contains('service') || type == 'bookable_service';
     final isWide = MediaQuery.sizeOf(context).width >= 700;
 
+    final vendorDist = (_vendor['distance_km'] as num?)?.toDouble();
+    final sheetListing =
+        (vendorDist != null && vendorDist > 0 && listing['distance_km'] == null)
+            ? <String, dynamic>{...listing, 'distance_km': vendorDist}
+            : listing;
+
     final sheetContent = isService
         ? ServiceBookingSheet(
-            listing: listing,
+            listing: sheetListing,
             onBooked: widget.onOrderPlaced,
           )
         : ProductOrderSheet(
-            listing: listing,
+            listing: sheetListing,
             onOrderPlaced: () {
               Navigator.pop(context);
               widget.onOrderPlaced();

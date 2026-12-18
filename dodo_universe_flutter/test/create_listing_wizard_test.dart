@@ -246,14 +246,16 @@ void main() {
 
       expect(find.text('Add Product or Service'), findsOneWidget);
       expect(find.text('Customer Preview'), findsOneWidget);
-      expect(find.text('Selling Type: Product — Customers buy by quantity'),
-          findsOneWidget);
+      // Single selling type hides the redundant How You Sell This selector card
+      expect(find.text('How You Sell This'), findsNothing);
+      expect(find.text('Product'), findsWidgets);
       // Delivery & Extras hidden in preview during Step 1
       expect(find.text('Delivery & Extras'), findsOneWidget); // sidebar only
 
       // Step 1: Enter Item Name
       await tester.enterText(
-          find.widgetWithText(TextField, 'Item Name *'), 'Red Bricks Premium');
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
+          'Red Bricks Premium');
       await tester.pump();
       expect(find.text('Red Bricks Premium'), findsWidgets);
 
@@ -273,6 +275,7 @@ void main() {
       expect(find.text('Customers will see: ₹12.00 per piece'), findsOneWidget);
 
       // Select % Off, enter 10, then switch to No Discount and back -> value preserved
+      await tester.ensureVisible(find.text('No Discount'));
       await tester.tap(find.text('No Discount'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('% Off').last);
@@ -291,8 +294,8 @@ void main() {
       expect(find.text('Transportation & Freight'), findsWidgets);
       expect(find.text('Included in Price'), findsOneWidget);
       expect(find.text('Extra Charge'), findsOneWidget);
-      expect(find.text('Customer Arranges'), findsWidgets);
-      expect(find.text('Not Available'), findsOneWidget);
+      expect(find.text('Not Available'), findsWidgets);
+      expect(find.text('Customer Arranges'), findsNothing);
       // Internal Dynamic Fields Shown to Customer must be hidden from vendor view
       expect(find.textContaining('Dynamic Fields Shown to Customer'),
           findsNothing);
@@ -351,7 +354,8 @@ void main() {
         ),
       );
 
-      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
           'Home Cleaning Service');
       await tester.pump();
 
@@ -416,18 +420,18 @@ void main() {
       );
 
       // Switch Sub-category to Doors & Frames (product_installation)
-      await tester.tap(find.text('Red Clay Bricks').first);
+      expect(find.text('Request Admin'), findsOneWidget);
+      await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Doors & Frames').last);
       await tester.pumpAndSettle();
 
-      expect(
-          find.text(
-              'Selling Type: Product + Setup — Product with installation'),
-          findsOneWidget);
+      expect(find.text('How You Sell This'), findsNothing);
+      expect(find.text('Product + Setup'), findsWidgets);
 
       await tester.enterText(
-          find.widgetWithText(TextField, 'Item Name *'), 'Teak Main Door');
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
+          'Teak Main Door');
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
@@ -471,7 +475,8 @@ void main() {
       );
 
       // Switch Sub-category to Interior Design Quote (direct_enquiry, no components)
-      await tester.tap(find.text('Cleaning').first);
+      expect(find.text('Request Admin'), findsOneWidget);
+      await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Interior Design Quote').last);
       await tester.pumpAndSettle();
@@ -479,7 +484,8 @@ void main() {
       // Step 3 must be skipped because there are zero Admin components
       expect(find.text('Delivery & Extras'), findsNothing);
 
-      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
           'Full Home Interior Consultation');
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
@@ -528,12 +534,14 @@ void main() {
       );
 
       // Switch Sub-category to Equipment Rental
-      await tester.tap(find.text('Cleaning').first);
+      expect(find.text('Request Admin'), findsOneWidget);
+      await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Equipment Rental').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.widgetWithText(TextField, 'Item Name *'),
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
           'Concrete Mixer Machine');
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
@@ -778,8 +786,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Tap Browse button to open tree picker modal
-      await tester.tap(find.text('Browse'));
+      // Tap Change button to open unified tree picker modal
+      expect(find.text('Request Admin'), findsOneWidget);
+      await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
 
       expect(find.text('Choose Bricks Type'), findsOneWidget);
@@ -795,6 +804,290 @@ void main() {
       expect(
         find.text(
             'balck clay bricks › premium red clay bricks › wirecut bricks'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        '9. Category quantity presets & Step 3 per-km / per-unit rate inputs persist accurately',
+        (tester) async {
+      Map<String, dynamic>? createdPayload;
+      List<dynamic>? savedComps;
+
+      final mockHttp = MockClient((request) async {
+        final path = request.url.path;
+        if (path.contains('/permitted-components')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'items': [
+                  {
+                    'id': 'map-km',
+                    'component_id': 'c-transport',
+                    'price_control': 'VENDOR_CONFIGURED',
+                    'allow_vendor_inclusion': true,
+                    'allow_vendor_optional': true,
+                    'allow_customer_arranged': true,
+                    'allow_exclusion': true,
+                    'component': {
+                      'id': 'c-transport',
+                      'component_key': 'transport',
+                      'display_name': 'Transport',
+                      'pricing_type': 'distance_matrix',
+                    },
+                  },
+                  {
+                    'id': 'map-unit',
+                    'component_id': 'c-unloading',
+                    'price_control': 'VENDOR_CONFIGURED',
+                    'allow_vendor_inclusion': true,
+                    'allow_vendor_optional': true,
+                    'allow_customer_arranged': true,
+                    'allow_exclusion': true,
+                    'component': {
+                      'id': 'c-unloading',
+                      'component_key': 'unloading',
+                      'display_name': 'Unloading',
+                      'pricing_type': 'unit_multiplier',
+                    },
+                  },
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/listings') &&
+            request.method == 'POST') {
+          createdPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {'id': 'listing-99'},
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/components') &&
+            (request.method == 'PUT' || request.method == 'POST')) {
+          final dec = jsonDecode(request.body) as Map<String, dynamic>;
+          savedComps = dec['components'] as List<dynamic>;
+          return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+        }
+        return http.Response(jsonEncode({'success': true, 'data': []}), 200);
+      });
+
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        httpClient: mockHttp,
+        tokenStorage: InMemoryTokenStorage(),
+      );
+
+      final servicesWithPresets = [
+        {
+          'id': 'ms-bricks',
+          'name': 'Bricks',
+          'category_type': 'container',
+          'is_active': true,
+          'children': [
+            {
+              'id': 'sub-red-bricks',
+              'name': 'Red Clay Bricks',
+              'category_type': 'direct_order',
+              'allow_listings': true,
+              'permitted_listing_types': ['direct_order'],
+              'booking_rules': {
+                'min_order_quantity': 500,
+                'quantity_presets': [500, 1000, 2000],
+              },
+              'is_active': true,
+            },
+          ],
+        },
+      ];
+
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: servicesWithPresets,
+          apiClient: api,
+        ),
+      );
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Item / Variant Name *'),
+          'Grade A Red Bricks');
+      await tester.ensureVisible(
+          find.text('Brand, Dispatch Time & Key Specs (Optional)'));
+      await tester
+          .tap(find.text('Brand, Dispatch Time & Key Specs (Optional)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Brand / Make (Optional)'),
+          'Own Kiln');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Key Highlights / Specs (Optional)'),
+          '9x4x3 inch • Grade A');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // Step 2 pre-filled quantity presets from Admin category booking_rules
+      expect(find.text('Customer Lot Sizes (Optional)'), findsOneWidget);
+      expect(find.text('500 piece'), findsOneWidget);
+      expect(find.text('1000 piece'), findsOneWidget);
+      expect(find.text('2000 piece'), findsOneWidget);
+      // Verify duplicate availability switch is fixed (only 1 switch rendered)
+      expect(find.text('Available for Customers to Order'), findsOneWidget);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Price (₹) *'), '12');
+      // Remove 2000 piece lot and add 5000 via Add Lot builder
+      await tester.tap(find.byTooltip('Remove lot 2000'));
+      await tester.pumpAndSettle();
+      expect(find.text('2000 piece'), findsNothing);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Add Lot Size (piece)'), '5000');
+      await tester.tap(find.text('Add Lot'));
+      await tester.pumpAndSettle();
+      expect(find.text('5000 piece'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // Step 3 shows Per KM Rate (₹) and Per Unit Rate (₹)
+      final extraChips = find.text('Extra Charge');
+      await tester.ensureVisible(extraChips.first);
+      await tester.tap(extraChips.first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(extraChips.last);
+      await tester.tap(extraChips.last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Per KM Rate (₹)'), findsOneWidget);
+      expect(find.text('Per Unit Rate (₹)'), findsOneWidget);
+      expect(find.text('Base Fee (₹, optional)'), findsWidgets);
+
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Per KM Rate (₹)'), '25');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Per Unit Rate (₹)'), '0.5');
+      await tester.pump();
+      expect(find.text('+₹25/km'), findsOneWidget);
+      expect(find.text('+₹0.50/unit'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Submit for Approval'));
+      await tester.tap(find.text('Submit for Approval'));
+      await tester.pumpAndSettle();
+
+      expect(createdPayload, isNotNull);
+      expect(createdPayload!['service_rules']['brand'], 'Own Kiln');
+      expect(createdPayload!['service_rules']['highlights'],
+          '9x4x3 inch • Grade A');
+      expect(createdPayload!['service_rules']['dispatch_time'], '1-2 days');
+      expect(createdPayload!['service_rules']['quantity_presets'],
+          [500, 1000, 5000]);
+      expect(savedComps, hasLength(2));
+      expect(savedComps![0]['pricing_config']['per_km_rate'], 25.0);
+      expect(savedComps![0]['pricing_config']['unit_rate'], 0.0);
+      expect(savedComps![1]['pricing_config']['unit_rate'], 0.5);
+      expect(savedComps![1]['pricing_config']['per_km_rate'], 0.0);
+    });
+
+    testWidgets(
+        '10. Category picker allows requesting a missing subcategory for Admin review',
+        (tester) async {
+      Map<String, dynamic>? suggestedPayload;
+      final mockHttp = MockClient((request) async {
+        if (request.url.path.endsWith('/api/v1/vendor/categories/suggest') &&
+            request.method == 'POST') {
+          suggestedPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'id': 'sugg-1',
+                'status': 'pending',
+                ...suggestedPayload!
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+      });
+      final api = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: mockHttp,
+      );
+
+      final treeWithFolder = <Map<String, dynamic>>[
+        {
+          'id': 'main-bricks',
+          'name': 'Bricks',
+          'category_type': 'container',
+          'allow_listings': false,
+          'is_active': true,
+          'children': [
+            {
+              'id': 'folder-clay',
+              'name': 'Clay Bricks',
+              'category_type': 'container',
+              'allow_listings': false,
+              'is_active': true,
+              'children': [
+                {
+                  'id': 'sub-red-clay',
+                  'name': 'Red Clay Bricks',
+                  'category_type': 'product_category',
+                  'allow_listings': true,
+                  'is_active': true,
+                  'permitted_listing_types': ['direct_order'],
+                  'children': [],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      await pumpWizard(
+        tester,
+        CreateListingScreen(
+          approvedMainServices: treeWithFolder,
+          apiClient: api,
+        ),
+        size: const Size(400, 820),
+      );
+
+      expect(find.text('Request Admin'), findsOneWidget);
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Request New'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Request Missing Subcategory'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Subcategory / Item Name *'),
+        'Fly Ash Bricks',
+      );
+      await tester.tap(find.text('Submit Request'));
+      await tester.pumpAndSettle();
+
+      expect(suggestedPayload, isNotNull);
+      expect(suggestedPayload!['main_service_id'], 'main-bricks');
+      expect(suggestedPayload!['name'], 'Fly Ash Bricks');
+      expect(suggestedPayload!['offering_type'], 'product_category');
+      expect(
+        find.text('Category request sent to Admin for review!'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

@@ -1118,7 +1118,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
     final Set<String> selectedPricingTypes = {defaultPricingType};
     bool allowVendorInclusion = true;
     bool allowVendorOptional = true;
-    bool allowCustomerArranged = true;
+    bool allowCustomerArranged = false;
     bool allowExclusion = true;
     bool isSaving = false;
     String? errorMsg;

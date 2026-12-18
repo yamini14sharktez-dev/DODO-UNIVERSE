@@ -11,6 +11,7 @@ import 'dynamic_form_screen.dart';
 import 'vendor_orders_screen.dart';
 import 'widgets/listing_component_editor.dart';
 import 'widgets/listing_image_uploader.dart';
+import 'widgets/suggest_category_dialog.dart';
 import 'widgets/vendor_category_manager_dialog.dart';
 
 class VendorListingsScreen extends StatefulWidget {
@@ -237,358 +238,24 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   }
 
   Future<void> _showMyProposalsDialog() async {
-    final approved = _availableServices
-        .where((s) =>
-            (s['application_status'] ?? s['status'])
-                ?.toString()
-                .toLowerCase() ==
-            'approved')
-        .toList();
-    final defaultMainId = widget.service?['id']?.toString() ??
-        (approved.isNotEmpty
-            ? (approved.first['service_category_id'] ??
-                    approved.first['id'] ??
-                    '')
-                .toString()
-            : (_availableServices.isNotEmpty
-                ? (_availableServices.first['service_category_id'] ??
-                        _availableServices.first['id'] ??
-                        '')
-                    .toString()
-                : ''));
-
-    List<Map<String, dynamic>> proposals = [];
-    bool loading = true;
-    String? error;
-
-    Future<void> load(StateSetter setDialogState) async {
-      setDialogState(() {
-        loading = true;
-        error = null;
-      });
-      try {
-        final res = await _api.listMyCategorySuggestions();
-        final list = (res is List ? res : const [])
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        setDialogState(() {
-          proposals = list;
-          loading = false;
-        });
-      } catch (e) {
-        setDialogState(() {
-          error = e.toString().replaceAll('Exception: ', '');
-          loading = false;
-        });
-      }
-    }
-
-    bool started = false;
-    await showDialog(
+    await showCategoryProposalsDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          if (!started) {
-            started = true;
-            Future.microtask(() => load(setDialogState));
-          }
-
-          (Color fg, Color bg, String label) statusStyle(String raw) {
-            switch (raw.toLowerCase()) {
-              case 'approved':
-                return (AppTheme.successGreen, AppTheme.successBg, 'Approved');
-              case 'rejected':
-                return (AppTheme.errorRed, AppTheme.errorBg, 'Rejected');
-              case 'changes_requested':
-                return (
-                  AppTheme.warningAmber,
-                  AppTheme.warningBg,
-                  'Changes Requested'
-                );
-              default:
-                return (
-                  AppTheme.warningAmber,
-                  AppTheme.warningBg,
-                  'Waiting Approval'
-                );
-            }
-          }
-
-          return AlertDialog(
-            backgroundColor: AppTheme.surfaceWhite,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Row(
-              children: [
-                const Icon(Icons.lightbulb_outline_rounded,
-                    size: 20, color: AppTheme.infoBlue),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'My Service Proposals',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                if (defaultMainId.isNotEmpty)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.black,
-                      foregroundColor: AppTheme.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.add, size: 15),
-                    label: const Text('Propose New',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700)),
-                    onPressed: () async {
-                      await _showSuggestCategoryModal(dialogCtx, defaultMainId);
-                      await load(setDialogState);
-                    },
-                  ),
-              ],
-            ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 440),
-              child: loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : error != null
-                      ? Center(
-                          child: Text(error!,
-                              style: const TextStyle(color: AppTheme.errorRed)),
-                        )
-                      : proposals.isEmpty
-                          ? const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Text(
-                                  'You haven\'t proposed any new services yet.\nIf a service you offer is missing from DODO\'s catalogue, propose it for Admin review.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppTheme.textSecondary),
-                                ),
-                              ),
-                            )
-                          : ListView.separated(
-                              shrinkWrap: true,
-                              itemCount: proposals.length,
-                              separatorBuilder: (_, __) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, idx) {
-                                final p = proposals[idx];
-                                final name = p['name']?.toString() ?? 'Service';
-                                final type =
-                                    p['offering_type']?.toString() ?? '';
-                                final status =
-                                    p['status']?.toString() ?? 'pending';
-                                final notes =
-                                    p['admin_notes']?.toString().trim() ?? '';
-                                final (fg, bg, label) = statusStyle(status);
-
-                                return Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.white,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                        color: AppTheme.borderSubtle),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 14,
-                                                color: AppTheme.textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: bg,
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              label,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: fg,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      if (type.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          type.replaceAll('_', ' '),
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: AppTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                      if (notes.isNotEmpty) ...[
-                                        const SizedBox(height: 6),
-                                        Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.all(8),
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.surfaceMuted,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            'Admin note: $notes',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: AppTheme.textPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
-      ),
+      apiClient: _api,
+      approvedMainServices: _availableServices,
+      initialMainServiceId: widget.service?['id']?.toString(),
     );
   }
 
   Future<void> _showSuggestCategoryModal(
       BuildContext parentCtx, String mainServiceId) async {
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String offeringType = 'direct_order';
-
-    final submitted = await showDialog<bool>(
+    await showSuggestCategoryDialog(
       context: parentCtx,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.lightbulb_outline, color: AppTheme.black),
-              SizedBox(width: 8),
-              Text('Suggest New Category / Service',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'If your product or service trade is not in our catalogue, suggest it below. Our administration team will review and promote it.',
-                  style: TextStyle(fontSize: 12, color: AppTheme.black),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Proposed Category / Service Name *',
-                      hintText: 'e.g. Fly Ash Bricks, Solar Panel Fitting'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: offeringType,
-                  decoration:
-                      const InputDecoration(labelText: 'Classification *'),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'direct_order',
-                        child: Text('Physical Product (Direct Order)')),
-                    DropdownMenuItem(
-                        value: 'direct_enquiry',
-                        child: Text('Service on Request (Direct Enquiry)')),
-                    DropdownMenuItem(
-                        value: 'appointment_booking',
-                        child: Text('Scheduled Appointment (Bookable)')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setModalState(() => offeringType = val);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                      labelText: 'Description / Purpose',
-                      hintText:
-                          'Explain what products or services fall under this category...'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen),
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                try {
-                  await _api.suggestCategory({
-                    'main_service_id': mainServiceId.isNotEmpty
-                        ? mainServiceId
-                        : (widget.service?['id']?.toString() ?? ''),
-                    'name': nameCtrl.text.trim(),
-                    'offering_type': offeringType,
-                    'description': descCtrl.text.trim(),
-                  });
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } catch (e) {
-                  if (ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('Failed to suggest: $e')));
-                  }
-                }
-              },
-              child: const Text('Submit Suggestion',
-                  style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      ),
+      apiClient: _api,
+      approvedMainServices: _availableServices,
+      initialMainServiceId: mainServiceId.isNotEmpty
+          ? mainServiceId
+          : widget.service?['id']?.toString(),
     );
-
-    if (submitted == true && parentCtx.mounted) {
-      ScaffoldMessenger.of(parentCtx).showSnackBar(
-        const SnackBar(
-          content: Text('Category suggestion submitted to Admin for review!'),
-          backgroundColor: AppTheme.primaryGreen,
-        ),
-      );
-    }
   }
 
   // ignore: unused_element
@@ -2279,6 +1946,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
 
   Future<void> _showDirectEditListingDialog(
       Map<String, dynamic> listing) async {
+    final messenger = ScaffoldMessenger.of(context);
     final listingId = listing['id']?.toString() ?? '';
     final titleCtrl =
         TextEditingController(text: listing['title']?.toString() ?? '');
@@ -2291,6 +1959,14 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         text: listing['pricing_unit']?.toString() ?? 'piece');
     final moqCtrl = TextEditingController(
         text: (listing['min_order_quantity'] ?? 1.0).toString());
+    final maxOrderCtrl = TextEditingController(
+        text: listing['max_order_quantity'] != null
+            ? listing['max_order_quantity'].toString()
+            : '');
+    final stockCtrl = TextEditingController(
+        text: listing['available_stock'] != null
+            ? listing['available_stock'].toString()
+            : '');
     bool isSaving = false;
     String? dialogError;
 
@@ -2311,11 +1987,12 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 12),
                       decoration: BoxDecoration(
-                          color: AppTheme.white,
-                          borderRadius: BorderRadius.circular(6)),
+                          color: AppTheme.errorBg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.errorBorder)),
                       child: Text(dialogError!,
                           style: const TextStyle(
-                              color: AppTheme.black, fontSize: 12)),
+                              color: AppTheme.errorRed, fontSize: 12)),
                     ),
                   TextField(
                       controller: titleCtrl,
@@ -2328,7 +2005,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       decoration:
                           const InputDecoration(labelText: 'Description')),
                   const SizedBox(height: 12),
-                  Row(
+                  ResponsiveRowColumn(
+                    breakpoint: 340,
+                    spacing: 12,
                     children: [
                       Expanded(
                           child: TextField(
@@ -2338,7 +2017,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                       decimal: true),
                               decoration: const InputDecoration(
                                   labelText: 'Unit Price (₹)'))),
-                      const SizedBox(width: 12),
                       Expanded(
                           child: TextField(
                               controller: unitCtrl,
@@ -2347,12 +2025,38 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     ],
                   ),
                   const SizedBox(height: 12),
+                  ResponsiveRowColumn(
+                    breakpoint: 340,
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                          child: TextField(
+                              controller: moqCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: const InputDecoration(
+                                  labelText: 'Minimum Order (MOQ)'))),
+                      Expanded(
+                          child: TextField(
+                              controller: maxOrderCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: const InputDecoration(
+                                  labelText: 'Max Order (Optional)'))),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
-                      controller: moqCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                          labelText: 'Minimum Order Quantity (MOQ)')),
+                    controller: stockCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Available Stock',
+                      hintText: 'e.g. 5000 (updates immediately)',
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -2374,12 +2078,30 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                             dialogError = 'Title and Price are required.');
                         return;
                       }
+                      final parsedStock = stockCtrl.text.trim().isEmpty
+                          ? null
+                          : double.tryParse(stockCtrl.text.trim());
+                      if (stockCtrl.text.trim().isNotEmpty &&
+                          (parsedStock == null || parsedStock < 0)) {
+                        setDialogState(() => dialogError =
+                            'Available Stock must be 0 or greater.');
+                        return;
+                      }
+                      final parsedMax = maxOrderCtrl.text.trim().isEmpty
+                          ? null
+                          : double.tryParse(maxOrderCtrl.text.trim());
+                      if (maxOrderCtrl.text.trim().isNotEmpty &&
+                          (parsedMax == null || parsedMax <= 0)) {
+                        setDialogState(() =>
+                            dialogError = 'Max Order must be greater than 0.');
+                        return;
+                      }
                       setDialogState(() {
                         isSaving = true;
                         dialogError = null;
                       });
                       try {
-                        final body = {
+                        final body = <String, dynamic>{
                           'title': titleCtrl.text.trim(),
                           'description': descCtrl.text.trim(),
                           'unit_price':
@@ -2389,16 +2111,29 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                               : unitCtrl.text.trim(),
                           'min_order_quantity':
                               double.tryParse(moqCtrl.text.trim()) ?? 1.0,
+                          if (parsedMax != null)
+                            'max_order_quantity': parsedMax,
+                          if (parsedStock != null)
+                            'available_stock': parsedStock,
+                          'has_transportation':
+                              listing['has_transportation'] == true,
+                          'transportation_fee':
+                              (listing['transportation_fee'] as num?)
+                                      ?.toDouble() ??
+                                  0.0,
                         };
                         await _api.updateVendorListing(listingId, body);
+                        DataSyncService.instance.invalidate(const [
+                          SyncTopic.vendorListings,
+                          SyncTopic.vendorOverview,
+                          SyncTopic.catalog,
+                        ]);
                         if (ctx.mounted) Navigator.pop(ctx);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('Service updated successfully!'),
-                                backgroundColor: AppTheme.successGreen),
-                          );
-                        }
+                        messenger.showSnackBar(
+                          const SnackBar(
+                              content: Text('Item updated successfully!'),
+                              backgroundColor: AppTheme.successGreen),
+                        );
                         _loadData();
                       } catch (e) {
                         setDialogState(() {
@@ -2415,6 +2150,142 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white))
                   : const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Opens a quick stock update popup so vendors can adjust Available Stock
+  /// anytime without re-submitting an approved item for Admin review.
+  Future<void> _showQuickStockDialog(Map<String, dynamic> listing) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final listingId = listing['id']?.toString() ?? '';
+    final unit = listing['pricing_unit']?.toString().trim().isNotEmpty == true
+        ? listing['pricing_unit'].toString().trim()
+        : 'piece';
+    final currentStock = (listing['available_stock'] as num?)?.toDouble();
+    final stockCtrl = TextEditingController(
+      text: currentStock != null ? currentStock.toStringAsFixed(0) : '',
+    );
+    bool isSaving = false;
+    String? dialogError;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Update Stock: ${listing['title']}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (dialogError != null)
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                        color: AppTheme.errorBg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppTheme.errorBorder)),
+                    child: Text(dialogError!,
+                        style: const TextStyle(
+                            color: AppTheme.errorRed, fontSize: 12)),
+                  ),
+                Text(
+                  currentStock != null
+                      ? 'Current stock: ${currentStock.toStringAsFixed(0)} $unit'
+                      : 'No stock limit set yet.',
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: stockCtrl,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Available Stock ($unit) *',
+                    hintText: 'e.g. 5000',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Saves immediately — no Admin re-approval needed.',
+                  style:
+                      TextStyle(fontSize: 11.5, color: AppTheme.successGreen),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final parsed = double.tryParse(stockCtrl.text.trim());
+                      if (parsed == null || parsed < 0) {
+                        setDialogState(() => dialogError =
+                            'Please enter a valid stock count (0 or more).');
+                        return;
+                      }
+                      setDialogState(() {
+                        isSaving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await _api.updateVendorListing(listingId, {
+                          'available_stock': parsed,
+                          'has_transportation':
+                              listing['has_transportation'] == true,
+                          'transportation_fee':
+                              (listing['transportation_fee'] as num?)
+                                      ?.toDouble() ??
+                                  0.0,
+                        });
+                        DataSyncService.instance.invalidate(const [
+                          SyncTopic.vendorListings,
+                          SyncTopic.vendorOverview,
+                          SyncTopic.catalog,
+                        ]);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                'Stock updated to ${parsed.toStringAsFixed(0)} $unit!'),
+                            backgroundColor: AppTheme.successGreen,
+                          ),
+                        );
+                        _loadData();
+                      } catch (e) {
+                        setDialogState(() {
+                          isSaving = false;
+                          dialogError =
+                              e.toString().replaceAll('Exception: ', '');
+                        });
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Save Stock'),
             ),
           ],
         ),
@@ -4542,30 +4413,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         ),
         actions: [
           if (isWideAppBar) ...[
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                elevation: 0,
-              ),
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add Listing',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              onPressed: isServiceInactive
-                  ? () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'Cannot add listings: This service is currently inactive on the platform.'),
-                          backgroundColor: AppTheme.warningAmber,
-                        ),
-                      );
-                    }
-                  : _showCreateVendorListingDialog,
-            ),
-            const SizedBox(width: 6),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppTheme.primaryGreenDark,
@@ -4585,7 +4432,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 );
               },
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
           ] else ...[
             IconButton(
               tooltip: 'Orders Received',
@@ -5076,6 +4923,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       color: AppTheme.infoBlue,
                       onPressed: () => _showDirectEditListingDialog(item),
                     ),
+                    if (!isEnquiry)
+                      compactAction(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Stock',
+                        color: AppTheme.primaryGreenDark,
+                        onPressed: () => _showQuickStockDialog(item),
+                      ),
                     compactAction(
                       icon: Icons.photo_library_outlined,
                       label: 'Images',

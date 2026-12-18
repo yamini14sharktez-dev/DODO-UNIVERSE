@@ -214,9 +214,9 @@ class _HomeScreenState extends State<HomeScreen>
               preferredSize: const Size.fromHeight(1),
               child: Container(height: 1, color: AppTheme.borderSubtle),
             ),
-            title: const Text(
-              'Explore Catalog',
-              style: TextStyle(
+            title: Text(
+              category?['name']?.toString() ?? 'Explore Catalog',
+              style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
                 color: AppTheme.textPrimary,
@@ -226,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen>
           body: CatalogBrowseScreen(
             isTabActive: true,
             initialCategory: category,
+            scopeToInitialRoot: category != null,
             initialFilter: filter,
             onOrderPlaced: () {
               if (Navigator.of(routeCtx).canPop()) {
@@ -320,6 +321,7 @@ class _HomeScreenState extends State<HomeScreen>
             ? CatalogBrowseScreen(
                 isTabActive: _currentIndex == 1,
                 initialCategory: _selectedCategory,
+                scopeToInitialRoot: _selectedCategory != null,
                 initialFilter: _exploreFilter,
                 onOrderPlaced: () => _selectTab(2),
                 footer: isWide ? _buildDesktopFooter() : null,
@@ -487,6 +489,7 @@ class _HomeScreenState extends State<HomeScreen>
       MaterialPageRoute(
         builder: (_) => VendorCatalogScreen(
           initialCategory: category,
+          scopeToInitialCategory: category != null,
           initialQuery: (trimmedQuery != null && trimmedQuery.isNotEmpty)
               ? trimmedQuery
               : null,
