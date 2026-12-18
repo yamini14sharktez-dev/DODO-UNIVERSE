@@ -523,4 +523,86 @@ func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
 			t.Errorf("expected subtotal 600.0 (500 + 100 mandatory), got %v", q.SubTotal)
 		}
 	})
+
+	t.Run("CategorySelfArrangedFallback_PassesRevalidateAndQuote", func(t *testing.T) {
+		catID := uuid.New()
+		listingID := uuid.New()
+		fallbackCompID := uuid.New()
+		notAllowedFallbackCompID := uuid.New()
+
+		_ = store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+			ID:           catID,
+			Name:         "Fallback Bricks",
+			Slug:         "fallback-bricks-" + catID.String()[:6],
+			CategoryType: "direct_order",
+			IsActive:     true,
+		})
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           fallbackCompID,
+			ComponentKey: "loading_component",
+			DisplayName:  "Loading Services",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+		_ = store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+			ID:           notAllowedFallbackCompID,
+			ComponentKey: "discontinued_extra",
+			DisplayName:  "Discontinued Extra",
+			PricingType:  models.PricingTypeFixedFlat,
+			IsActive:     true,
+		})
+		_ = store.Packages().MapComponentToService(ctx, &models.ServiceComponentMapping{
+			ID:                    uuid.New(),
+			MainServiceID:         catID,
+			ComponentID:           fallbackCompID,
+			AllowCustomerArranged: true,
+		})
+		_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+			ID:             listingID,
+			VendorID:       vendor1ID,
+			CategoryID:     catID,
+			Title:          "Normal Burnt Clay bricks",
+			ListingType:    "direct_order",
+			PricingUnit:    "piece",
+			UnitPrice:      19.0,
+			FinalPrice:     19.0,
+			ApprovalStatus: "approved",
+			IsActive:       true,
+		})
+
+		// Customer UI gets synthesized CUSTOMER_ARRANGED component for unconfigured mapping
+		details, err := svc.GetListingComponentsWithRequirements(ctx, listingID)
+		if err != nil {
+			t.Fatalf("GetListingComponentsWithRequirements failed: %v", err)
+		}
+		if len(details) != 1 || details[0].ComponentID != fallbackCompID || details[0].OfferingMode != models.OfferingModeCustomerArranged {
+			t.Fatalf("expected 1 synthesized CUSTOMER_ARRANGED fallback component, got %+v", details)
+		}
+
+		// RevalidateCart MUST accept the synthesized fallback component cleanly
+		revalOk, err := svc.RevalidateCart(ctx, []*CartItemQuoteRequest{{
+			ListingID:            listingID,
+			Quantity:             100,
+			SelectedComponentIDs: []uuid.UUID{fallbackCompID},
+		}})
+		if err != nil {
+			t.Fatalf("RevalidateCart failed: %v", err)
+		}
+		if !revalOk.IsValid || len(revalOk.Issues) != 0 {
+			t.Fatalf("expected cart to be valid for CUSTOMER_ARRANGED fallback component, got issues: %+v", revalOk.Issues)
+		}
+
+		// Real disabled/unoffered non-self-arranged component MUST still fail revalidation
+		revalBad, err := svc.RevalidateCart(ctx, []*CartItemQuoteRequest{{
+			ListingID:            listingID,
+			Quantity:             100,
+			SelectedComponentIDs: []uuid.UUID{notAllowedFallbackCompID},
+		}})
+		if err != nil {
+			t.Fatalf("RevalidateCart failed: %v", err)
+		}
+		if revalBad.IsValid || len(revalBad.Issues) != 1 || revalBad.Issues[0].Code != "COMPONENT_DISABLED" {
+			t.Fatalf("expected COMPONENT_DISABLED for unoffered non-self-arranged component, got valid=%v issues=%+v", revalBad.IsValid, revalBad.Issues)
+		}
+	})
 }

@@ -1263,14 +1263,31 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: AppTheme.borderSubtle),
                       ),
-                      child: Text(
-                        '• ${c['name'] ?? c['code'] ?? 'Service'}: Self-Arranged (₹0)',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
+                      child: Builder(builder: (_) {
+                        final nested = c['component'] is Map
+                            ? c['component'] as Map
+                            : null;
+                        final rawLabel = (c['display_name'] ??
+                                c['name'] ??
+                                nested?['display_name'] ??
+                                nested?['component_key'] ??
+                                c['component_key'] ??
+                                c['code'])
+                            ?.toString()
+                            .trim();
+                        final label =
+                            (rawLabel != null && rawLabel.isNotEmpty)
+                                ? rawLabel
+                                : 'Service';
+                        return Text(
+                          '• $label: Self-Arranged (₹0)',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textSecondary,
+                          ),
+                        );
+                      }),
                     ),
                   ),
             ],

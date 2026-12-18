@@ -309,4 +309,129 @@ void main() {
     expect(find.text('Labour'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Approved vendor can view and submit Request Subcategory from Categories screen on mobile',
+      (tester) async {
+    Map<String, dynamic>? submittedPayload;
+    final suggestions = <Map<String, dynamic>>[
+      {
+        'id': 'sugg-existing',
+        'name': 'Hollow Concrete Blocks',
+        'main_service_name': 'Bricks',
+        'offering_type': 'product_category',
+        'status': 'pending',
+      },
+    ];
+    final tokenStorage = InMemoryTokenStorage();
+    await tokenStorage.saveTokens(
+      accessToken: 'vendor-token',
+      refreshToken: 'vendor-refresh',
+    );
+    final client = ApiClient(
+      baseUrl: 'http://localhost:8080',
+      tokenStorage: tokenStorage,
+      httpClient: MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/api/v1/vendor/services/available')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'svc-bricks',
+                  'name': 'Bricks',
+                  'category_type': 'container',
+                  'is_active': true,
+                  'children': [],
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/services/applications')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 'app-bricks',
+                  'category_id': 'svc-bricks',
+                  'status': 'approved',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/categories/suggestions')) {
+          return http.Response(
+            jsonEncode({'success': true, 'data': suggestions}),
+            200,
+          );
+        }
+        if (path.endsWith('/api/v1/vendor/categories/suggest') &&
+            request.method == 'POST') {
+          submittedPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          suggestions.insert(0, {
+            'id': 'sugg-new',
+            'main_service_name': 'Bricks',
+            'status': 'pending',
+            ...submittedPayload!,
+          });
+          return http.Response(
+            jsonEncode({'success': true, 'data': suggestions.first}),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+      }),
+    );
+
+    setViewport(tester, const Size(400, 820));
+    addTearDown(() => resetViewport(tester));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ServiceSelectionScreen(
+            globalRegistration: const {
+              'business_name': 'Yamini Traders',
+              'status': 'approved',
+            },
+            onStatusChanged: () {},
+            isEmbedded: true,
+            apiClient: client,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Request Subcategory'), findsOneWidget);
+    await tester.tap(find.text('Request Subcategory'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Subcategory Requests'), findsOneWidget);
+    expect(find.text('Hollow Concrete Blocks'), findsOneWidget);
+
+    await tester.tap(find.text('Request New'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Subcategory / Item Name *'),
+      'Wirecut Clay Bricks',
+    );
+    await tester.tap(find.text('Submit Request'));
+    await tester.pumpAndSettle();
+
+    expect(submittedPayload, isNotNull);
+    expect(submittedPayload!['main_service_id'], 'svc-bricks');
+    expect(submittedPayload!['name'], 'Wirecut Clay Bricks');
+    expect(submittedPayload!['offering_type'], 'product_category');
+    expect(find.text('Wirecut Clay Bricks'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

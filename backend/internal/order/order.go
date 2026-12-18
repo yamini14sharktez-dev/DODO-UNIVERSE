@@ -1302,52 +1302,18 @@ type ListingComponentDetail struct {
 }
 
 func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context, listingID uuid.UUID) ([]*ListingComponentDetail, error) {
-	comps, err := s.store.Packages().ListComponentsForListing(ctx, listingID)
+	comps, err := s.resolveEffectiveListingComponents(ctx, listingID, uuid.Nil)
 	if err != nil {
 		return nil, err
 	}
-	var res []*ListingComponentDetail
-	configuredCompIDs := make(map[uuid.UUID]bool)
-	vendorCompNotOffered := make(map[uuid.UUID]bool)
+	res := make([]*ListingComponentDetail, 0, len(comps))
 	for _, c := range comps {
-		configuredCompIDs[c.ComponentID] = true
-		if c.OfferingMode == models.OfferingModeNotOffered || !c.IsEnabled {
-			vendorCompNotOffered[c.ComponentID] = true
-			continue // Do not show components the vendor does not offer directly
-		}
 		fields, _ := s.store.Packages().ListRequirementFields(ctx, c.ComponentID)
 		res = append(res, &ListingComponentDetail{
 			VendorListingComponent: c,
 			RequirementFields:      fields,
 		})
 	}
-
-	// If the listing's service category has mapped components (like Transport) that the vendor does not offer:
-	// Automatically fallback to CUSTOMER_ARRANGED so the customer is notified and required to fill transport responsibility details!
-	listing, err := s.store.Admin().GetListing(ctx, listingID)
-	if err == nil && listing != nil && listing.CategoryID != uuid.Nil {
-		mappings, _ := s.store.Packages().ListComponentsForService(ctx, listing.CategoryID)
-		for _, m := range mappings {
-			if !configuredCompIDs[m.ComponentID] || vendorCompNotOffered[m.ComponentID] {
-				if m.AllowCustomerArranged {
-					fields, _ := s.store.Packages().ListRequirementFields(ctx, m.ComponentID)
-					res = append(res, &ListingComponentDetail{
-						VendorListingComponent: &models.VendorListingComponent{
-							ID:            uuid.New(),
-							ListingID:     listingID,
-							ComponentID:   m.ComponentID,
-							Component:     m.Component,
-							IsEnabled:     true,
-							OfferingMode:  models.OfferingModeCustomerArranged,
-							ProvisionMode: models.ProvisionModeCustomerArranged,
-						},
-						RequirementFields: fields,
-					})
-				}
-			}
-		}
-	}
-
 	return res, nil
 }
 

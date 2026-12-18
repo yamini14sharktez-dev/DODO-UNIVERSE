@@ -16,6 +16,7 @@ import 'service_booking_sheet.dart';
 class CatalogBrowseScreen extends StatefulWidget {
   final VoidCallback onOrderPlaced;
   final Map<String, dynamic>? initialCategory;
+  final bool scopeToInitialRoot;
   final String? initialFilter;
   final Widget? footer;
   final bool isTabActive;
@@ -24,6 +25,7 @@ class CatalogBrowseScreen extends StatefulWidget {
     super.key,
     required this.onOrderPlaced,
     this.initialCategory,
+    this.scopeToInitialRoot = false,
     this.initialFilter,
     this.footer,
     this.isTabActive = true,
@@ -200,6 +202,13 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
         return pid == null || pid.isEmpty;
       }).toList();
 
+  Map<String, dynamic>? get _scopedRootCategory {
+    if (!widget.scopeToInitialRoot || widget.initialCategory == null) {
+      return null;
+    }
+    return _navStack.isNotEmpty ? _navStack.first : widget.initialCategory;
+  }
+
   Map<String, dynamic>? get _currentCategory =>
       _navStack.isNotEmpty ? _navStack.last : null;
 
@@ -366,9 +375,18 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
   }
 
   Widget _buildCategorySidebar() {
-    final roots = _rootCategories;
-    final activeRootId =
-        _navStack.isNotEmpty ? _navStack.first['id']?.toString() : null;
+    final scopedRoot = _scopedRootCategory;
+    final scopedRootId = scopedRoot?['id']?.toString();
+    final List<Map<String, dynamic>> sidebarCats = scopedRootId != null
+        ? _activeCategories.where((c) {
+            final pid = c['parent_id']?.toString() ?? '';
+            return pid == scopedRootId;
+          }).toList()
+        : _rootCategories;
+    final activeNodeId = _currentCategory?['id']?.toString();
+    final headingLabel = scopedRoot != null
+        ? '${scopedRoot['name'] ?? 'Service'}'
+        : 'Categories';
 
     return Container(
       width: 250,
@@ -381,20 +399,90 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Categories',
-            style: TextStyle(
+          Text(
+            headingLabel,
+            style: const TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 18,
               color: AppTheme.textPrimary,
             ),
           ),
           const SizedBox(height: 12),
-          ...roots.map((cat) {
+          if (scopedRoot != null) ...[
+            Builder(builder: (context) {
+              final allSelected = activeNodeId == scopedRootId;
+              final rootCount = _optionCountForCategory(scopedRootId!);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color:
+                      allSelected ? AppTheme.primaryGreen : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _navStack
+                          ..clear()
+                          ..add(scopedRoot);
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.grid_view_rounded,
+                            size: 18,
+                            color: allSelected
+                                ? Colors.white
+                                : AppTheme.primaryGreenDark,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'All in ${scopedRoot['name'] ?? 'Service'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: allSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: allSelected
+                                    ? Colors.white
+                                    : AppTheme.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$rootCount',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: allSelected
+                                  ? Colors.white
+                                  : AppTheme.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+          ...sidebarCats.map((cat) {
             final id = cat['id']?.toString() ?? '';
             final name = cat['name']?.toString() ?? 'Category';
             final count = _optionCountForCategory(id);
-            final selected = activeRootId == id;
+            final selected = scopedRoot != null
+                ? activeNodeId == id
+                : (_navStack.isNotEmpty &&
+                    _navStack.first['id']?.toString() == id);
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Material(
@@ -403,9 +491,16 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
                 child: InkWell(
                   onTap: () {
                     setState(() {
-                      _navStack
-                        ..clear()
-                        ..add(cat);
+                      if (scopedRoot != null) {
+                        _navStack
+                          ..clear()
+                          ..add(scopedRoot)
+                          ..add(cat);
+                      } else {
+                        _navStack
+                          ..clear()
+                          ..add(cat);
+                      }
                     });
                   },
                   borderRadius: BorderRadius.circular(12),
@@ -501,6 +596,9 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
 
   Widget _buildFilterChipsRow() {
     final subcats = _displayedSubcategories;
+    final scopedRoot = _scopedRootCategory;
+    final isAllSelected =
+        scopedRoot != null ? _navStack.length <= 1 : _navStack.isEmpty;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -511,8 +609,13 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
             child: _buildPillChip(
               label: 'All',
               icon: Icons.grid_view_rounded,
-              isSelected: _navStack.isEmpty,
-              onTap: () => setState(() => _navStack.clear()),
+              isSelected: isAllSelected,
+              onTap: () => setState(() {
+                _navStack.clear();
+                if (scopedRoot != null) {
+                  _navStack.add(scopedRoot);
+                }
+              }),
             ),
           ),
           ...subcats.map((cat) {
@@ -833,7 +936,9 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_navStack.isNotEmpty)
+        if (_scopedRootCategory != null
+            ? _navStack.length > 1
+            : _navStack.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: TextButton.icon(
@@ -884,18 +989,24 @@ class _CatalogBrowseScreenState extends State<CatalogBrowseScreen>
               title: 'No listings found',
               subtitle:
                   'Try clearing your filters or choosing another category.',
-              actionLabel: (_navStack.isNotEmpty ||
+              actionLabel: ((_scopedRootCategory != null
+                          ? _navStack.length > 1
+                          : _navStack.isNotEmpty) ||
                       _searchQuery.isNotEmpty ||
                       _typeFilter != 'all')
                   ? 'Reset Filters'
                   : null,
-              onAction: (_navStack.isNotEmpty ||
+              onAction: ((_scopedRootCategory != null
+                          ? _navStack.length > 1
+                          : _navStack.isNotEmpty) ||
                       _searchQuery.isNotEmpty ||
                       _typeFilter != 'all')
                   ? () {
                       _searchCtrl.clear();
+                      final scoped = _scopedRootCategory;
                       setState(() {
                         _navStack.clear();
+                        if (scoped != null) _navStack.add(scoped);
                         _searchQuery = '';
                         _typeFilter = 'all';
                       });

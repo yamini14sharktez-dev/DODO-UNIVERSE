@@ -429,7 +429,7 @@ void main() {
       // Navigate back -> back on VendorCatalogScreen
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Vendor Catalog  ›  "Bricks"'), findsOneWidget);
+      expect(find.text('Search: "Bricks"'), findsOneWidget);
     });
 
     testWidgets(
@@ -608,6 +608,112 @@ void main() {
       expect(find.text('Yamini Traders – Red Clay Bricks'), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, 'Add'), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, 'Book'), findsOneWidget);
+    });
+
+    testWidgets(
+        'VendorCatalogScreen scopeToInitialCategory locks filters & Clear All strictly within chosen Main Service',
+        (tester) async {
+      final requestedCategoryIds = <String?>[];
+      final storage = InMemoryTokenStorage();
+      await storage.saveTokens(
+        accessToken: 'cust-token',
+        refreshToken: 'cust-refresh',
+      );
+      final mockHttp = MockClient((request) async {
+        if (request.url.path.endsWith('/api/v1/catalog/categories')) {
+          return http.Response(
+            jsonEncode([
+              {'id': 'svc-bricks', 'parent_id': null, 'name': 'Bricks'},
+              {
+                'id': 'sub-red',
+                'parent_id': 'svc-bricks',
+                'name': 'Red Clay Bricks',
+              },
+              {'id': 'svc-plumbing', 'parent_id': null, 'name': 'Plumbing'},
+              {
+                'id': 'sub-pipe',
+                'parent_id': 'svc-plumbing',
+                'name': 'Pipe Repair',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/api/v1/catalog/vendors')) {
+          final catId = request.url.queryParameters['category_id'];
+          requestedCategoryIds.add(catId);
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'vendors': [
+                  {
+                    'vendor_id': 'v-bricks',
+                    'business_name': 'Sri Sai Bricks',
+                    'city': 'Hyderabad',
+                    'matching_listings_count': 2,
+                    'services': ['Red Clay Bricks'],
+                  },
+                ],
+                'location_verified': true,
+                'category_vendor_counts': {
+                  'svc-bricks': 1,
+                  'sub-red': 1,
+                  'svc-plumbing': 3,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': {}}), 200);
+      });
+      GoAuthService.instance = GoAuthService(
+        apiClient: ApiClient(
+          baseUrl: 'http://localhost:8080',
+          tokenStorage: storage,
+          httpClient: mockHttp,
+        ),
+      );
+      await GoAuthService.instance.restoreSession();
+
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: VendorCatalogScreen(
+            initialCategory: const {'id': 'svc-bricks', 'name': 'Bricks'},
+            scopeToInitialCategory: true,
+            onOrderPlaced: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sidebar shows Bricks Categories & child subcategories, NOT Plumbing
+      expect(find.text('Bricks Categories'), findsOneWidget);
+      expect(find.text('Red Clay Bricks'), findsWidgets);
+      expect(find.text('Plumbing'), findsNothing);
+      expect(find.text('Pipe Repair'), findsNothing);
+      expect(find.text('All Services'), findsNothing);
+
+      // Select child Red Clay Bricks then Clear All -> returns to svc-bricks, never null
+      await tester.tap(find.text('Red Clay Bricks').first);
+      await tester.pumpAndSettle();
+      expect(requestedCategoryIds.last, 'sub-red');
+
+      await tester.tap(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      expect(requestedCategoryIds.last, 'svc-bricks');
+      expect(find.text('Bricks'), findsWidgets);
+      expect(find.text('Vendor Catalog  ›  Bricks'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

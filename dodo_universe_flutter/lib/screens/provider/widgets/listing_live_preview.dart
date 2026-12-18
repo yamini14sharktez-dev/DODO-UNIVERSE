@@ -37,6 +37,31 @@ class ListingLivePreviewPanel extends StatelessWidget {
     this.showComponents = true,
   });
 
+  static String _fmtMoney(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  /// Formats a single delivery/extra component mode & rate cleanly for
+  /// both the live Customer Preview panel and Step 4 Review & Submit.
+  static String formatAddonSummary(Map<String, dynamic> c) {
+    final mode = c['offering_mode']?.toString() ?? 'NOT_OFFERED';
+    if (mode == 'INCLUDED_IN_BASE') return 'Included in Price';
+    if (mode == 'CUSTOMER_ARRANGED') return 'Customer Arranges';
+    if (mode != 'OPTIONAL_ADDON') return 'Not Available';
+
+    final fee = (c['fee'] as num?)?.toDouble() ?? 0.0;
+    final rate = (c['rate'] as num?)?.toDouble() ?? 0.0;
+    final pType = c['pricing_type']?.toString() ?? 'fixed_flat';
+    if (rate > 0 &&
+        (pType == 'distance_matrix' ||
+            pType == 'unit_multiplier' ||
+            pType == 'tiered_slab')) {
+      final unitSuffix = pType == 'distance_matrix' ? '/km' : '/unit';
+      final ratePart = '₹${_fmtMoney(rate)}$unitSuffix';
+      return fee > 0 ? '+₹${_fmtMoney(fee)} + $ratePart' : '+$ratePart';
+    }
+    return fee > 0 ? '+₹${_fmtMoney(fee)}' : 'Extra Charge (₹0)';
+  }
+
   @override
   Widget build(BuildContext context) {
     final displayTitle = title.trim().isEmpty ? 'Your Item Name' : title.trim();
@@ -233,22 +258,15 @@ class ListingLivePreviewPanel extends StatelessWidget {
                     final mode =
                         c['offering_mode']?.toString() ?? 'NOT_OFFERED';
                     final name = c['name']?.toString() ?? 'Component';
-                    final fee = (c['fee'] as num?)?.toDouble() ?? 0.0;
-                    String badge;
+                    final badge = formatAddonSummary(c);
                     Color badgeColor;
                     if (mode == 'INCLUDED_IN_BASE') {
-                      badge = 'Included in Price';
                       badgeColor = AppTheme.successGreen;
                     } else if (mode == 'OPTIONAL_ADDON') {
-                      badge = fee > 0
-                          ? '+₹${fee.toStringAsFixed(0)}'
-                          : 'Extra Charge (₹0)';
                       badgeColor = AppTheme.infoBlue;
                     } else if (mode == 'CUSTOMER_ARRANGED') {
-                      badge = 'Customer Arranges';
                       badgeColor = AppTheme.warningAmber;
                     } else {
-                      badge = 'Not Available';
                       badgeColor = AppTheme.textSecondary;
                     }
                     return Padding(

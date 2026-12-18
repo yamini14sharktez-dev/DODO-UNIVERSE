@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/models"
 
 	"github.com/google/uuid"
@@ -101,7 +102,7 @@ func (s *orderService) mandatoryComponentIDsForCategory(ctx context.Context, cat
 	if categoryID == uuid.Nil || s.store == nil || s.store.Packages() == nil {
 		return res
 	}
-	mappings, err := s.store.Packages().ListComponentsForService(ctx, categoryID)
+	mappings, err := database.ResolveActiveComponentsForCategory(ctx, s.store, categoryID)
 	if err != nil {
 		return res
 	}
@@ -111,6 +112,57 @@ func (s *orderService) mandatoryComponentIDsForCategory(ctx context.Context, cat
 		}
 	}
 	return res
+}
+
+// resolveEffectiveListingComponents returns customer-visible components for a listing,
+// including synthesized CUSTOMER_ARRANGED category fallbacks when Admin permits self-arrangement.
+func (s *orderService) resolveEffectiveListingComponents(ctx context.Context, listingID, categoryID uuid.UUID) ([]*models.VendorListingComponent, error) {
+	comps, err := s.store.Packages().ListComponentsForListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+
+	var effective []*models.VendorListingComponent
+	configuredCompIDs := make(map[uuid.UUID]bool)
+	vendorCompNotOffered := make(map[uuid.UUID]bool)
+	for _, c := range comps {
+		if c == nil {
+			continue
+		}
+		configuredCompIDs[c.ComponentID] = true
+		if c.OfferingMode == models.OfferingModeNotOffered || !c.IsEnabled {
+			vendorCompNotOffered[c.ComponentID] = true
+			continue
+		}
+		effective = append(effective, c)
+	}
+
+	if categoryID == uuid.Nil {
+		if listing, lerr := s.getListing(ctx, listingID); lerr == nil && listing != nil {
+			categoryID = listing.CategoryID
+		}
+	}
+	if categoryID != uuid.Nil {
+		mappings, _ := database.ResolveActiveComponentsForCategory(ctx, s.store, categoryID)
+		for _, m := range mappings {
+			if m == nil {
+				continue
+			}
+			if (!configuredCompIDs[m.ComponentID] || vendorCompNotOffered[m.ComponentID]) && m.AllowCustomerArranged {
+				effective = append(effective, &models.VendorListingComponent{
+					ID:            uuid.New(),
+					ListingID:     listingID,
+					ComponentID:   m.ComponentID,
+					Component:     m.Component,
+					IsEnabled:     true,
+					OfferingMode:  models.OfferingModeCustomerArranged,
+					ProvisionMode: models.ProvisionModeCustomerArranged,
+				})
+			}
+		}
+	}
+
+	return effective, nil
 }
 
 func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRequest) (*ItemizedPriceBreakdown, error) {
@@ -155,7 +207,7 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 	excludedInputKeys := make(map[string]bool)
 	activeInputKeys := make(map[string]bool)
 
-	vlcList, err := s.store.Packages().ListComponentsForListing(ctx, item.ListingID)
+	vlcList, err := s.resolveEffectiveListingComponents(ctx, item.ListingID, listing.CategoryID)
 	if err == nil && len(vlcList) > 0 {
 		for _, vlc := range vlcList {
 			if !vlc.IsEnabled || vlc.OfferingMode == models.OfferingModeNotOffered {
@@ -364,8 +416,8 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			})
 		}
 
-		// Check vendor listing components and radiuses
-		vlcList, _ := s.store.Packages().ListComponentsForListing(ctx, item.ListingID)
+		// Check effective listing components (configured + category CUSTOMER_ARRANGED fallbacks) and radiuses
+		vlcList, _ := s.resolveEffectiveListingComponents(ctx, item.ListingID, listing.CategoryID)
 		vlcMap := make(map[uuid.UUID]*models.VendorListingComponent)
 		for _, v := range vlcList {
 			vlcMap[v.ComponentID] = v
@@ -672,7 +724,7 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 			}
 
 			// Also persist customer-arranged components (e.g. self-transport or self-unloading)
-			vlcList, _ := s.store.Packages().ListComponentsForListing(ctx, it.ListingID)
+			vlcList, _ := s.resolveEffectiveListingComponents(ctx, it.ListingID, uuid.Nil)
 			for _, vlc := range vlcList {
 				if vlc.ProvisionMode == models.ProvisionModeCustomerArranged && vlc.Component != nil {
 					selComps = append(selComps, &models.OrderSelectedComponent{

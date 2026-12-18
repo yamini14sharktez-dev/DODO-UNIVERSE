@@ -359,80 +359,112 @@ class _ListingImageUploaderState extends State<ListingImageUploader> {
             ),
           ),
         ],
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.black,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              ),
-              icon: const Icon(Icons.photo_library_outlined, size: 18),
-              label: const Text('Choose from Gallery'),
-              onPressed: _isUploading ? null : _pickFromGallery,
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.textPrimary,
-                side: const BorderSide(color: AppTheme.borderSubtle),
-                backgroundColor: AppTheme.surfaceWhite,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              ),
-              icon: const Icon(Icons.photo_camera_outlined,
-                  size: 18, color: AppTheme.infoBlue),
-              label: const Text('Take Photo'),
-              onPressed: _isUploading ? null : _takePhoto,
-            ),
-          ],
-        ),
-        if (_isUploading) ...[
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: _progress,
-            backgroundColor: AppTheme.infoBg,
-            color: AppTheme.infoBlue,
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppTheme.backgroundLight,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.borderSubtle),
           ),
-          if (_statusText != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _statusText!,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppTheme.infoBlue,
-                fontWeight: FontWeight.w500,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.infoBlue,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: const Text('Choose from Gallery'),
+                    onPressed: _isUploading ? null : _pickFromGallery,
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.textPrimary,
+                      side: const BorderSide(color: AppTheme.borderSubtle),
+                      backgroundColor: AppTheme.white,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    icon: const Icon(Icons.photo_camera_outlined,
+                        size: 18, color: AppTheme.infoBlue),
+                    label: const Text('Take Photo'),
+                    onPressed: _isUploading ? null : _takePhoto,
+                  ),
+                ],
               ),
-            ),
-          ],
-        ],
-        if (images.isEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppTheme.surfaceMuted,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.borderSubtle),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.image_outlined, color: AppTheme.infoBlue, size: 28),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'No images added yet. Use Choose from Gallery or Take Photo above.',
-                    style:
-                        TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              if (_isUploading) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(
+                  value: _progress,
+                  backgroundColor: AppTheme.infoBg,
+                  color: AppTheme.infoBlue,
+                ),
+                if (_statusText != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _statusText!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.infoBlue,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+              if (images.isEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppTheme.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.infoBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.infoBg,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.add_photo_alternate_outlined,
+                            color: AppTheme.infoBlue, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'No images added yet. Use Choose from Gallery or Take Photo above.',
+                          style: TextStyle(
+                              fontSize: 12, color: AppTheme.textSecondary),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-            ),
+            ],
           ),
-        ] else ...[
+        ),
+        if (images.isNotEmpty) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,

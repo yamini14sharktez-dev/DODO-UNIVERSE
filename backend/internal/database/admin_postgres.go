@@ -1277,14 +1277,33 @@ func (r *pgAdminRepo) ApproveCategorySuggestion(ctx context.Context, id uuid.UUI
 
 	newCatID := uuid.New()
 	allowListings := finalOfferingType != "container"
+	pTypesList := models.ExplicitBackwardCompatibleListingTypes(finalOfferingType)
+	pTypesBytes, _ := json.Marshal(pTypesList)
+	bRules := []byte(`{"requires_date": false, "requires_time_slot": false, "duration_minutes": 0, "location_type": "none"}`)
+
+	// Guarantee globally unique slug even against archived/soft-deleted rows
+	baseSlug := finalSlug
+	for attempt := 0; attempt < 20; attempt++ {
+		var exists bool
+		_ = r.q().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM public.service_categories WHERE LOWER(slug) = LOWER($1))`, finalSlug).Scan(&exists)
+		if !exists {
+			break
+		}
+		if attempt < 18 {
+			finalSlug = fmt.Sprintf("%s-%d", baseSlug, attempt+2)
+		} else {
+			finalSlug = fmt.Sprintf("%s-%s", baseSlug, newCatID.String()[:6])
+		}
+	}
+
 	catQuery := `
 		INSERT INTO public.service_categories (
-			id, parent_id, name, slug, description, is_active, sort_order, category_type, allow_listings, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, TRUE, 0, $6, $7, $8, $8)
+			id, parent_id, name, slug, description, is_active, sort_order, category_type, permitted_listing_types, allow_listings, booking_rules, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, TRUE, 0, $6, $7, $8, $9, $10, $10)
 		RETURNING id
 	`
 	err = r.q().QueryRowContext(ctx, catQuery,
-		newCatID, targetParent, finalName, finalSlug, sugg.Description, finalOfferingType, allowListings, now,
+		newCatID, targetParent, finalName, finalSlug, sugg.Description, finalOfferingType, pTypesBytes, allowListings, bRules, now,
 	).Scan(&newCatID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create promoted category: %w", err)
@@ -1355,7 +1374,7 @@ func (r *pgAdminRepo) RejectCategorySuggestion(ctx context.Context, id uuid.UUID
 
 func (r *pgAdminRepo) ListCategories(ctx context.Context) ([]*models.ServiceCategory, error) {
 	query := `
-		SELECT id, parent_id, name, slug, description, icon_url, is_active, 
+		SELECT id, parent_id, name, slug, COALESCE(description, ''), COALESCE(icon_url, ''), is_active, 
 		       sort_order, category_type, COALESCE(permitted_listing_types, '[]'::jsonb), allow_listings, COALESCE(booking_rules, '{}'::jsonb),
 		       archived_at, deleted_at, deleted_by, COALESCE(deletion_reason, ''),
 		       created_at, updated_at

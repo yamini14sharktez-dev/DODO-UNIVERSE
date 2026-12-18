@@ -2118,7 +2118,7 @@ func (h *Handler) HandleUpdateBusinessLocation(w http.ResponseWriter, r *http.Re
 // -----------------------------------------------------------------------------
 
 func (s *providerService) ListPermittedComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error) {
-	return s.store.Packages().ListComponentsForService(ctx, serviceID)
+	return database.ResolveActiveComponentsForCategory(ctx, s.store, serviceID)
 }
 
 func (s *providerService) ListComponentsForListing(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.VendorListingComponent, error) {
@@ -2144,7 +2144,7 @@ func (s *providerService) SaveListingComponents(ctx context.Context, vendorID, l
 	// Fetch permitted mappings for this listing's category/service to validate policies
 	var mappings []*models.ServiceComponentMapping
 	if listing.CategoryID != uuid.Nil {
-		mappings, _ = s.store.Packages().ListComponentsForService(ctx, listing.CategoryID)
+		mappings, _ = database.ResolveActiveComponentsForCategory(ctx, s.store, listing.CategoryID)
 	}
 	mappingMap := make(map[uuid.UUID]*models.ServiceComponentMapping)
 	for _, m := range mappings {

@@ -10,11 +10,13 @@ import '../cart/multi_vendor_cart_screen.dart';
 class ProductOrderSheet extends StatefulWidget {
   final Map<String, dynamic> listing;
   final VoidCallback onOrderPlaced;
+  final ApiClient? apiClient;
 
   const ProductOrderSheet({
     super.key,
     required this.listing,
     required this.onOrderPlaced,
+    this.apiClient,
   });
 
   @override
@@ -22,12 +24,17 @@ class ProductOrderSheet extends StatefulWidget {
 }
 
 class _ProductOrderSheetState extends State<ProductOrderSheet> {
-  ApiClient get _api => GoAuthService.instance.apiClient;
+  ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   late double _quantity;
   late double _moq;
+  double? _maxQty;
   late double _unitPrice;
   double _distanceKm = 10.0;
+  int _currentStep = 0;
+  bool _isCustomQuantity = false;
+  late final TextEditingController _qtyCtrl;
+  late final List<double> _quantityPresets;
 
   bool _loadingComponents = true;
   List<Map<String, dynamic>> _availableComponents = [];
@@ -46,15 +53,81 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final regP = (widget.listing['regular_price'] as num?)?.toDouble();
     final uPrice = (widget.listing['unit_price'] as num?)?.toDouble() ?? 0.0;
     _unitPrice = finP ?? (regP ?? uPrice);
+    final rawDist = (widget.listing['distance_km'] ??
+        widget.listing['delivery_distance_km']) as num?;
+    if (rawDist != null && rawDist > 0) {
+      _distanceKm = rawDist.toDouble();
+    }
     _moq = (widget.listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
-    _quantity = _moq > 0 ? _moq : 1.0;
+    if (_moq <= 0) _moq = 1.0;
+    final rawMax = (widget.listing['max_order_quantity'] ??
+        widget.listing['available_stock']) as num?;
+    _maxQty = (rawMax != null && rawMax > 0) ? rawMax.toDouble() : null;
+    _quantity = _moq;
+    _qtyCtrl = TextEditingController(text: _quantity.toInt().toString());
+    _quantityPresets = _resolveQuantityPresets();
+    if (_quantityPresets.isNotEmpty &&
+        !_quantityPresets.any((p) => (p - _quantity).abs() < 0.01)) {
+      _quantity = _quantityPresets.first;
+      _qtyCtrl.text = _quantity.toInt().toString();
+    }
+    _isCustomQuantity = _quantityPresets.isEmpty;
 
     _loadComponents();
+  }
+
+  List<double> _resolveQuantityPresets() {
+    dynamic raw = widget.listing['service_rules'] is Map
+        ? (widget.listing['service_rules'] as Map)['quantity_presets']
+        : null;
+    raw ??= widget.listing['quantity_presets'];
+    if (raw == null &&
+        widget.listing['category'] is Map &&
+        (widget.listing['category'] as Map)['booking_rules'] is Map) {
+      raw = ((widget.listing['category'] as Map)['booking_rules']
+          as Map)['quantity_presets'];
+    }
+    final parsed = <double>[];
+    if (raw is List) {
+      for (final v in raw) {
+        final n = (v is num) ? v.toDouble() : double.tryParse(v.toString());
+        if (n != null && n >= _moq && (_maxQty == null || n <= _maxQty!)) {
+          if (!parsed.contains(n)) parsed.add(n);
+        }
+      }
+    }
+    if (parsed.isNotEmpty) return parsed;
+    final defaults = _moq > 1
+        ? [_moq, _moq * 2, _moq * 5, _moq * 10]
+        : [1.0, 2.0, 5.0, 10.0];
+    return defaults
+        .where((n) => _maxQty == null || n <= _maxQty!)
+        .toSet()
+        .toList();
+  }
+
+  void _setQuantity(double nextQty, {bool updateText = true}) {
+    var clamped = nextQty < _moq ? _moq : nextQty;
+    if (_maxQty != null && clamped > _maxQty!) {
+      clamped = _maxQty!;
+    }
+    setState(() {
+      _quantity = clamped;
+      if (updateText) {
+        final str = clamped.toInt().toString();
+        _qtyCtrl.value = TextEditingValue(
+          text: str,
+          selection: TextSelection.collapsed(offset: str.length),
+        );
+      }
+    });
+    _scheduleQuoteCalculation();
   }
 
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _qtyCtrl.dispose();
     super.dispose();
   }
 
@@ -381,6 +454,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final fallbackTotal = _quantity * _unitPrice;
     final displayTotal =
         quoteTotal != null ? quoteTotal.toDouble() : fallbackTotal;
+    final hasComponents = _availableComponents.isNotEmpty;
+    final isStepOne = hasComponents && _currentStep == 0;
 
     return Container(
       decoration: const BoxDecoration(
@@ -398,40 +473,77 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             decoration: const BoxDecoration(
               border: Border(bottom: BorderSide(color: AppTheme.borderSubtle)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 17,
-                          color: AppTheme.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    if (hasComponents && _currentStep == 1)
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                        tooltip: 'Back to Quantity',
+                        onPressed: () => setState(() => _currentStep = 0),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _unitPrice > 0
-                            ? '₹${_unitPrice.toStringAsFixed(0)} / $pricingUnit'
-                            : 'Price on request',
-                        style: const TextStyle(
-                          color: AppTheme.primaryGreenDark,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                        ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 17,
+                              color: AppTheme.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _unitPrice > 0
+                                ? '₹${_unitPrice.toStringAsFixed(0)} / $pricingUnit'
+                                : 'Price on request',
+                            style: const TextStyle(
+                              color: AppTheme.primaryGreenDark,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                if (hasComponents) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _stepBadge(
+                        stepNumber: 1,
+                        label: 'Quantity / Lot',
+                        active: _currentStep == 0,
+                        completed: _currentStep > 0,
+                        onTap: () => setState(() => _currentStep = 0),
+                      ),
+                      const Icon(Icons.chevron_right,
+                          size: 16, color: AppTheme.textSecondary),
+                      _stepBadge(
+                        stepNumber: 2,
+                        label: 'Delivery & Extras',
+                        active: _currentStep == 1,
+                        completed: false,
+                        onTap: () => setState(() => _currentStep = 1),
                       ),
                     ],
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
+                ],
               ],
             ),
           ),
@@ -449,15 +561,24 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ListingImageGallery(
-                          item: widget.listing,
-                          fallbackTitle: title,
-                          height: isDesktop ? 180 : 145,
-                        ),
-                        const SizedBox(height: 14),
-                        _buildQuantityAndDistanceCard(pricingUnit),
-                        if (_availableComponents.isNotEmpty) ...[
-                          const SizedBox(height: 16),
+                        if (!hasComponents || isStepOne) ...[
+                          ListingImageGallery(
+                            item: widget.listing,
+                            fallbackTitle: title,
+                            height: isDesktop ? 180 : 145,
+                          ),
+                          const SizedBox(height: 14),
+                          _buildQuantityAndLotCard(pricingUnit),
+                          const SizedBox(height: 12),
+                          if (hasComponents)
+                            _buildStepOneSubtotalCard(pricingUnit)
+                          else
+                            _buildQuotationCard(displayTotal, pricingUnit),
+                        ] else ...[
+                          _buildStepTwoQuantitySummaryBar(pricingUnit),
+                          const SizedBox(height: 12),
+                          _buildDistanceOnlyCard(),
+                          const SizedBox(height: 12),
                           Row(
                             children: [
                               const Icon(
@@ -491,9 +612,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                           ),
                           const SizedBox(height: 10),
                           ..._availableComponents.map(_buildComponentTile),
+                          const SizedBox(height: 12),
+                          _buildQuotationCard(displayTotal, pricingUnit),
                         ],
-                        const SizedBox(height: 12),
-                        _buildQuotationCard(displayTotal, pricingUnit),
                       ],
                     ),
                   ),
@@ -508,53 +629,77 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ),
             child: SafeArea(
               top: false,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryGreenDark,
-                        side: const BorderSide(
-                          color: AppTheme.primaryGreen,
-                          width: 1.5,
+              child: isStepOne
+                  ? SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.black,
+                          foregroundColor: AppTheme.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        onPressed: () => setState(() => _currentStep = 1),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                        label: Text(
+                          'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      onPressed: _addToCart,
-                      child: const Text(
-                        'Add to Cart',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.primaryGreenDark,
+                              side: const BorderSide(
+                                color: AppTheme.primaryGreen,
+                                width: 1.5,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: _addToCart,
+                            child: const Text(
+                              'Add to Cart',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryGreen,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: _buyNow,
+                            child: Text(
+                              displayTotal > 0
+                                  ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
+                                  : 'Buy Now',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      onPressed: _buyNow,
-                      child: Text(
-                        displayTotal > 0
-                            ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
-                            : 'Buy Now',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ],
@@ -562,20 +707,297 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
-  Widget _buildQuantityAndDistanceCard(String pricingUnit) {
+  Widget _stepBadge({
+    required int stepNumber,
+    required String label,
+    required bool active,
+    required bool completed,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: active
+              ? AppTheme.black
+              : (completed ? AppTheme.successBg : AppTheme.surfaceMuted),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active
+                ? AppTheme.black
+                : (completed ? AppTheme.successBorder : AppTheme.borderSubtle),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              completed
+                  ? Icons.check_circle
+                  : (stepNumber == 1
+                      ? Icons.looks_one_outlined
+                      : Icons.looks_two_outlined),
+              size: 14,
+              color: active
+                  ? AppTheme.white
+                  : (completed
+                      ? AppTheme.successGreen
+                      : AppTheme.textSecondary),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              '$stepNumber. $label',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active
+                    ? AppTheme.white
+                    : (completed
+                        ? AppTheme.successGreen
+                        : AppTheme.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepOneSubtotalCard(String pricingUnit) {
+    final baseTotal = _quantity * _unitPrice;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Selected: ${_quantity.toInt()} $pricingUnit',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Next step: toggle delivery, loading & unloading extras.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            '₹${baseTotal.toStringAsFixed(0)}',
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 17,
+              color: AppTheme.primaryGreenDark,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepTwoQuantitySummaryBar(String pricingUnit) {
+    final baseTotal = _quantity * _unitPrice;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.backgroundLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.inventory_2_outlined,
+              size: 18, color: AppTheme.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Quantity: ${_quantity.toInt()} $pricingUnit • ₹${baseTotal.toStringAsFixed(0)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => setState(() => _currentStep = 0),
+            child: const Text('Change'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDistanceOnlyCard() {
     final hasVendorTransport = _availableComponents.any((c) {
       final id = _componentId(c);
+      final innerComp = c['component'] is Map ? c['component'] as Map : null;
       final code =
-          (c['code'] ?? c['component_key'] ?? '').toString().toLowerCase();
+          (c['code'] ?? c['component_key'] ?? innerComp?['component_key'] ?? '')
+              .toString()
+              .toLowerCase();
+      final pType =
+          (c['pricing_type'] ?? innerComp?['pricing_type'] ?? '').toString();
       final mode = _offeringMode(c);
       final provMode = c['provision_mode']?.toString() ?? 'VENDOR_PROVIDED';
       final isSelected =
           mode == 'INCLUDED_IN_BASE' || _selectedComponentIds.contains(id);
-      return code.contains('transport') &&
+      final isDistanceBased = code.contains('transport') ||
+          code.contains('deliver') ||
+          pType == 'distance_matrix';
+      return isDistanceBased &&
           provMode != 'CUSTOMER_ARRANGED' &&
           mode != 'CUSTOMER_ARRANGED' &&
           isSelected;
     });
+    if (!hasVendorTransport) return const SizedBox.shrink();
+
+    final distStr = (_distanceKm - _distanceKm.roundToDouble()).abs() < 0.05
+        ? _distanceKm.toStringAsFixed(0)
+        : _distanceKm.toStringAsFixed(1);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.backgroundLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.location_on_outlined,
+            size: 16,
+            color: AppTheme.primaryGreenDark,
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Delivery Distance',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ),
+          Text(
+            '$distStr km (auto)',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+              color: AppTheme.primaryGreenDark,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLotRadioOption({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    String? trailingText,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: AppTheme.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppTheme.primaryGreenDark : AppTheme.borderSubtle,
+            width: selected ? 1.6 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? AppTheme.primaryGreenDark
+                      : AppTheme.textSecondary,
+                  width: 2,
+                ),
+              ),
+              child: selected
+                  ? Center(
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: AppTheme.primaryGreenDark,
+                        ),
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ),
+            if (trailingText != null && trailingText.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Text(
+                trailingText,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? AppTheme.primaryGreenDark
+                      : AppTheme.textSecondary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuantityAndLotCard(String pricingUnit) {
+    final hasPresets = _quantityPresets.isNotEmpty;
+    final showCustomStepper = !hasPresets || _isCustomQuantity;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -594,16 +1016,19 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Quantity ($pricingUnit)',
+                      'Select Quantity / Lot ($pricingUnit)',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13.5,
                         color: AppTheme.textPrimary,
                       ),
                     ),
-                    if (_moq > 1)
+                    if (_moq > 1 || _maxQty != null)
                       Text(
-                        'Min ${_moq.toInt()} $pricingUnit',
+                        [
+                          if (_moq > 1) 'Min ${_moq.toInt()}',
+                          if (_maxQty != null) 'Max ${_maxQty!.toInt()}',
+                        ].join(' • '),
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: AppTheme.textSecondary,
@@ -612,76 +1037,116 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   ],
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton.filledTonal(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.remove, size: 18),
-                    onPressed: _quantity > _moq
-                        ? () {
-                            setState(() => _quantity -= 1.0);
-                            _scheduleQuoteCalculation();
-                          }
-                        : null,
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Text(
+                  '${_quantity.toInt()} $pricingUnit',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    color: AppTheme.primaryGreenDark,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+              ),
+            ],
+          ),
+          if (hasPresets) ...[
+            const SizedBox(height: 12),
+            ..._quantityPresets.map((preset) {
+              final selected =
+                  !_isCustomQuantity && (_quantity - preset).abs() < 0.01;
+              final presetPrice =
+                  _unitPrice > 0 ? '₹${(preset * _unitPrice).toStringAsFixed(0)}' : null;
+              return _buildLotRadioOption(
+                label: '${preset.toInt()} $pricingUnit',
+                selected: selected,
+                trailingText: presetPrice,
+                onTap: () {
+                  setState(() => _isCustomQuantity = false);
+                  _setQuantity(preset);
+                },
+              );
+            }),
+            _buildLotRadioOption(
+              label: 'Custom',
+              selected: _isCustomQuantity,
+              trailingText: 'Enter qty',
+              onTap: () {
+                setState(() => _isCustomQuantity = true);
+              },
+            ),
+          ],
+          if (showCustomStepper) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
                     child: Text(
-                      '${_quantity.toInt()}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
+                      'Custom Quantity',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary,
                       ),
                     ),
                   ),
                   IconButton.filledTonal(
                     visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.remove, size: 18),
+                    onPressed: _quantity > _moq
+                        ? () => _setQuantity(_quantity - 1.0)
+                        : null,
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 82,
+                    child: TextField(
+                      controller: _qtyCtrl,
+                      autofocus: hasPresets && _isCustomQuantity,
+                      textAlign: TextAlign.center,
+                      keyboardType: TextInputType.number,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: '${_moq.toInt()}',
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 6),
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (v) {
+                        final parsed = double.tryParse(v.trim());
+                        if (parsed != null && parsed > 0) {
+                          _setQuantity(parsed, updateText: false);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.add, size: 18),
-                    onPressed: () {
-                      setState(() => _quantity += 1.0);
-                      _scheduleQuoteCalculation();
-                    },
+                    onPressed: (_maxQty == null || _quantity < _maxQty!)
+                        ? () => _setQuantity(_quantity + 1.0)
+                        : null,
                   ),
                 ],
               ),
-            ],
-          ),
-          if (hasVendorTransport) ...[
-            const Divider(height: 20, color: AppTheme.borderSubtle),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Delivery Distance',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: AppTheme.textPrimary,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${_distanceKm.toInt()} km',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    color: AppTheme.primaryGreenDark,
-                  ),
-                ),
-              ],
-            ),
-            Slider(
-              value: _distanceKm,
-              min: 1.0,
-              max: 100.0,
-              divisions: 99,
-              activeColor: AppTheme.primaryGreen,
-              label: '${_distanceKm.toInt()} km',
-              onChanged: (val) {
-                setState(() => _distanceKm = val);
-                _scheduleQuoteCalculation();
-              },
             ),
           ],
         ],
@@ -728,10 +1193,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ??
         ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ??
         0.0;
-    final rate = (pricingConfig['unit_rate'] ??
-            pricingConfig['per_km_rate'] ??
-            comp['rate']) as num? ??
-        0.0;
+    final unitRate = (pricingConfig['unit_rate'] as num?) ?? 0;
+    final perKmRate = (pricingConfig['per_km_rate'] as num?) ?? 0;
+    final num rate = (pType == 'distance_matrix' || pType == 'per_km')
+        ? (perKmRate > 0 ? perKmRate : ((comp['rate'] as num?) ?? 0))
+        : (unitRate > 0
+            ? unitRate
+            : (perKmRate > 0 ? perKmRate : ((comp['rate'] as num?) ?? 0)));
     final serviceRadius =
         (comp['service_radius_km'] as num?)?.toDouble() ?? 25.0;
 

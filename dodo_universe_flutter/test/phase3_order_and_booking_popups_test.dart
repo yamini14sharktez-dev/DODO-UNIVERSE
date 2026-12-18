@@ -139,6 +139,10 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 500));
 
+      // Advance from Step 1 (Quantity / Lot) to Step 2 (Delivery & Extras)
+      await tester.tap(find.text('Continue to Delivery & Extras • ₹1200'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+
       // Verify modes rendered cleanly without overflow
       expect(find.text('Transportation'), findsOneWidget);
       expect(find.text('Included in Price'), findsOneWidget);

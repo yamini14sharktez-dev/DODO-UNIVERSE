@@ -16,6 +16,7 @@ import 'vendor_listings_screen.dart';
 /// - Responsive grid of globally approved businesses filtered by selected address radius
 class VendorCatalogScreen extends StatefulWidget {
   final Map<String, dynamic>? initialCategory;
+  final bool scopeToInitialCategory;
   final String? initialQuery;
   final Map<String, dynamic>? selectedAddress;
   final List<Map<String, dynamic>> savedAddresses;
@@ -25,6 +26,7 @@ class VendorCatalogScreen extends StatefulWidget {
   const VendorCatalogScreen({
     super.key,
     this.initialCategory,
+    this.scopeToInitialCategory = false,
     this.initialQuery,
     this.selectedAddress,
     this.savedAddresses = const [],
@@ -242,11 +244,34 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
     _loadData(silent: true, reloadCategories: false);
   }
 
+  Map<String, dynamic>? get _scopedRootCategory {
+    if (!widget.scopeToInitialCategory || widget.initialCategory == null) {
+      return null;
+    }
+    final initId = widget.initialCategory!['id']?.toString() ?? '';
+    if (initId.isNotEmpty && _categories.isNotEmpty) {
+      final trail = _ancestorTrail(initId);
+      if (trail.isNotEmpty) return trail.first;
+    }
+    return widget.initialCategory;
+  }
+
+  String? get _scopedRootId {
+    final id = _scopedRootCategory?['id']?.toString();
+    return (id != null && id.isNotEmpty) ? id : null;
+  }
+
+  String get _scopedRootName =>
+      _scopedRootCategory?['name']?.toString() ??
+      widget.initialCategory?['name']?.toString() ??
+      'Service';
+
   void _clearAllFilters() {
     _searchCtrl.clear();
+    final scoped = _scopedRootCategory;
     setState(() {
-      _selectedCategoryId = null;
-      _selectedCategoryName = 'All Services';
+      _selectedCategoryId = scoped?['id']?.toString();
+      _selectedCategoryName = scoped?['name']?.toString() ?? 'All Services';
       _searchQuery = '';
       _pricePreset = 'all';
       _minPrice = null;
@@ -361,7 +386,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
         InkWell(
           onTap: () {
             if (checked) {
-              _selectCategory(null);
+              _selectCategory(_scopedRootCategory);
             } else {
               _selectCategory(cat);
             }
@@ -510,9 +535,9 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
           ),
           const Divider(color: AppTheme.borderSubtle),
           const SizedBox(height: 8),
-          const Text(
-            'Services',
-            style: TextStyle(
+          Text(
+            _scopedRootId != null ? '$_scopedRootName Categories' : 'Services',
+            style: const TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 13.5,
               color: AppTheme.textPrimary,
@@ -520,7 +545,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
           ),
           const SizedBox(height: 6),
           ..._buildCategoryTreeNodes(
-            parentId: null,
+            parentId: _scopedRootId,
             depth: 0,
             modalSetState: modalSetState,
             closeModalOnSelect: closeModalOnSelect,
@@ -591,41 +616,51 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  ActionChip(
-                    label: const Text('All Services'),
-                    onPressed: () => _selectCategory(null),
-                    backgroundColor: AppTheme.surfaceWhite,
-                    side: const BorderSide(color: AppTheme.borderSubtle),
-                    labelStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
+                  if (_scopedRootId == null) ...[
+                    ActionChip(
+                      label: const Text('All Services'),
+                      onPressed: () => _selectCategory(null),
+                      backgroundColor: AppTheme.surfaceWhite,
+                      side: const BorderSide(color: AppTheme.borderSubtle),
+                      labelStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary,
+                      ),
                     ),
-                  ),
-                  for (final node in trail) ...[
                     const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 4),
                       child: Icon(Icons.chevron_right_rounded,
                           size: 16, color: AppTheme.textMuted),
                     ),
+                  ],
+                  for (var idx = 0; idx < trail.length; idx++) ...[
+                    if (idx > 0)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4),
+                        child: Icon(Icons.chevron_right_rounded,
+                            size: 16, color: AppTheme.textMuted),
+                      ),
                     ActionChip(
-                      label: Text(node['name']?.toString() ?? 'Category'),
-                      onPressed: () => _selectCategory(node),
+                      label: Text(trail[idx]['name']?.toString() ?? 'Category'),
+                      onPressed: () => _selectCategory(trail[idx]),
                       backgroundColor:
-                          node['id']?.toString() == _selectedCategoryId
+                          trail[idx]['id']?.toString() == _selectedCategoryId
                               ? AppTheme.black
                               : AppTheme.surfaceWhite,
                       side: BorderSide(
-                        color: node['id']?.toString() == _selectedCategoryId
-                            ? AppTheme.black
-                            : AppTheme.borderSubtle,
+                        color:
+                            trail[idx]['id']?.toString() == _selectedCategoryId
+                                ? AppTheme.black
+                                : AppTheme.borderSubtle,
                       ),
                       labelStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: node['id']?.toString() == _selectedCategoryId
-                            ? AppTheme.white
-                            : AppTheme.textPrimary,
+                        color:
+                            trail[idx]['id']?.toString() == _selectedCategoryId
+                                ? AppTheme.white
+                                : AppTheme.textPrimary,
                       ),
                     ),
                   ],
@@ -942,8 +977,8 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                       children: [
                         Text(
                           _searchQuery.isNotEmpty
-                              ? 'Vendor Catalog  ›  "$_searchQuery"'
-                              : 'Vendor Catalog  ›  $_selectedCategoryName',
+                              ? 'Search: "$_searchQuery"'
+                              : _selectedCategoryName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

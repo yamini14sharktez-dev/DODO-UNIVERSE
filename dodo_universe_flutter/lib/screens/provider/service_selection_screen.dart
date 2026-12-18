@@ -9,6 +9,7 @@ import '../../core/widgets/category_visuals.dart';
 import 'dynamic_form_screen.dart';
 import 'vendor_listings_screen.dart';
 import 'vendor_orders_screen.dart';
+import 'widgets/suggest_category_dialog.dart';
 
 class ServiceSelectionScreen extends StatefulWidget {
   final Map<String, dynamic> globalRegistration;
@@ -147,6 +148,29 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
     return 'Verified Vendor';
   }
 
+  List<Map<String, dynamic>> _approvedServicesList() {
+    final approved = <Map<String, dynamic>>[];
+    for (final raw in _availableServices) {
+      if (raw is! Map) continue;
+      final map = Map<String, dynamic>.from(raw);
+      final id = map['id']?.toString() ?? '';
+      if (_applicationsByService[id]?['status']?.toString() == 'approved') {
+        approved.add(map);
+      }
+    }
+    return approved;
+  }
+
+  Future<void> _openCategoryRequests() async {
+    final approved = _approvedServicesList();
+    if (approved.isEmpty) return;
+    await showCategoryProposalsDialog(
+      context: context,
+      apiClient: _api,
+      approvedMainServices: approved,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vendorName = _resolveVendorDisplayName();
@@ -170,13 +194,52 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
                   isCompactViewport: isMobileViewport),
               SizedBox(height: isMobileViewport ? 14 : 18),
 
-              Text(
-                'Choose Categories You Want to Sell In',
-                style: TextStyle(
-                  fontSize: isMobileViewport ? 14.5 : 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textPrimary,
-                ),
+              Builder(
+                builder: (context) {
+                  final approvedCount = _approvedServicesList().length;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Choose Categories You Want to Sell In',
+                        style: TextStyle(
+                          fontSize: isMobileViewport ? 14.5 : 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      if (approvedCount > 0)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.infoBlue,
+                            side: const BorderSide(color: AppTheme.infoBorder),
+                            backgroundColor: AppTheme.infoBg,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 7,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(
+                            Icons.lightbulb_outline_rounded,
+                            size: 15,
+                          ),
+                          label: const Text(
+                            'Request Subcategory',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onPressed: _openCategoryRequests,
+                        ),
+                    ],
+                  );
+                },
               ),
               SizedBox(height: isMobileViewport ? 10 : 14),
 

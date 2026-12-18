@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"dodo-universe-backend/internal/models"
@@ -364,5 +366,80 @@ type PackageRepository interface {
 	GetIncidentSupportServicesForService(ctx context.Context, serviceID uuid.UUID) ([]*models.MainServiceIncidentMapping, error)
 	MapIncidentServiceToMainService(ctx context.Context, mapping *models.MainServiceIncidentMapping) error
 	RemoveIncidentServiceFromMainService(ctx context.Context, mainServiceID, incidentServiceID uuid.UUID) error
+}
+
+// ResolveActiveComponentsForCategory returns components mapped to the category or
+// its root Main Service, excluding any components disabled in category booking_rules.
+func ResolveActiveComponentsForCategory(ctx context.Context, store Store, categoryID uuid.UUID) ([]*models.ServiceComponentMapping, error) {
+	if store == nil || categoryID == uuid.Nil {
+		return nil, nil
+	}
+
+	excluded := make(map[string]bool)
+	var chainIDs []uuid.UUID
+	visited := make(map[uuid.UUID]bool)
+	currID := categoryID
+
+	for i := 0; i < 16 && currID != uuid.Nil && !visited[currID]; i++ {
+		visited[currID] = true
+		chainIDs = append(chainIDs, currID)
+
+		cat, err := store.Vendor().GetServiceCategoryByID(ctx, currID)
+		if err != nil || cat == nil {
+			break
+		}
+		if len(cat.BookingRules) > 0 {
+			var rules map[string]interface{}
+			if err := json.Unmarshal(cat.BookingRules, &rules); err == nil && rules != nil {
+				if rawExcl, ok := rules["excluded_component_ids"].([]interface{}); ok {
+					for _, v := range rawExcl {
+						if s := strings.TrimSpace(fmt.Sprint(v)); s != "" {
+							excluded[s] = true
+						}
+					}
+				}
+				if rawComps, ok := rules["service_components"].([]interface{}); ok {
+					for _, raw := range rawComps {
+						if m, ok := raw.(map[string]interface{}); ok {
+							if enabled, has := m["is_enabled"].(bool); has && !enabled {
+								if cid := strings.TrimSpace(fmt.Sprint(m["component_id"])); cid != "" {
+									excluded[cid] = true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if cat.ParentID == nil || *cat.ParentID == uuid.Nil {
+			break
+		}
+		currID = *cat.ParentID
+	}
+
+	mappings, err := store.Packages().ListComponentsForService(ctx, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	if len(mappings) == 0 && len(chainIDs) > 1 {
+		for _, ancID := range chainIDs[1:] {
+			ancMappings, ancErr := store.Packages().ListComponentsForService(ctx, ancID)
+			if ancErr == nil && len(ancMappings) > 0 {
+				mappings = ancMappings
+				break
+			}
+		}
+	}
+
+	if len(excluded) == 0 {
+		return mappings, nil
+	}
+	filtered := make([]*models.ServiceComponentMapping, 0, len(mappings))
+	for _, m := range mappings {
+		if m != nil && !excluded[m.ComponentID.String()] {
+			filtered = append(filtered, m)
+		}
+	}
+	return filtered, nil
 }
 

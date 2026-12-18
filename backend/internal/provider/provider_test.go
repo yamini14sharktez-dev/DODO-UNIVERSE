@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -1041,5 +1042,93 @@ func TestProvider_UpdateBusinessLocation(t *testing.T) {
 	}
 	if len(resp.Data.OperatingLocations) != 1 || resp.Data.OperatingLocations[0] != "Kukatpally" {
 		t.Fatalf("expected operating_locations=['Kukatpally'], got %v", resp.Data.OperatingLocations)
+	}
+}
+
+func TestProvider_ComponentInheritanceAndExclusion(t *testing.T) {
+	h, store, userID := setupProviderTest(t)
+	ctx := context.Background()
+
+	// Seed Main Service + Child Leaf Category
+	mainID := uuid.New()
+	childID := uuid.New()
+	if err := store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+		ID:           mainID,
+		Name:         "Construction",
+		Slug:         "construction-inherit-test",
+		CategoryType: "container",
+		IsActive:     true,
+	}); err != nil {
+		t.Fatalf("create main category: %v", err)
+	}
+
+	transportID := uuid.New()
+	unloadingID := uuid.New()
+	for _, c := range []*models.ServiceComponent{
+		{ID: transportID, ComponentKey: "transport", DisplayName: "Transport", PricingType: models.PricingTypeDistanceMatrix, IsActive: true},
+		{ID: unloadingID, ComponentKey: "unloading", DisplayName: "Unloading", PricingType: models.PricingTypeUnitMultiplier, IsActive: true},
+	} {
+		if err := store.Packages().CreateServiceComponent(ctx, c); err != nil {
+			t.Fatalf("create component: %v", err)
+		}
+		if err := store.Packages().MapComponentToService(ctx, &models.ServiceComponentMapping{
+			ID:                    uuid.New(),
+			MainServiceID:         mainID,
+			ComponentID:           c.ID,
+			AllowVendorInclusion:  true,
+			AllowVendorOptional:   true,
+			AllowCustomerArranged: true,
+			AllowExclusion:        true,
+		}); err != nil {
+			t.Fatalf("map component: %v", err)
+		}
+	}
+
+	// Child excludes Unloading via excluded_component_ids in booking_rules
+	if err := store.Admin().CreateCategory(ctx, &models.ServiceCategory{
+		ID:                    childID,
+		ParentID:              &mainID,
+		Name:                  "Design Consult",
+		Slug:                  "design-consult-inherit-test",
+		CategoryType:          "direct_order",
+		PermittedListingTypes: []string{"direct_order"},
+		AllowListings:         true,
+		BookingRules:          json.RawMessage(fmt.Sprintf(`{"excluded_component_ids":[%q]}`, unloadingID.String())),
+		IsActive:              true,
+	}); err != nil {
+		t.Fatalf("create child category: %v", err)
+	}
+
+	// Approve vendor so globalGate allows GET permitted-components
+	_ = store.Vendor().SubmitGlobalVendorRegistration(ctx, &models.GlobalVendorRegistration{
+		UserID:             userID,
+		LegalName:          "Test Co",
+		BusinessName:       "Test Co",
+		BusinessType:       "sole_proprietorship",
+		BusinessAddress:    json.RawMessage(`{"street":"Road 1","city":"Hyderabad","latitude":17.44,"longitude":78.34,"coverage_radius_km":10}`),
+		OperatingLocations: []string{"Hyderabad"},
+		ContactPhone:       "+919876543210",
+	})
+	reg, _ := store.Vendor().GetGlobalVendorRegistration(ctx, userID)
+	reg.Status = "approved"
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux, authMiddleware(userID, models.RoleProvider))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/vendor/services/"+childID.String()+"/permitted-components", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items []models.ServiceComponentMapping `json:"items"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if len(resp.Data.Items) != 1 || resp.Data.Items[0].ComponentID != transportID {
+		t.Fatalf("expected only Transport after child exclusion, got %+v", resp.Data.Items)
 	}
 }

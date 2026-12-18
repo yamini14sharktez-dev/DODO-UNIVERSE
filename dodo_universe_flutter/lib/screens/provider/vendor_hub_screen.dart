@@ -35,7 +35,36 @@ class _VendorHubScreenState extends State<VendorHubScreen>
     with AutoRefreshMixin<VendorHubScreen> {
   ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
-  // 0: Overview, 1: Orders, 2: My Items, 3: Categories, 4: Earnings
+  // 0: Overview, 1: Categories, 2: My Items, 3: Orders, 4: Earnings
+  static const List<({IconData icon, IconData activeIcon, String label})>
+      _navDestinations = [
+    (
+      icon: Icons.dashboard_outlined,
+      activeIcon: Icons.dashboard,
+      label: 'Overview',
+    ),
+    (
+      icon: Icons.verified_user_outlined,
+      activeIcon: Icons.verified_user,
+      label: 'Categories',
+    ),
+    (
+      icon: Icons.inventory_2_outlined,
+      activeIcon: Icons.inventory_2,
+      label: 'My Items',
+    ),
+    (
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long,
+      label: 'Orders',
+    ),
+    (
+      icon: Icons.account_balance_wallet_outlined,
+      activeIcon: Icons.account_balance_wallet,
+      label: 'Earnings',
+    ),
+  ];
+
   int _selectedIndex = 0;
   bool _isLoading = true;
   bool _hasLoadedOnce = false;
@@ -236,6 +265,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
+        centerTitle: false,
         backgroundColor: AppTheme.white,
         foregroundColor: AppTheme.textPrimary,
         iconTheme: const IconThemeData(color: AppTheme.textPrimary),
@@ -293,33 +323,13 @@ class _VendorHubScreenState extends State<VendorHubScreen>
               fontSize: 12.5,
             ),
             extended: true,
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard),
-                label: Text('Overview'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: Text('Orders'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.inventory_2_outlined),
-                selectedIcon: Icon(Icons.inventory_2),
-                label: Text('My Items'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.verified_user_outlined),
-                selectedIcon: Icon(Icons.verified_user),
-                label: Text('Categories'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: Icon(Icons.account_balance_wallet),
-                label: Text('Earnings'),
-              ),
-            ],
+            destinations: _navDestinations
+                .map((d) => NavigationRailDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.activeIcon),
+                      label: Text(d.label),
+                    ))
+                .toList(),
           ),
           const VerticalDivider(width: 1),
           Expanded(child: _buildActiveBody(legalName)),
@@ -353,35 +363,25 @@ class _VendorHubScreenState extends State<VendorHubScreen>
           setState(() => _selectedIndex = idx);
           if (idx == 0) _loadOverview();
         },
-        items: const [
-          BottomNavigationBarItem(
-              icon: Icon(Icons.dashboard_outlined),
-              activeIcon: Icon(Icons.dashboard),
-              label: 'Overview'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.receipt_long_outlined),
-              activeIcon: Icon(Icons.receipt_long),
-              label: 'Orders'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2_outlined),
-              activeIcon: Icon(Icons.inventory_2),
-              label: 'My Items'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.verified_user_outlined),
-              activeIcon: Icon(Icons.verified_user),
-              label: 'Categories'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              activeIcon: Icon(Icons.account_balance_wallet),
-              label: 'Earnings'),
-        ],
+        items: _navDestinations
+            .map((d) => BottomNavigationBarItem(
+                  icon: Icon(d.icon),
+                  activeIcon: Icon(d.activeIcon),
+                  label: d.label,
+                ))
+            .toList(),
       ),
     );
   }
 
   Widget _buildActiveBody(String legalName) {
     if (_selectedIndex == 1) {
-      return VendorOrdersScreen(
+      return ServiceSelectionScreen(
+        globalRegistration: _registration,
+        onStatusChanged: () {
+          widget.onStatusChanged();
+          _loadOverview();
+        },
         isEmbedded: true,
         apiClient: _api,
       );
@@ -393,12 +393,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
       );
     }
     if (_selectedIndex == 3) {
-      return ServiceSelectionScreen(
-        globalRegistration: _registration,
-        onStatusChanged: () {
-          widget.onStatusChanged();
-          _loadOverview();
-        },
+      return VendorOrdersScreen(
         isEmbedded: true,
         apiClient: _api,
       );
@@ -446,7 +441,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
       bannerSubtitle =
           'Apply for the categories you want to sell in so you can start adding products or services.';
       ctaLabel = 'Choose Categories';
-      ctaTab = 3;
+      ctaTab = 1;
     } else if (_needsActionListingsCount > 0) {
       bannerTitle = '$_needsActionListingsCount Item(s) Need Changes';
       bannerSubtitle =
@@ -464,7 +459,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
       bannerSubtitle =
           'You have $_pendingTradesCount category application(s) waiting for approval.';
       ctaLabel = 'View Categories';
-      ctaTab = 3;
+      ctaTab = 1;
     } else {
       bannerTitle = 'Welcome back, $legalName';
       bannerSubtitle =
@@ -485,7 +480,7 @@ class _VendorHubScreenState extends State<VendorHubScreen>
         icon: Icons.verified_outlined,
         color: AppTheme.infoBlue,
         bg: AppTheme.infoBg,
-        onTap: () => setState(() => _selectedIndex = 3),
+        onTap: () => setState(() => _selectedIndex = 1),
       ),
       (
         label: 'Live Items',

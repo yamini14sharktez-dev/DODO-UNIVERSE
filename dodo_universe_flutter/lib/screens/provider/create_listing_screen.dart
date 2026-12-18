@@ -6,6 +6,7 @@ import '../../../core/sync/data_sync_service.dart';
 import '../../../core/theme/app_theme.dart';
 import 'widgets/listing_image_uploader.dart';
 import 'widgets/listing_live_preview.dart';
+import 'widgets/suggest_category_dialog.dart';
 import 'widgets/vendor_category_manager_dialog.dart';
 
 class CreateListingScreen extends StatefulWidget {
@@ -43,12 +44,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   // Step 1: Basic Info & Catalogue Selection
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
+  final _brandCtrl = TextEditingController();
+  final _highlightsCtrl = TextEditingController();
+  String _dispatchTime = '1-2 days';
   final List<String> _images = [];
 
   Map<String, dynamic>? _selectedMainService;
   Map<String, dynamic>? _selectedSubcategoryNode;
   String? _selectedVendorCategoryId;
   List<Map<String, dynamic>> _vendorCategories = [];
+  bool _showExtraSpecs = false;
   String _selectedListingType = 'direct_order';
 
   // Step 2: Type-specific Fields
@@ -58,6 +63,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   final _unitCtrl = TextEditingController(text: 'piece');
   final _moqCtrl = TextEditingController(text: '1');
   final _maxOrderQtyCtrl = TextEditingController();
+  final _quantityPresetsCtrl = TextEditingController();
+  final _customLotInputCtrl = TextEditingController();
   final _stockCtrl = TextEditingController();
   bool _isAvailable = true;
 
@@ -163,11 +170,15 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   void dispose() {
     _titleCtrl.dispose();
     _descCtrl.dispose();
+    _brandCtrl.dispose();
+    _highlightsCtrl.dispose();
     _regularPriceCtrl.dispose();
     _discountValCtrl.dispose();
     _unitCtrl.dispose();
     _moqCtrl.dispose();
     _maxOrderQtyCtrl.dispose();
+    _quantityPresetsCtrl.dispose();
+    _customLotInputCtrl.dispose();
     _stockCtrl.dispose();
     _slotDurationCtrl.dispose();
     _bookingCapacityCtrl.dispose();
@@ -266,6 +277,25 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         if (rules['rental_rules'] != null) {
           _rentalRulesCtrl.text = rules['rental_rules'].toString();
         }
+        if (rules['quantity_presets'] is List) {
+          _quantityPresetsCtrl.text = (rules['quantity_presets'] as List)
+              .map((e) => e.toString())
+              .join(', ');
+        }
+        if (rules['brand'] != null) {
+          _brandCtrl.text = rules['brand'].toString();
+        }
+        if (rules['highlights'] != null) {
+          _highlightsCtrl.text = rules['highlights'].toString();
+        }
+        if (_brandCtrl.text.trim().isNotEmpty ||
+            _highlightsCtrl.text.trim().isNotEmpty) {
+          _showExtraSpecs = true;
+        }
+        if (rules['dispatch_time'] != null &&
+            rules['dispatch_time'].toString().isNotEmpty) {
+          _dispatchTime = rules['dispatch_time'].toString();
+        }
       }
     } else if (widget.initialVendorCategoryId != null &&
         widget.initialVendorCategoryId!.trim().isNotEmpty) {
@@ -302,8 +332,30 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (allowed.isNotEmpty && !allowed.contains(_selectedListingType)) {
         _selectedListingType = allowed.first;
       }
+      if (existing == null) {
+        _applyCategoryPresetDefaults(_selectedSubcategoryNode!);
+      }
       final initialCatId = _selectedSubcategoryNode!['id']?.toString() ?? '';
       _loadPermittedComponents(initialCatId, showSpinner: false);
+    }
+  }
+
+  void _applyCategoryPresetDefaults(Map<String, dynamic> node) {
+    final rules = node['booking_rules'];
+    if (rules is! Map) return;
+    if (_quantityPresetsCtrl.text.trim().isEmpty &&
+        rules['quantity_presets'] is List) {
+      _quantityPresetsCtrl.text = (rules['quantity_presets'] as List)
+          .map((e) => e.toString())
+          .join(', ');
+    }
+    if ((_moqCtrl.text.trim().isEmpty || _moqCtrl.text.trim() == '1') &&
+        rules['min_order_quantity'] != null) {
+      _moqCtrl.text = rules['min_order_quantity'].toString();
+    }
+    if (_maxOrderQtyCtrl.text.trim().isEmpty &&
+        rules['max_order_quantity'] != null) {
+      _maxOrderQtyCtrl.text = rules['max_order_quantity'].toString();
     }
   }
 
@@ -474,19 +526,18 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         final allowCust = m['allow_customer_arranged'] != false;
         final allowExcl = m['allow_exclusion'] != false && !isMandatory;
 
-        // Default: mandatory -> INCLUDED_IN_BASE; otherwise if vendor doesn't add it,
-        // default to CUSTOMER_ARRANGED (customer fills Admin form during booking) or NOT_OFFERED.
+        // Default: mandatory -> INCLUDED_IN_BASE; optional -> NOT_OFFERED (Not Available).
         String defaultMode = 'NOT_OFFERED';
         if (isMandatory && allowInc) {
           defaultMode = 'INCLUDED_IN_BASE';
-        } else if (allowCust) {
-          defaultMode = 'CUSTOMER_ARRANGED';
         } else if (allowExcl) {
           defaultMode = 'NOT_OFFERED';
         } else if (allowOpt) {
           defaultMode = 'OPTIONAL_ADDON';
         } else if (allowInc) {
           defaultMode = 'INCLUDED_IN_BASE';
+        } else if (allowCust) {
+          defaultMode = 'CUSTOMER_ARRANGED';
         }
 
         final saved = existingConfigured[compId];
@@ -619,12 +670,17 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final fee = double.tryParse(
               (st['base_fee_ctrl'] as TextEditingController).text.trim()) ??
           0.0;
+      final rate = double.tryParse(
+              (st['rate_ctrl'] as TextEditingController).text.trim()) ??
+          0.0;
       list.add({
         'name': comp['display_name']?.toString() ??
             comp['component_key']?.toString() ??
             'Component',
+        'pricing_type': comp['pricing_type']?.toString() ?? 'fixed_flat',
         'offering_mode': mode,
         'fee': fee,
+        'rate': rate,
       });
     }
     return list;
@@ -657,7 +713,23 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     try {
       final serviceRules = <String, dynamic>{
         'is_available': _isAvailable,
+        if (_brandCtrl.text.trim().isNotEmpty) 'brand': _brandCtrl.text.trim(),
+        if (_highlightsCtrl.text.trim().isNotEmpty)
+          'highlights': _highlightsCtrl.text.trim(),
+        'dispatch_time': _dispatchTime,
       };
+      if (_selectedListingType == 'direct_order' ||
+          _selectedListingType == 'product_installation') {
+        final parsedPresets = _quantityPresetsCtrl.text
+            .split(',')
+            .map((s) => num.tryParse(s.trim()))
+            .whereType<num>()
+            .where((n) => n > 0)
+            .toList();
+        if (parsedPresets.isNotEmpty) {
+          serviceRules['quantity_presets'] = parsedPresets;
+        }
+      }
       if (_selectedListingType == 'appointment_booking' ||
           _selectedListingType == 'product_installation') {
         serviceRules.addAll({
@@ -730,6 +802,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (listingId.isNotEmpty && _componentState.isNotEmpty) {
         final compPayloads = _componentState.entries.map((e) {
           final st = e.value;
+          final comp = st['component'] as Map<String, dynamic>? ?? const {};
+          final pType = comp['pricing_type']?.toString() ?? 'fixed_flat';
           final mode = st['offering_mode']?.toString() ?? 'NOT_OFFERED';
           final baseFee = double.tryParse(
                   (st['base_fee_ctrl'] as TextEditingController).text.trim()) ??
@@ -753,7 +827,14 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             'provision_mode': provMode,
             'pricing_config': {
               'base_fee': mode == 'OPTIONAL_ADDON' ? baseFee : 0.0,
-              'per_km_rate': mode == 'OPTIONAL_ADDON' ? rate : 0.0,
+              'per_km_rate':
+                  (mode == 'OPTIONAL_ADDON' && pType == 'distance_matrix')
+                      ? rate
+                      : 0.0,
+              'unit_rate': (mode == 'OPTIONAL_ADDON' &&
+                      (pType == 'unit_multiplier' || pType == 'tiered_slab'))
+                  ? rate
+                  : 0.0,
             },
             'service_radius_km': radius,
           };
@@ -1115,347 +1196,782 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     );
   }
 
+  InputDecoration _modernDecoration({
+    required String labelText,
+    String? hintText,
+    String? helperText,
+    Widget? prefixIcon,
+    Color fillColor = AppTheme.backgroundLight,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      helperText: helperText,
+      prefixIcon: prefixIcon,
+      filled: true,
+      fillColor: fillColor,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      floatingLabelStyle: const TextStyle(
+        fontSize: 12.5,
+        height: 1.25,
+        fontWeight: FontWeight.w600,
+        color: AppTheme.textSecondary,
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppTheme.borderSubtle),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppTheme.borderSubtle),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: AppTheme.infoBlue, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _stepSectionCard({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    String? subtitle,
+    required Widget child,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 18, color: iconColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openUnifiedCategoryPicker() async {
+    final sources = widget.lockedMainService != null
+        ? <Map<String, dynamic>>[widget.lockedMainService!]
+        : widget.approvedMainServices;
+    if (sources.isEmpty) return;
+
+    final picked = await showDialog<({String mainServiceId, String nodeId})>(
+      context: context,
+      builder: (_) => _ServiceCategoryTreePickerDialog(
+        apiClient: _api,
+        mainServices: sources,
+        selectedMainServiceId: _selectedMainService?['id']?.toString(),
+        selectedId: _selectedSubcategoryNode?['id']?.toString(),
+        permittedTypesForNode: _permittedTypesForNode,
+      ),
+    );
+    if (picked == null) return;
+
+    Map<String, dynamic> match =
+        Map<String, dynamic>.from(_selectedMainService ?? sources.first);
+    for (final item in sources) {
+      if (item['id']?.toString() == picked.mainServiceId) {
+        match = Map<String, dynamic>.from(item);
+        break;
+      }
+    }
+    final changedMain =
+        match['id']?.toString() != _selectedMainService?['id']?.toString();
+    final eligibleNodes = _collectEligibleNodes(match);
+    setState(() {
+      _selectedMainService = match;
+      if (changedMain) {
+        _selectedVendorCategoryId = null;
+      }
+    });
+    _selectSubcategoryById(picked.nodeId, eligibleNodes);
+  }
+
   Widget _buildStep1BasicAndType() {
-    final eligibleNodes = _selectedMainService != null
-        ? _collectEligibleNodes(_selectedMainService!)
-        : <Map<String, dynamic>>[];
     final permittedTypes = _selectedSubcategoryNode != null
         ? _permittedTypesForNode(_selectedSubcategoryNode!)
         : <String>[];
+    final mainName = _selectedMainService?['name']?.toString().trim() ?? '';
+    final subPath =
+        _selectedSubcategoryNode?['display_path']?.toString().trim() ??
+            _selectedSubcategoryNode?['name']?.toString().trim() ??
+            '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Basic Details',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _titleCtrl,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            labelText: 'Item Name *',
-            hintText: 'e.g. Red Clay Bricks or Home Cleaning',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 14),
-        DropdownButtonFormField<String>(
-          initialValue: _selectedMainService?['id']?.toString(),
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Main Service *',
-            border: OutlineInputBorder(),
-          ),
-          items: widget.approvedMainServices
-              .map((ms) => DropdownMenuItem<String>(
-                    value: ms['id']?.toString(),
-                    child: Text(ms['name']?.toString() ?? 'Service'),
-                  ))
-              .toList(),
-          onChanged: widget.lockedMainService != null
-              ? null
-              : (val) {
-                  if (val == null) return;
-                  final match = widget.approvedMainServices
-                      .firstWhere((m) => m['id']?.toString() == val);
-                  final subLeaves = _collectEligibleNodes(match);
-                  setState(() {
-                    _selectedMainService = match;
-                    _selectedVendorCategoryId = null;
-                    _selectedSubcategoryNode =
-                        subLeaves.isNotEmpty ? subLeaves.first : null;
-                    if (_selectedSubcategoryNode != null) {
-                      final allowed =
-                          _permittedTypesForNode(_selectedSubcategoryNode!);
-                      if (allowed.isNotEmpty) {
-                        _selectedListingType = allowed.first;
-                      }
-                    }
-                  });
-                  if (_selectedSubcategoryNode != null) {
-                    _loadPermittedComponents(
-                        _selectedSubcategoryNode!['id']?.toString() ?? '');
-                  }
-                },
-        ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: _selectedSubcategoryNode?['id']?.toString(),
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Product or Service Type *',
-                  border: OutlineInputBorder(),
-                ),
-                items: eligibleNodes
-                    .map((n) => DropdownMenuItem<String>(
-                          value: n['id']?.toString(),
-                          child: Text(
-                            n['display_path']?.toString() ??
-                                n['name']?.toString() ??
-                                'Node',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (val) => _selectSubcategoryById(val, eligibleNodes),
-              ),
-            ),
-            if (_selectedMainService != null && eligibleNodes.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 54,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.textPrimary,
-                    side: const BorderSide(color: AppTheme.borderSubtle),
-                    backgroundColor: AppTheme.surfaceMuted,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.account_tree_outlined,
-                      size: 18, color: AppTheme.infoBlue),
-                  label: const Text('Browse'),
-                  onPressed: () async {
-                    final pickedId = await showDialog<String>(
-                      context: context,
-                      builder: (_) => _ServiceCategoryTreePickerDialog(
-                        mainService: _selectedMainService!,
-                        selectedId: _selectedSubcategoryNode?['id']?.toString(),
-                        permittedTypesForNode: _permittedTypesForNode,
-                      ),
-                    );
-                    if (pickedId != null) {
-                      _selectSubcategoryById(pickedId, eligibleNodes);
-                    }
-                  },
+        _stepSectionCard(
+          icon: Icons.category_outlined,
+          iconColor: AppTheme.infoBlue,
+          iconBg: AppTheme.infoBg,
+          title: 'Item Name & Category',
+          subtitle: 'Help customers find your product or service quickly',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _titleCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: _modernDecoration(
+                  labelText: 'Item / Variant Name *',
+                  hintText:
+                      'e.g. Premium Burnt Clay Bricks, Normal Grade B Bricks',
+                  prefixIcon: const Icon(Icons.sell_outlined,
+                      size: 18, color: AppTheme.textSecondary),
                 ),
               ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 14),
-        Builder(
-          builder: (context) {
-            final mainId = _selectedMainService?['id']?.toString() ?? '';
-            final groupOptions = buildVendorCategoryOptions(
-              _vendorCategories,
-              mainServiceId: mainId.isNotEmpty ? mainId : null,
-            )
-                .where((o) => o.isActive || o.id == _selectedVendorCategoryId)
-                .toList();
-            final validSelected = _selectedVendorCategoryId != null &&
-                    groupOptions.any((o) => o.id == _selectedVendorCategoryId)
-                ? _selectedVendorCategoryId
-                : null;
-            return Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceMuted,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.borderSubtle),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Optional: group items into your own shop shelves (e.g. Best Sellers). Customers still find items under Main Service above.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textSecondary,
-                      height: 1.35,
-                    ),
+              const SizedBox(height: 14),
+              InkWell(
+                onTap: _openUnifiedCategoryPicker,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceMuted,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.borderSubtle),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.infoBg,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.account_tree_outlined,
+                            size: 18, color: AppTheme.infoBlue),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: DropdownButtonFormField<String?>(
-                          key: ValueKey('vc_${mainId}_${groupOptions.length}'),
-                          initialValue: validSelected,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Store Folder (Optional)',
-                            hintText: 'Group into your own shop shelf',
-                            filled: true,
-                            fillColor: AppTheme.white,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('No folder (show in main shop)'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Category / Service Type *',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textSecondary,
+                              ),
                             ),
-                            ...groupOptions
-                                .map((opt) => DropdownMenuItem<String?>(
-                                      value: opt.id,
-                                      child: Text(
-                                        opt.path,
-                                        overflow: TextOverflow.ellipsis,
+                            const SizedBox(height: 3),
+                            if (mainName.isNotEmpty)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.white,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color: AppTheme.borderSubtle),
+                                    ),
+                                    child: Text(
+                                      mainName,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.infoBlue,
                                       ),
-                                    )),
+                                    ),
+                                  ),
+                                  Text(
+                                    subPath.isNotEmpty
+                                        ? subPath
+                                        : 'Tap Change to pick item type',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: subPath.isNotEmpty
+                                          ? AppTheme.textPrimary
+                                          : AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              const Text(
+                                'Tap to select a category or service',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
                           ],
-                          onChanged: (val) =>
-                              setState(() => _selectedVendorCategoryId = val),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      SizedBox(
-                        height: 54,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.textPrimary,
-                            side:
-                                const BorderSide(color: AppTheme.borderSubtle),
-                            backgroundColor: AppTheme.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                      TextButton.icon(
+                        onPressed: _openUnifiedCategoryPicker,
+                        icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                        label: const Text('Change'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.infoBlue,
+                          backgroundColor: AppTheme.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            side: const BorderSide(color: AppTheme.infoBorder),
                           ),
-                          icon: const Icon(Icons.folder_outlined,
-                              size: 18, color: AppTheme.warningAmber),
-                          label: const Text('Folders'),
-                          onPressed: () async {
-                            await showDialog(
-                              context: context,
-                              builder: (_) => VendorCategoryManagerDialog(
-                                apiClient: _api,
-                                approvedMainServices:
-                                    widget.approvedMainServices,
-                                lockedMainService: _selectedMainService,
-                                listings: const [],
-                              ),
-                            );
-                            await _loadVendorCategories();
-                          },
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        if (permittedTypes.isEmpty)
-          const Text('No selling types available for this sub-category.',
-              style: TextStyle(color: AppTheme.errorRed, fontSize: 12))
-        else if (permittedTypes.length == 1) ...[
-          Builder(
-            builder: (_) {
-              final meta = _typeMeta(permittedTypes.first);
-              final accent = meta['color'] as Color;
-              final bg = meta['bg'] as Color;
-              final border = meta['border'] as Color;
-              return Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: border),
                 ),
-                child: Row(
+              ),
+              if ((widget.lockedMainService != null ||
+                  widget.approvedMainServices.isNotEmpty)) ...[
+                const SizedBox(height: 6),
+                Row(
                   children: [
-                    Icon(meta['icon'] as IconData, color: accent, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
+                    const Expanded(
                       child: Text(
-                        'Selling Type: ${meta['label']} — ${meta['desc']}',
+                        'Put grades (Premium, Normal) in the name above. Missing type?',
                         style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: accent,
+                          fontSize: 11.5,
+                          color: AppTheme.textSecondary,
                         ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        final sources = widget.lockedMainService != null
+                            ? <Map<String, dynamic>>[widget.lockedMainService!]
+                            : widget.approvedMainServices;
+                        showSuggestCategoryDialog(
+                          context: context,
+                          apiClient: _api,
+                          approvedMainServices: sources,
+                          initialMainServiceId:
+                              _selectedMainService?['id']?.toString(),
+                          initialParentCategoryId:
+                              _selectedSubcategoryNode?['parent_id']?.toString(),
+                        );
+                      },
+                      icon:
+                          const Icon(Icons.lightbulb_outline_rounded, size: 14),
+                      label: const Text(
+                        'Request Admin',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.infoBlue,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
                   ],
                 ),
-              );
-            },
+              ],
+            ],
           ),
-        ] else ...[
-          const Text('Selling Type *',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: permittedTypes.map((typeKey) {
-              final meta = _typeMeta(typeKey);
-              final selected = _selectedListingType == typeKey;
-              final accent = meta['color'] as Color;
-              final bg = meta['bg'] as Color;
-              return InkWell(
-                onTap: () => setState(() => _selectedListingType = typeKey),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: 170,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: selected ? bg : AppTheme.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: selected ? accent : AppTheme.borderSubtle,
-                      width: selected ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: selected ? AppTheme.white : bg,
-                          borderRadius: BorderRadius.circular(8),
+        ),
+        if (permittedTypes.length != 1) ...[
+          const SizedBox(height: 14),
+          _stepSectionCard(
+            icon: Icons.storefront_outlined,
+            iconColor: AppTheme.successGreen,
+            iconBg: AppTheme.successBg,
+            title: 'How You Sell This',
+            subtitle: 'Choose whether customers buy by quantity or book a slot',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (permittedTypes.isEmpty)
+                  const Text(
+                      'No selling types available for this sub-category.',
+                      style: TextStyle(color: AppTheme.errorRed, fontSize: 12))
+                else ...[
+                  const Text('Selling Type *',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: permittedTypes.map((typeKey) {
+                      final meta = _typeMeta(typeKey);
+                      final selected = _selectedListingType == typeKey;
+                      final accent = meta['color'] as Color;
+                      final bg = meta['bg'] as Color;
+                      return InkWell(
+                        onTap: () =>
+                            setState(() => _selectedListingType = typeKey),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          width: 170,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: selected ? bg : AppTheme.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selected ? accent : AppTheme.borderSubtle,
+                              width: selected ? 1.5 : 1.0,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: selected ? AppTheme.white : bg,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(meta['icon'] as IconData,
+                                        color: accent, size: 18),
+                                  ),
+                                  if (selected)
+                                    Icon(Icons.check_circle,
+                                        size: 16, color: accent),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                meta['label'] as String,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12.5,
+                                    color:
+                                        selected ? accent : AppTheme.textPrimary),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(meta['desc'] as String,
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.textSecondary)),
+                            ],
+                          ),
                         ),
-                        child: Icon(meta['icon'] as IconData,
-                            color: accent, size: 18),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        meta['label'] as String,
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12.5,
-                            color: selected ? accent : AppTheme.textPrimary),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(meta['desc'] as String,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.textSecondary)),
-                    ],
+                      );
+                    }).toList(),
                   ),
-                ),
-              );
-            }).toList(),
+                ],
+              ],
+            ),
           ),
         ],
-        const SizedBox(height: 16),
-        TextField(
-          controller: _descCtrl,
-          maxLines: 3,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            labelText: 'Description',
-            border: OutlineInputBorder(),
+        const SizedBox(height: 14),
+        _stepSectionCard(
+          icon: Icons.auto_awesome_outlined,
+          iconColor: AppTheme.purpleAccent,
+          iconBg: AppTheme.purpleBg,
+          title: 'Description & Photos',
+          subtitle:
+              'Show clear photos and details so customers trust your listing',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _descCtrl,
+                maxLines: 3,
+                onChanged: (_) => setState(() {}),
+                decoration: _modernDecoration(
+                  labelText: 'Description',
+                  hintText:
+                      'Describe material quality, size, usage, or what is included...',
+                ),
+              ),
+              const SizedBox(height: 14),
+              ListingImageUploader(
+                apiClient: _api,
+                images: _images,
+                onImagesChanged: (updated) {
+                  setState(() {
+                    _images
+                      ..clear()
+                      ..addAll(updated);
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Column(
+                  children: [
+                    InkWell(
+                      onTap: () =>
+                          setState(() => _showExtraSpecs = !_showExtraSpecs),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.tune_rounded,
+                                size: 17, color: AppTheme.purpleAccent),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Brand, Dispatch Time & Key Specs (Optional)',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              _showExtraSpecs
+                                  ? Icons.expand_less
+                                  : Icons.expand_more,
+                              size: 20,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_showExtraSpecs) ...[
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          children: [
+                            ResponsiveRowColumn(
+                              spacing: 12,
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _brandCtrl,
+                                    decoration: _modernDecoration(
+                                      labelText: 'Brand / Make (Optional)',
+                                      hintText:
+                                          'e.g. Ultratech, Tata, Own Kiln',
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: const [
+                                      'Same day',
+                                      '1-2 days',
+                                      '3-5 days',
+                                      'Scheduled'
+                                    ].contains(_dispatchTime)
+                                        ? _dispatchTime
+                                        : '1-2 days',
+                                    isExpanded: true,
+                                    decoration: _modernDecoration(
+                                      labelText: 'Dispatch / Turnaround',
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: 'Same day',
+                                          child: Text('Same Day')),
+                                      DropdownMenuItem(
+                                          value: '1-2 days',
+                                          child: Text('1–2 Days')),
+                                      DropdownMenuItem(
+                                          value: '3-5 days',
+                                          child: Text('3–5 Days')),
+                                      DropdownMenuItem(
+                                          value: 'Scheduled',
+                                          child: Text('Scheduled / Custom')),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setState(() => _dispatchTime = v);
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _highlightsCtrl,
+                              decoration: _modernDecoration(
+                                labelText: 'Key Highlights / Specs (Optional)',
+                                hintText:
+                                    'e.g. Grade A • 9x4x3 inch • Kiln Fired',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 14),
-        ListingImageUploader(
-          apiClient: _api,
-          images: _images,
-          onImagesChanged: (updated) {
-            setState(() {
-              _images
-                ..clear()
-                ..addAll(updated);
-            });
-          },
-        ),
       ],
+    );
+  }
+
+  List<int> _parsedLotPresets() {
+    final seen = <int>{};
+    final result = <int>[];
+    for (final part in _quantityPresetsCtrl.text.split(',')) {
+      final parsed = num.tryParse(part.trim())?.toInt();
+      if (parsed != null && parsed > 0 && seen.add(parsed)) {
+        result.add(parsed);
+      }
+    }
+    return result;
+  }
+
+  void _setLotPresets(List<int> nextLots) {
+    final sorted = nextLots.where((n) => n > 0).toSet().toList()..sort();
+    setState(() {
+      _quantityPresetsCtrl.text = sorted.join(', ');
+    });
+  }
+
+  void _addCustomLotFromInput() {
+    final parsed = num.tryParse(_customLotInputCtrl.text.trim())?.toInt();
+    if (parsed == null || parsed <= 0) return;
+    final next = _parsedLotPresets();
+    if (!next.contains(parsed)) {
+      next.add(parsed);
+    }
+    _customLotInputCtrl.clear();
+    _setLotPresets(next);
+  }
+
+  /// Interactive lot size builder so vendors can toggle or add customer lot
+  /// presets cleanly without typing comma-separated numbers.
+  Widget _buildVendorLotBuilder(String unitLabel) {
+    final lots = _parsedLotPresets();
+    const commonLots = [100, 250, 500, 1000, 2000, 5000];
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Customer Lot Sizes (Optional)',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Customers pick one of these radio options (+ Custom) when ordering',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Text(
+                  lots.isEmpty
+                      ? 'Optional'
+                      : '${lots.length} ${lots.length == 1 ? 'lot' : 'lots'}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryGreenDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (lots.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: lots.map((qty) {
+                return InputChip(
+                  label: Text('$qty $unitLabel'),
+                  backgroundColor: AppTheme.white,
+                  side: const BorderSide(color: AppTheme.primaryGreen),
+                  labelStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primaryGreenDark,
+                  ),
+                  deleteIcon: const Icon(Icons.close, size: 15),
+                  deleteIconColor: AppTheme.textSecondary,
+                  deleteButtonTooltipMessage: 'Remove lot $qty',
+                  onDeleted: () {
+                    final updated = lots.where((v) => v != qty).toList();
+                    _setLotPresets(updated);
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customLotInputCtrl,
+                  keyboardType: TextInputType.number,
+                  onSubmitted: (_) => _addCustomLotFromInput(),
+                  decoration: _modernDecoration(
+                    labelText: 'Add Lot Size ($unitLabel)',
+                    hintText: 'e.g. 1500',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.black,
+                    foregroundColor: AppTheme.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: _addCustomLotFromInput,
+                  icon: const Icon(Icons.add, size: 17),
+                  label: const Text('Add Lot',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Quick pick:',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              ...commonLots.map((preset) {
+                final active = lots.contains(preset);
+                return FilterChip(
+                  label: Text('+ $preset'),
+                  selected: active,
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: AppTheme.white,
+                  selectedColor: AppTheme.successBg,
+                  checkmarkColor: AppTheme.primaryGreenDark,
+                  side: BorderSide(
+                    color:
+                        active ? AppTheme.primaryGreen : AppTheme.borderSubtle,
+                  ),
+                  labelStyle: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: active
+                        ? AppTheme.primaryGreenDark
+                        : AppTheme.textPrimary,
+                  ),
+                  onSelected: (sel) {
+                    final next = List<int>.from(lots);
+                    if (sel) {
+                      if (!next.contains(preset)) next.add(preset);
+                    } else {
+                      next.remove(preset);
+                    }
+                    _setLotPresets(next);
+                  },
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1559,8 +2075,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   controller: _moqCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                      labelText: 'Minimum Order', border: OutlineInputBorder()),
+                  decoration: _modernDecoration(labelText: 'Minimum Order'),
+                ),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _maxOrderQtyCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration:
+                      _modernDecoration(labelText: 'Max Order (Optional)'),
                 ),
               ),
               Expanded(
@@ -1568,13 +2092,13 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   controller: _stockCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                      labelText: 'Stock Available',
-                      border: OutlineInputBorder()),
+                  decoration: _modernDecoration(labelText: 'Stock Available'),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          _buildVendorLotBuilder(unitLabel),
         ] else if (_selectedListingType == 'appointment_booking') ...[
           ResponsiveRowColumn(
             spacing: 12,
@@ -1805,8 +2329,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           final isMandatory = mapping['is_mandatory'] == true;
           final allowInc = mapping['allow_vendor_inclusion'] != false;
           final allowOpt = mapping['allow_vendor_optional'] != false;
-          final allowCust = mapping['allow_customer_arranged'] != false;
           final allowExcl = mapping['allow_exclusion'] != false && !isMandatory;
+          final allowCust = mapping['allow_customer_arranged'] != false &&
+              (isMandatory || !allowExcl || mode == 'CUSTOMER_ARRANGED');
 
           String helperText;
           if (mode == 'INCLUDED_IN_BASE') {
@@ -1845,6 +2370,31 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 14)),
                     ),
+                    if ((comp['pricing_type']?.toString() ?? '').isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceMuted,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.borderSubtle),
+                        ),
+                        child: Text(
+                          switch (comp['pricing_type']?.toString()) {
+                            'distance_matrix' => 'Per KM',
+                            'unit_multiplier' => 'Per Unit',
+                            'tiered_slab' => 'Tiered',
+                            'custom_quote' => 'Custom Quote',
+                            _ => 'Flat Fee',
+                          },
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ),
                     if (isMandatory)
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -1921,17 +2471,50 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 if (mode == 'OPTIONAL_ADDON' &&
                     priceControl == 'VENDOR_CONFIGURED') ...[
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: st['base_fee_ctrl'] as TextEditingController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Extra Charge (₹)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
+                  Builder(builder: (_) {
+                    final pType =
+                        comp['pricing_type']?.toString() ?? 'fixed_flat';
+                    final showVariableRate = pType == 'distance_matrix' ||
+                        pType == 'unit_multiplier' ||
+                        pType == 'tiered_slab';
+                    final baseField = TextField(
+                      controller: st['base_fee_ctrl'] as TextEditingController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: showVariableRate
+                            ? 'Base Fee (₹, optional)'
+                            : 'Extra Charge (₹)',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    );
+                    if (!showVariableRate) return baseField;
+                    final rateLabel = pType == 'distance_matrix'
+                        ? 'Per KM Rate (₹)'
+                        : 'Per Unit Rate (₹)';
+                    return ResponsiveRowColumn(
+                      spacing: 10,
+                      children: [
+                        Expanded(child: baseField),
+                        Expanded(
+                          child: TextField(
+                            controller:
+                                st['rate_ctrl'] as TextEditingController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              labelText: rateLabel,
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
                 ],
               ],
             ),
@@ -1961,14 +2544,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final mode = c['offering_mode']?.toString() ?? 'NOT_OFFERED';
       if (mode == 'NOT_OFFERED') continue;
       final name = c['name']?.toString() ?? 'Extra';
-      final fee = (c['fee'] as num?)?.toDouble() ?? 0.0;
-      final modeLabel = switch (mode) {
-        'INCLUDED_IN_BASE' => 'Included in Price',
-        'OPTIONAL_ADDON' =>
-          fee > 0 ? '+₹${fee.toStringAsFixed(0)}' : 'Extra Charge (₹0)',
-        'CUSTOMER_ARRANGED' => 'Customer Arranges',
-        _ => 'Not Available',
-      };
+      final modeLabel = ListingLivePreviewPanel.formatAddonSummary(c);
       activeParts.add('$name ($modeLabel)');
     }
     if (activeParts.isEmpty) return 'None selected';
@@ -2063,6 +2639,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (allowed.isNotEmpty && !allowed.contains(_selectedListingType)) {
         _selectedListingType = allowed.first;
       }
+      if (widget.existingListing == null) {
+        _applyCategoryPresetDefaults(match);
+      }
     });
     _loadPermittedComponents(val);
   }
@@ -2100,12 +2679,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 }
 
 class _ServiceCategoryTreePickerDialog extends StatefulWidget {
-  final Map<String, dynamic> mainService;
+  final ApiClient apiClient;
+  final List<Map<String, dynamic>> mainServices;
+  final String? selectedMainServiceId;
   final String? selectedId;
   final List<String> Function(Map<String, dynamic> node) permittedTypesForNode;
 
   const _ServiceCategoryTreePickerDialog({
-    required this.mainService,
+    required this.apiClient,
+    required this.mainServices,
+    required this.selectedMainServiceId,
     required this.selectedId,
     required this.permittedTypesForNode,
   });
@@ -2155,7 +2738,9 @@ class _ServiceCategoryTreePickerDialogState
       }
     }
 
-    walk(widget.mainService, 0, const []);
+    for (final ms in widget.mainServices) {
+      walk(ms, 0, const []);
+    }
   }
 
   bool _isSelectable(Map<String, dynamic> node) {
@@ -2184,7 +2769,8 @@ class _ServiceCategoryTreePickerDialogState
     return false;
   }
 
-  List<Widget> _buildTreeRows(Map<String, dynamic> node, int depth) {
+  List<Widget> _buildTreeRows(
+      Map<String, dynamic> node, int depth, String mainServiceId) {
     if (node['is_active'] == false) return const [];
     final q = _query.trim().toLowerCase();
     if (!_subtreeHasSelectableOrMatch(node, q)) return const [];
@@ -2209,7 +2795,8 @@ class _ServiceCategoryTreePickerDialogState
         borderRadius: BorderRadius.circular(8),
         onTap: () {
           if (selectable && id.isNotEmpty) {
-            Navigator.of(context).pop(id);
+            Navigator.of(context)
+                .pop((mainServiceId: mainServiceId, nodeId: id));
           } else if (hasChildren && id.isNotEmpty) {
             setState(() {
               if (_expandedIds.contains(id)) {
@@ -2316,7 +2903,7 @@ class _ServiceCategoryTreePickerDialogState
 
     if (hasChildren && isExpanded) {
       for (final c in children) {
-        widgets.addAll(_buildTreeRows(c, depth + 1));
+        widgets.addAll(_buildTreeRows(c, depth + 1, mainServiceId));
       }
     }
     return widgets;
@@ -2324,22 +2911,64 @@ class _ServiceCategoryTreePickerDialogState
 
   @override
   Widget build(BuildContext context) {
-    final mainName = widget.mainService['name']?.toString() ?? 'Service';
-    final topChildren = (widget.mainService['children'] is List)
-        ? (widget.mainService['children'] as List)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList()
-        : <Map<String, dynamic>>[];
-
+    final singleMode = widget.mainServices.length == 1;
     final rows = <Widget>[];
-    if (_isSelectable(widget.mainService)) {
-      rows.addAll(_buildTreeRows(widget.mainService, 0));
-    } else {
-      for (final c in topChildren) {
-        rows.addAll(_buildTreeRows(c, 0));
+    for (final ms in widget.mainServices) {
+      final msId = ms['id']?.toString() ?? '';
+      final msName = ms['name']?.toString() ?? 'Service';
+      if (!singleMode &&
+          !_subtreeHasSelectableOrMatch(ms, _query.trim().toLowerCase())) {
+        continue;
+      }
+      if (!singleMode) {
+        rows.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.layers_outlined,
+                  size: 15,
+                  color: msId == widget.selectedMainServiceId
+                      ? AppTheme.infoBlue
+                      : AppTheme.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  msName.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: msId == widget.selectedMainServiceId
+                        ? AppTheme.infoBlue
+                        : AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      final topChildren = (ms['children'] is List)
+          ? (ms['children'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+
+      if (_isSelectable(ms)) {
+        rows.addAll(_buildTreeRows(ms, 0, msId));
+      } else {
+        for (final c in topChildren) {
+          rows.addAll(_buildTreeRows(c, 0, msId));
+        }
       }
     }
+
+    final titleText = singleMode
+        ? 'Choose ${widget.mainServices.first['name']?.toString() ?? 'Service'} Type'
+        : 'Choose Category / Service Type';
 
     return Dialog(
       backgroundColor: AppTheme.white,
@@ -2359,7 +2988,7 @@ class _ServiceCategoryTreePickerDialogState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Choose $mainName Type',
+                      titleText,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -2406,6 +3035,49 @@ class _ServiceCategoryTreePickerDialogState
                         shrinkWrap: true,
                         children: rows,
                       ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceMuted,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Can\'t find your subcategory or item?',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () async {
+                        await showSuggestCategoryDialog(
+                          context: context,
+                          apiClient: widget.apiClient,
+                          approvedMainServices: widget.mainServices,
+                          initialMainServiceId: widget.selectedMainServiceId,
+                        );
+                      },
+                      icon:
+                          const Icon(Icons.lightbulb_outline_rounded, size: 16),
+                      label: const Text('Request New'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.infoBlue,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
