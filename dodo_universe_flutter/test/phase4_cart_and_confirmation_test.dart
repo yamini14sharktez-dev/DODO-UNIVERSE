@@ -169,7 +169,8 @@ void main() {
       // Cart body is NOT covered by bottomNavigationBar
       expect(find.text('Deliver to · Site A'), findsOneWidget);
       expect(find.text('Premium Red Clay Bricks'), findsOneWidget);
-      expect(find.text('• Loading Services: Self-Arranged (₹0)'), findsOneWidget);
+      expect(
+          find.text('• Loading Services: Self-Arranged (₹0)'), findsOneWidget);
       expect(find.text('• Service: Self-Arranged (₹0)'), findsNothing);
       // Duplicate Delivery Address TextField is gone
       expect(

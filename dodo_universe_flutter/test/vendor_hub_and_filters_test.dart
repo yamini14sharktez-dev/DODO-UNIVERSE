@@ -688,7 +688,11 @@ void main() {
             currentStock = (decoded['available_stock'] as num).toDouble();
           }
           return http.Response(
-              jsonEncode({'success': true, 'data': {'id': 'l-live'}}), 200);
+              jsonEncode({
+                'success': true,
+                'data': {'id': 'l-live'}
+              }),
+              200);
         }
         if (path.endsWith('/api/v1/vendor/listings/update-requests') ||
             path.endsWith('/api/v1/vendor/categories')) {

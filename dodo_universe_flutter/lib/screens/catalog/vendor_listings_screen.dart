@@ -255,11 +255,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final isWide = MediaQuery.sizeOf(context).width >= 700;
 
     final vendorDist = (_vendor['distance_km'] as num?)?.toDouble();
-    final sheetListing = (vendorDist != null &&
-            vendorDist > 0 &&
-            listing['distance_km'] == null)
-        ? <String, dynamic>{...listing, 'distance_km': vendorDist}
-        : listing;
+    final sheetListing =
+        (vendorDist != null && vendorDist > 0 && listing['distance_km'] == null)
+            ? <String, dynamic>{...listing, 'distance_km': vendorDist}
+            : listing;
 
     final sheetContent = isService
         ? ServiceBookingSheet(

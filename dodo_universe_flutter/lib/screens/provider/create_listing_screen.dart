@@ -1501,7 +1501,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                           initialMainServiceId:
                               _selectedMainService?['id']?.toString(),
                           initialParentCategoryId:
-                              _selectedSubcategoryNode?['parent_id']?.toString(),
+                              _selectedSubcategoryNode?['parent_id']
+                                  ?.toString(),
                         );
                       },
                       icon:
@@ -1597,8 +1598,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                                 style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12.5,
-                                    color:
-                                        selected ? accent : AppTheme.textPrimary),
+                                    color: selected
+                                        ? accent
+                                        : AppTheme.textPrimary),
                               ),
                               const SizedBox(height: 2),
                               Text(meta['desc'] as String,

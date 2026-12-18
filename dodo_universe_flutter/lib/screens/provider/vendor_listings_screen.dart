@@ -2217,7 +2217,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 const SizedBox(height: 8),
                 const Text(
                   'Saves immediately — no Admin re-approval needed.',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.successGreen),
+                  style:
+                      TextStyle(fontSize: 11.5, color: AppTheme.successGreen),
                 ),
               ],
             ),

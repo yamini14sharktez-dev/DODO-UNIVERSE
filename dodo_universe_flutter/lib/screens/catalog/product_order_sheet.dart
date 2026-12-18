@@ -1061,8 +1061,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ..._quantityPresets.map((preset) {
               final selected =
                   !_isCustomQuantity && (_quantity - preset).abs() < 0.01;
-              final presetPrice =
-                  _unitPrice > 0 ? '₹${(preset * _unitPrice).toStringAsFixed(0)}' : null;
+              final presetPrice = _unitPrice > 0
+                  ? '₹${(preset * _unitPrice).toStringAsFixed(0)}'
+                  : null;
               return _buildLotRadioOption(
                 label: '${preset.toInt()} $pricingUnit',
                 selected: selected,

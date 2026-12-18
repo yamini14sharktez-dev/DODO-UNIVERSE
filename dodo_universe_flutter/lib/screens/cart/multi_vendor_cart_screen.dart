@@ -1275,10 +1275,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                                 c['code'])
                             ?.toString()
                             .trim();
-                        final label =
-                            (rawLabel != null && rawLabel.isNotEmpty)
-                                ? rawLabel
-                                : 'Service';
+                        final label = (rawLabel != null && rawLabel.isNotEmpty)
+                            ? rawLabel
+                            : 'Service';
                         return Text(
                           '• $label: Self-Arranged (₹0)',
                           style: const TextStyle(
