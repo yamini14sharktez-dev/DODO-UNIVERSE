@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
 import 'order_dynamic_tracking_screen.dart';
 import 'order_view_helpers.dart';
+import 'widgets/order_component_fulfillment_card.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> initialOrder;
@@ -1244,6 +1245,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   }
 
   Widget _buildComponentsCard() {
+    final orderId = _order['id']?.toString() ?? '';
     return _buildSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1259,91 +1261,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
             ],
           ),
           const Divider(height: 18, color: AppTheme.borderSubtle),
-          ..._components.map((c) {
-            final comp = asJsonMap(c);
-            final key = comp['component_key']?.toString() ?? '';
-            final provMode =
-                comp['provision_mode']?.toString() ?? 'VENDOR_PROVIDED';
-            final isCustomerArranged =
-                provMode.toUpperCase() == 'CUSTOMER_ARRANGED';
-            final price = (comp['total_price'] as num?)?.toDouble() ?? 0.0;
-            final inputs = asJsonMap(comp['customer_inputs']);
-
-            String label = key.replaceAll('_', ' ').toUpperCase();
-            if (key == 'material') label = 'MATERIAL SUPPLY';
-            if (key == 'transportation') label = 'TRANSPORTATION & FREIGHT';
-            if (key == 'loading') label = 'LOADING SERVICES';
-            if (key == 'unloading') label = 'UNLOADING SERVICES';
-            if (key == 'installation') label = 'INSTALLATION / LAYING';
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: AppTheme.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppTheme.black,
-                  width: isCustomerArranged ? 1.0 : 1.5,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          label,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          isCustomerArranged
-                              ? 'CUSTOMER ARRANGED'
-                              : 'VENDOR PROVIDED',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: isCustomerArranged
-                                ? AppTheme.textSecondary
-                                : AppTheme.primaryGreenDark,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '₹${price.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                  if (inputs.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    ...inputs.entries
-                        .where((e) =>
-                            e.value != null && e.value.toString().isNotEmpty)
-                        .map(
-                          (e) => Text(
-                            '• ${e.key.replaceAll('_', ' ').toUpperCase()}: ${e.value}',
-                            style: const TextStyle(
-                                fontSize: 11.5, color: AppTheme.textSecondary),
-                          ),
-                        ),
-                  ],
-                ],
-              ),
-            );
-          }),
+          OrderComponentFulfillmentSection(
+            orderId: orderId,
+            components: _components,
+            isVendorView: false,
+          ),
         ],
       ),
     );

@@ -312,7 +312,9 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
         if (key == 'service_address') return false;
         final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
         if (isCustomerArranged) {
-          return appliesTo == 'WHEN_CUSTOMER_ARRANGES' || appliesTo == 'ALWAYS';
+          return appliesTo == 'WHEN_CUSTOMER_ARRANGES' ||
+              appliesTo == 'ALWAYS' ||
+              appliesTo == 'RESPONSIBLE_PARTY';
         }
         return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
       });
@@ -1018,7 +1020,9 @@ class _ServiceBookingSheetState extends State<ServiceBookingSheet> {
       if (key == 'service_address') return false;
       final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
       if (isCustomerArranged) {
-        return appliesTo == 'WHEN_CUSTOMER_ARRANGES' || appliesTo == 'ALWAYS';
+        return appliesTo == 'WHEN_CUSTOMER_ARRANGES' ||
+            appliesTo == 'ALWAYS' ||
+            appliesTo == 'RESPONSIBLE_PARTY';
       }
       return appliesTo == 'WHEN_VENDOR_PROVIDES' || appliesTo == 'ALWAYS';
     }).toList();

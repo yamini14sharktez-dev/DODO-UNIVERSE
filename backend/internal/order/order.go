@@ -41,6 +41,7 @@ type Service interface {
 	RescheduleBooking(ctx context.Context, actorID uuid.UUID, actorType string, bookingID uuid.UUID, req *RescheduleRequest) error
 	GetStatusHistory(ctx context.Context, userID uuid.UUID, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
 	GetOrderComponents(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
+	UpdateOrderComponentFulfillment(ctx context.Context, vendorID, orderID, componentID uuid.UUID, req *models.UpdateOrderComponentFulfillmentRequest) (*models.OrderSelectedComponent, error)
 	UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error)
 	RunExpirySweep(ctx context.Context) (int, error)
 
@@ -447,7 +448,9 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 				}
 				applies := false
 				if isCustomerArranged {
-					applies = f.AppliesTo == models.AppliesToWhenCustomerArranges || f.AppliesTo == models.AppliesToAlways
+					applies = f.AppliesTo == models.AppliesToWhenCustomerArranges ||
+						f.AppliesTo == models.AppliesToAlways ||
+						f.AppliesTo == models.AppliesToResponsibleParty
 				} else {
 					applies = f.AppliesTo == models.AppliesToWhenVendorProvides || f.AppliesTo == models.AppliesToAlways
 				}
@@ -1009,7 +1012,127 @@ func (s *orderService) GetOrderComponents(ctx context.Context, userID, orderID u
 	if order.CustomerID != userID && order.VendorID != userID {
 		return nil, errors.New("unauthorized to view order components")
 	}
-	return s.store.Packages().ListOrderSelectedComponents(ctx, orderID)
+	comps, err := s.store.Packages().ListOrderSelectedComponents(ctx, orderID)
+	if err != nil || s.store.Packages() == nil {
+		return comps, err
+	}
+	for _, c := range comps {
+		if c == nil || c.ComponentID == uuid.Nil || strings.EqualFold(c.ComponentKey, "material") {
+			continue
+		}
+		if sc, scErr := s.store.Packages().GetServiceComponent(ctx, c.ComponentID); scErr == nil && sc != nil {
+			c.DisplayName = sc.DisplayName
+		}
+		if fields, fErr := s.store.Packages().ListRequirementFields(ctx, c.ComponentID); fErr == nil {
+			c.RequirementFields = fields
+		}
+	}
+	return comps, nil
+}
+
+// isVendorFulfillmentField returns true if an Admin requirement field applies to the Vendor
+// when the Vendor fulfills a VENDOR_PROVIDED component (either explicitly marked RESPONSIBLE_PARTY
+// or configured as a coordination field under WHEN_CUSTOMER_ARRANGES, excluding customer-only waivers).
+func isVendorFulfillmentField(f *models.ComponentRequirementField) bool {
+	if f == nil {
+		return false
+	}
+	if f.AppliesTo == models.AppliesToResponsibleParty {
+		return true
+	}
+	if f.AppliesTo == models.AppliesToWhenCustomerArranges {
+		if strings.EqualFold(f.FieldType, "boolean") {
+			return false
+		}
+		lk := strings.ToLower(f.FieldKey)
+		if strings.Contains(lk, "agreement") || strings.Contains(lk, "liability") {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func (s *orderService) UpdateOrderComponentFulfillment(ctx context.Context, vendorID, orderID, componentID uuid.UUID, req *models.UpdateOrderComponentFulfillmentRequest) (*models.OrderSelectedComponent, error) {
+	if req == nil || req.Details == nil {
+		return nil, errors.New("fulfillment details are required")
+	}
+	order, _, err := s.store.Orders().GetOrder(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("order not found: %w", err)
+	}
+	if order.VendorID != vendorID {
+		return nil, errors.New("forbidden: only the assigned vendor can submit fulfillment details")
+	}
+
+	comps, err := s.store.Packages().ListOrderSelectedComponents(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect order components: %w", err)
+	}
+	var target *models.OrderSelectedComponent
+	for _, c := range comps {
+		if c.ComponentID == componentID {
+			target = c
+			break
+		}
+	}
+	if target == nil {
+		return nil, database.ErrNotFound
+	}
+	if strings.EqualFold(target.ProvisionMode, models.ProvisionModeCustomerArranged) {
+		return nil, errors.New("this component is customer-arranged; vendor fulfillment details do not apply")
+	}
+
+	fields, _ := s.store.Packages().ListRequirementFields(ctx, componentID)
+	for _, f := range fields {
+		if !f.IsRequired || !isVendorFulfillmentField(f) {
+			continue
+		}
+		raw, ok := req.Details[f.FieldKey]
+		if !ok || strings.TrimSpace(fmt.Sprintf("%v", raw)) == "" || raw == nil {
+			return nil, fmt.Errorf("required fulfillment field '%s' is missing", f.FieldLabel)
+		}
+	}
+
+	detailsJSON, err := json.Marshal(req.Details)
+	if err != nil {
+		return nil, fmt.Errorf("invalid fulfillment details payload: %w", err)
+	}
+	updated, err := s.store.Packages().UpdateOrderComponentFulfillment(ctx, orderID, componentID, detailsJSON, vendorID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to save component fulfillment details: %w", err)
+	}
+
+	displayName := target.ComponentKey
+	if sc, scErr := s.store.Packages().GetServiceComponent(ctx, componentID); scErr == nil && sc != nil && sc.DisplayName != "" {
+		displayName = sc.DisplayName
+	}
+	updated.DisplayName = displayName
+	updated.RequirementFields = fields
+
+	// Build concise customer notification summary using Admin field labels when available
+	labelByKey := make(map[string]string, len(fields))
+	for _, f := range fields {
+		labelByKey[f.FieldKey] = f.FieldLabel
+	}
+	var summaryParts []string
+	for k, v := range req.Details {
+		valStr := strings.TrimSpace(fmt.Sprintf("%v", v))
+		if valStr == "" {
+			continue
+		}
+		lbl := labelByKey[k]
+		if lbl == "" {
+			lbl = strings.ReplaceAll(k, "_", " ")
+		}
+		summaryParts = append(summaryParts, fmt.Sprintf("%s: %s", lbl, valStr))
+	}
+	msg := fmt.Sprintf("Vendor shared %s details for order #%s.", displayName, orderID.String()[:8])
+	if len(summaryParts) > 0 {
+		msg = fmt.Sprintf("%s assigned (%s)", displayName, strings.Join(summaryParts, " • "))
+	}
+	s.notifyCustomerOrderEvent(ctx, order, "component_fulfillment_updated", fmt.Sprintf("%s Assigned", displayName), msg)
+	return updated, nil
 }
 
 func (s *orderService) getListing(ctx context.Context, listingID uuid.UUID) (*models.ProductListing, error) {
@@ -1067,6 +1190,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("POST /api/v1/cart/revalidate", authMiddleware(http.HandlerFunc(h.HandleRevalidateCart)))
 	mux.Handle("POST /api/v1/orders/checkout", authMiddleware(http.HandlerFunc(h.HandleProcessCheckout)))
 	mux.Handle("GET /api/v1/orders/{id}/components", authMiddleware(http.HandlerFunc(h.HandleGetOrderComponents)))
+	mux.Handle("POST /api/v1/orders/{id}/components/{componentId}/fulfillment", authMiddleware(http.HandlerFunc(h.HandleUpdateOrderComponentFulfillment)))
 	mux.Handle("GET /api/v1/master-orders/{id}", authMiddleware(http.HandlerFunc(h.HandleGetMasterOrder)))
 	mux.Handle("GET /api/v1/listings/{id}/components", http.HandlerFunc(h.HandleGetListingComponentsWithRequirements))
 
@@ -1254,6 +1378,48 @@ func (h *Handler) HandleGetOrderComponents(w http.ResponseWriter, r *http.Reques
 		"items":      comps,
 		"components": comps,
 	})
+}
+
+func (h *Handler) HandleUpdateOrderComponentFulfillment(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, err := uuid.Parse(claims.UserID)
+	if err != nil {
+		response.Unauthorized(w, "Invalid user ID")
+		return
+	}
+	oid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid order ID", "INVALID_ID")
+		return
+	}
+	cid, err := uuid.Parse(r.PathValue("componentId"))
+	if err != nil {
+		response.BadRequest(w, "Invalid component ID", "INVALID_COMPONENT_ID")
+		return
+	}
+	var req models.UpdateOrderComponentFulfillmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid request payload", "INVALID_PAYLOAD")
+		return
+	}
+	updated, err := h.service.UpdateOrderComponentFulfillment(r.Context(), uid, oid, cid, &req)
+	if err != nil {
+		if strings.Contains(err.Error(), "forbidden") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		if errors.Is(err, database.ErrNotFound) {
+			response.NotFound(w, "Order component not found")
+			return
+		}
+		response.BadRequest(w, err.Error(), "FULFILLMENT_UPDATE_FAILED")
+		return
+	}
+	response.OK(w, updated)
 }
 
 func (h *Handler) HandleTransitionStatus(w http.ResponseWriter, r *http.Request) {
