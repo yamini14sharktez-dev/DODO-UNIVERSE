@@ -106,7 +106,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
     if (title.isEmpty || message.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please provide both announcement title and message.')),
+        const SnackBar(
+            content:
+                Text('Please provide both announcement title and message.')),
       );
       return;
     }
@@ -137,7 +139,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Broadcast announcement dispatched and recorded successfully.')),
+          const SnackBar(
+              content: Text(
+                  'Broadcast announcement dispatched and recorded successfully.')),
         );
       }
       AdminSyncService.instance.invalidate(const [
@@ -159,16 +163,42 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     final type = n.notificationType.toLowerCase();
     final title = n.title.toLowerCase();
 
-    if (ref.contains('order') || ref.contains('booking') || type.contains('order') || type.contains('booking') || title.contains('order') || title.contains('booking')) {
+    if (ref.contains('order') ||
+        ref.contains('booking') ||
+        type.contains('order') ||
+        type.contains('booking') ||
+        title.contains('order') ||
+        title.contains('booking')) {
       return 'orders';
     }
-    if (ref.contains('application') || type.contains('application') || title.contains('registration') || title.contains('service application') || title.contains('qualification') || title.contains('vendor')) {
+    if (ref.contains('application') ||
+        type.contains('application') ||
+        title.contains('registration') ||
+        title.contains('service application') ||
+        title.contains('qualification') ||
+        title.contains('vendor')) {
       return 'vendor';
     }
-    if (ref.contains('listing') || ref.contains('price') || ref.contains('category') || type.contains('listing') || type.contains('price') || type.contains('category') || title.contains('listing') || title.contains('price') || title.contains('category suggestion')) {
+    if (ref.contains('listing') ||
+        ref.contains('price') ||
+        ref.contains('category') ||
+        type.contains('listing') ||
+        type.contains('price') ||
+        type.contains('category') ||
+        title.contains('listing') ||
+        title.contains('price') ||
+        title.contains('category suggestion')) {
       return 'catalog';
     }
-    if (ref.contains('dispute') || ref.contains('payment') || ref.contains('escrow') || type.contains('dispute') || type.contains('payment') || type.contains('escrow') || title.contains('dispute') || title.contains('escrow') || title.contains('payment')) {
+    if (ref.contains('dispute') ||
+        ref.contains('payment') ||
+        ref.contains('escrow') ||
+        type.contains('dispute') ||
+        type.contains('payment') ||
+        type.contains('escrow') ||
+        title.contains('dispute') ||
+        title.contains('escrow') ||
+        title.contains('payment')) {
       return 'finance';
     }
     return 'system';
@@ -179,16 +209,24 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       return _notifications.where((n) => !n.isRead).toList();
     }
     if (_filterType == 'orders') {
-      return _notifications.where((n) => _categorizeNotification(n) == 'orders').toList();
+      return _notifications
+          .where((n) => _categorizeNotification(n) == 'orders')
+          .toList();
     }
     if (_filterType == 'vendor') {
-      return _notifications.where((n) => _categorizeNotification(n) == 'vendor').toList();
+      return _notifications
+          .where((n) => _categorizeNotification(n) == 'vendor')
+          .toList();
     }
     if (_filterType == 'catalog') {
-      return _notifications.where((n) => _categorizeNotification(n) == 'catalog').toList();
+      return _notifications
+          .where((n) => _categorizeNotification(n) == 'catalog')
+          .toList();
     }
     if (_filterType == 'finance') {
-      return _notifications.where((n) => _categorizeNotification(n) == 'finance').toList();
+      return _notifications
+          .where((n) => _categorizeNotification(n) == 'finance')
+          .toList();
     }
     return _notifications;
   }
@@ -218,7 +256,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Real-time operational alerts for vendor applications, price changes, and broadcast announcements',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -240,15 +279,23 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   children: [
                     const Icon(Icons.notifications_active_outlined, size: 18),
                     const SizedBox(width: 8),
-                    const Text('Admin System Alerts', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text('Admin System Alerts',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                     if (unreadCount > 0) ...[
                       const SizedBox(width: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: AdminTheme.errorBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: AdminTheme.errorBorder)),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: AdminTheme.errorBg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AdminTheme.errorBorder)),
                         child: Text(
                           '$unreadCount new',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AdminTheme.error),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AdminTheme.error),
                         ),
                       ),
                     ],
@@ -260,7 +307,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   children: [
                     const Icon(Icons.campaign_outlined, size: 18),
                     const SizedBox(width: 8),
-                    const Text('Broadcast Announcements', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text('Broadcast Announcements',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                   ],
                 ),
               ),
@@ -286,10 +334,18 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   Widget _buildSystemAlertsTab() {
     final filtered = _filteredNotifications;
     final unreadCount = _notifications.where((n) => !n.isRead).length;
-    final ordersCount = _notifications.where((n) => _categorizeNotification(n) == 'orders').length;
-    final vendorCount = _notifications.where((n) => _categorizeNotification(n) == 'vendor').length;
-    final catalogCount = _notifications.where((n) => _categorizeNotification(n) == 'catalog').length;
-    final financeCount = _notifications.where((n) => _categorizeNotification(n) == 'finance').length;
+    final ordersCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'orders')
+        .length;
+    final vendorCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'vendor')
+        .length;
+    final catalogCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'catalog')
+        .length;
+    final financeCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'finance')
+        .length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,26 +374,33 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             child: _isLoadingNotifications
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _notificationsError != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_notificationsError!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_notificationsError!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : filtered.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No alerts matching filter',
-                              message: 'System alerts and operational notifications will appear here.',
+                              message:
+                                  'System alerts and operational notifications will appear here.',
                               icon: Icons.notifications_none_outlined,
                             ),
                           )
                         : ListView.separated(
                             padding: const EdgeInsets.all(8),
                             itemCount: filtered.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
+                            separatorBuilder: (_, __) => const Divider(
+                                height: 1, color: AdminTheme.borderLight),
                             itemBuilder: (context, index) {
                               final item = filtered[index];
                               final category = _categorizeNotification(item);
@@ -385,30 +448,39 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                               }
 
                               return Container(
-                                color: item.isRead ? Colors.transparent : AdminTheme.infoBg,
+                                color: item.isRead
+                                    ? Colors.transparent
+                                    : AdminTheme.infoBg,
                                 child: ListTile(
                                   onTap: () {
                                     if (!item.isRead) _markRead(item.id);
-                                    if (targetModule != null && widget.onNavigateToModule != null) {
+                                    if (targetModule != null &&
+                                        widget.onNavigateToModule != null) {
                                       widget.onNavigateToModule!(targetModule);
                                     }
                                   },
                                   leading: CircleAvatar(
                                     backgroundColor: avatarBg,
-                                    child: Icon(icon, color: iconColor, size: 20),
+                                    child:
+                                        Icon(icon, color: iconColor, size: 20),
                                   ),
                                   title: Row(
                                     children: [
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: categoryBg,
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
                                           border: Border.all(color: categoryFg),
                                         ),
                                         child: Text(
                                           categoryLabel,
-                                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: categoryFg),
+                                          style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.bold,
+                                              color: categoryFg),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -416,7 +488,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                         child: Text(
                                           item.title,
                                           style: TextStyle(
-                                            fontWeight: item.isRead ? FontWeight.w600 : FontWeight.bold,
+                                            fontWeight: item.isRead
+                                                ? FontWeight.w600
+                                                : FontWeight.bold,
                                             fontSize: 14,
                                           ),
                                           overflow: TextOverflow.ellipsis,
@@ -424,15 +498,30 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                       ),
                                       if (!item.isRead) ...[
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(color: AdminTheme.errorBg, borderRadius: BorderRadius.circular(4), border: Border.all(color: AdminTheme.errorBorder)),
-                                          child: const Text('NEW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AdminTheme.error)),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                              color: AdminTheme.errorBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                  color:
+                                                      AdminTheme.errorBorder)),
+                                          child: const Text('NEW',
+                                              style: TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AdminTheme.error)),
                                         ),
                                         const SizedBox(width: 8),
                                       ],
                                       Text(
-                                        item.createdAt.contains('T') ? item.createdAt.split('T').first : item.createdAt,
-                                        style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                                        item.createdAt.contains('T')
+                                            ? item.createdAt.split('T').first
+                                            : item.createdAt,
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AdminTheme.textSecondary),
                                       ),
                                     ],
                                   ),
@@ -443,19 +532,28 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                         Expanded(
                                           child: Text(
                                             item.message,
-                                            style: TextStyle(fontSize: 12, color: item.isRead ? AdminTheme.textSecondary : AdminTheme.textPrimary),
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: item.isRead
+                                                    ? AdminTheme.textSecondary
+                                                    : AdminTheme.textPrimary),
                                           ),
                                         ),
-                                        if (widget.onNavigateToModule != null && targetModule != null) ...[
+                                        if (widget.onNavigateToModule != null &&
+                                            targetModule != null) ...[
                                           const SizedBox(width: 8),
-                                          const Icon(Icons.arrow_forward_ios, size: 12, color: AdminTheme.pine700),
+                                          const Icon(Icons.arrow_forward_ios,
+                                              size: 12,
+                                              color: AdminTheme.pine700),
                                         ],
                                       ],
                                     ),
                                   ),
                                   trailing: !item.isRead
                                       ? IconButton(
-                                          icon: const Icon(Icons.mark_email_read_outlined, size: 18),
+                                          icon: const Icon(
+                                              Icons.mark_email_read_outlined,
+                                              size: 18),
                                           tooltip: 'Mark as read',
                                           color: AdminTheme.pine700,
                                           onPressed: () => _markRead(item.id),
@@ -486,11 +584,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Compose Platform Announcement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const Text('Compose Platform Announcement',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _titleController,
-                  decoration: const InputDecoration(labelText: 'Notification Title *', hintText: 'e.g. Scheduled Platform Maintenance'),
+                  decoration: const InputDecoration(
+                      labelText: 'Notification Title *',
+                      hintText: 'e.g. Scheduled Platform Maintenance'),
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -498,20 +600,27 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Message Body *',
-                    hintText: 'Enter announcement details to be delivered to targeted devices...',
+                    hintText:
+                        'Enter announcement details to be delivered to targeted devices...',
                   ),
                 ),
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    const Text('Target Audience: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text('Target Audience: ',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(width: 12),
                     DropdownButton<String>(
                       value: _targetAudience,
                       items: const [
-                        DropdownMenuItem(value: 'all', child: Text('All Registered Users')),
-                        DropdownMenuItem(value: 'customers', child: Text('Customers Only')),
-                        DropdownMenuItem(value: 'vendors', child: Text('Active Vendors Only')),
+                        DropdownMenuItem(
+                            value: 'all', child: Text('All Registered Users')),
+                        DropdownMenuItem(
+                            value: 'customers', child: Text('Customers Only')),
+                        DropdownMenuItem(
+                            value: 'vendors',
+                            child: Text('Active Vendors Only')),
                       ],
                       onChanged: (val) {
                         if (val != null) setState(() => _targetAudience = val);
@@ -520,20 +629,28 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                     const SizedBox(width: 24),
                     Checkbox(
                       value: _isHighPriority,
-                      onChanged: (val) => setState(() => _isHighPriority = val ?? false),
+                      onChanged: (val) =>
+                          setState(() => _isHighPriority = val ?? false),
                     ),
-                    const Text('High Priority Alert', style: TextStyle(fontSize: 13)),
+                    const Text('High Priority Alert',
+                        style: TextStyle(fontSize: 13)),
                     const Spacer(),
                     ElevatedButton.icon(
                       onPressed: _isSending ? null : _sendBroadcast,
                       icon: _isSending
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
                           : const Icon(Icons.send, size: 16),
-                      label: Text(_isSending ? 'Sending...' : 'Dispatch Broadcast'),
+                      label: Text(
+                          _isSending ? 'Sending...' : 'Dispatch Broadcast'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AdminTheme.pine700,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 14),
                       ),
                     ),
                   ],
@@ -553,13 +670,21 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Dispatched Announcements Session Log', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  const Text('Dispatched Announcements Session Log',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   const SizedBox(height: 10),
                   ..._sentHistory.map((s) => ListTile(
-                        leading: const Icon(Icons.check_circle, color: AdminTheme.success, size: 18),
-                        title: Text(s['title'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        subtitle: Text(s['message'], style: const TextStyle(fontSize: 12)),
-                        trailing: AdminBadge(label: (s['target'] as String).toUpperCase(), status: 'info'),
+                        leading: const Icon(Icons.check_circle,
+                            color: AdminTheme.success, size: 18),
+                        title: Text(s['title'],
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13)),
+                        subtitle: Text(s['message'],
+                            style: const TextStyle(fontSize: 12)),
+                        trailing: AdminBadge(
+                            label: (s['target'] as String).toUpperCase(),
+                            status: 'info'),
                       )),
                 ],
               ),

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"time"
 
@@ -101,6 +102,11 @@ type Service interface {
 	RemoveListingImage(ctx context.Context, id uuid.UUID, imageURL string, actor *models.AdminClaims, ip string) error
 	ReorderListingImages(ctx context.Context, id uuid.UUID, images []string, actor *models.AdminClaims, ip string) ([]string, error)
 	UploadAdminImage(ctx context.Context, folder, filename string, r io.Reader, actor *models.AdminClaims, ip string) (string, error)
+
+	// Inventory Monitoring
+	GetInventoryOverview(ctx context.Context) (*AdminInventoryOverview, error)
+	GetListingStockLedger(ctx context.Context, listingID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error)
+	AdminAdjustListingStock(ctx context.Context, listingID uuid.UUID, req *models.AdjustStockRequest, actor *models.AdminClaims, ip string) (*models.ProductListing, error)
 
 	// Orders
 	ListOrders(ctx context.Context, status, search string, limit, offset int) ([]*models.AdminOrder, int64, error)
@@ -243,12 +249,16 @@ func (s *adminService) Login(ctx context.Context, identifier, password, ipAddres
 			t := time.Now().UTC().Add(15 * time.Minute)
 			lockUntil = &t
 		}
-		_ = s.store.Admin().RecordAdminFailedLogin(ctx, admin.ID, lockUntil)
+		if rerr := s.store.Admin().RecordAdminFailedLogin(ctx, admin.ID, lockUntil); rerr != nil {
+			log.Printf("admin: failed to record failed login for admin %s: %v", admin.ID, rerr)
+		}
 		return nil, ErrInvalidCredentials
 	}
 
 	// Reset failed attempts upon successful authentication
-	_ = s.store.Admin().ResetAdminFailedLogins(ctx, admin.ID)
+	if rerr := s.store.Admin().ResetAdminFailedLogins(ctx, admin.ID); rerr != nil {
+		log.Printf("admin: failed to reset failed login count for admin %s: %v", admin.ID, rerr)
+	}
 
 	// Generate tokens
 	tokens, err := s.generateTokens(ctx, admin)
@@ -266,20 +276,43 @@ func (s *adminService) Login(ctx context.Context, identifier, password, ipAddres
 }
 
 func (s *adminService) RefreshToken(ctx context.Context, refreshToken string) (*models.AuthTokens, error) {
-	tokenHash := hashToken(refreshToken)
-	session, err := s.store.Admin().FindAdminSessionByTokenHash(ctx, tokenHash)
-	if err != nil {
+	if strings.TrimSpace(refreshToken) == "" {
 		return nil, ErrInvalidRefreshToken
 	}
 
-	admin, err := s.store.Admin().FindAdminByID(ctx, session.AdminID)
-	if err != nil || !admin.IsActive {
-		return nil, ErrAdminInactive
-	}
+	tokenHash := hashToken(refreshToken)
+	var tokens *models.AuthTokens
 
-	// Revoke old session and issue new pair
-	_ = s.store.Admin().RevokeAdminSession(ctx, session.ID)
-	return s.generateTokens(ctx, admin)
+	err := s.store.WithTx(ctx, func(tx database.Store) error {
+		session, err := tx.Admin().FindAdminSessionByTokenHash(ctx, tokenHash)
+		if err != nil || session == nil {
+			return ErrInvalidRefreshToken
+		}
+		if session.RevokedAt != nil || time.Now().UTC().After(session.ExpiresAt) {
+			return ErrInvalidRefreshToken
+		}
+
+		admin, err := tx.Admin().FindAdminByID(ctx, session.AdminID)
+		if err != nil || admin == nil || !admin.IsActive {
+			return ErrAdminInactive
+		}
+
+		// Revoke old session and issue new pair atomically inside the transaction
+		if err := tx.Admin().RevokeAdminSession(ctx, session.ID); err != nil {
+			return fmt.Errorf("failed to revoke previous admin session: %w", err)
+		}
+
+		newTokens, err := s.generateTokensWithStore(ctx, tx, admin)
+		if err != nil {
+			return err
+		}
+		tokens = newTokens
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return tokens, nil
 }
 
 func (s *adminService) Logout(ctx context.Context, refreshToken string) error {
@@ -296,6 +329,10 @@ func (s *adminService) GetAdminProfile(ctx context.Context, adminID uuid.UUID) (
 }
 
 func (s *adminService) generateTokens(ctx context.Context, admin *models.AdminUser) (*models.AuthTokens, error) {
+	return s.generateTokensWithStore(ctx, s.store, admin)
+}
+
+func (s *adminService) generateTokensWithStore(ctx context.Context, store database.Store, admin *models.AdminUser) (*models.AuthTokens, error) {
 	now := time.Now().UTC()
 	accessExpiry := now.Add(time.Duration(s.jwtExpiryMinutes) * time.Minute)
 
@@ -333,7 +370,7 @@ func (s *adminService) generateTokens(ctx context.Context, admin *models.AdminUs
 		CreatedAt: now,
 	}
 
-	if err := s.store.Admin().CreateAdminSession(ctx, session); err != nil {
+	if err := store.Admin().CreateAdminSession(ctx, session); err != nil {
 		return nil, fmt.Errorf("failed to create admin session: %w", err)
 	}
 
@@ -446,19 +483,27 @@ func (s *adminService) ApproveVendorApplication(ctx context.Context, id uuid.UUI
 	actorID, _ := uuid.Parse(actor.AdminID)
 	app.Status = "approved"
 	app.ReviewedBy = &actorID
-	err = s.store.Admin().UpdateVendorApplication(ctx, app)
-	if err == nil {
-		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "APPROVE", "vendor_application", id.String(), nil, app, ip)
+
+	err = s.store.WithTx(ctx, func(txStore database.Store) error {
+		if uerr := txStore.Admin().UpdateVendorApplication(ctx, app); uerr != nil {
+			return uerr
+		}
 
 		// Automatically create or activate approved vendor product listings for customized catalogue items
 		var sData map[string]interface{}
 		if len(app.SubmittedData) > 0 && json.Unmarshal(app.SubmittedData, &sData) == nil {
-			allCats, _ := s.store.Admin().ListCategories(ctx)
+			allCats, cerr := txStore.Admin().ListCategories(ctx)
+			if cerr != nil {
+				return fmt.Errorf("failed to list categories while approving application %s: %w", id, cerr)
+			}
 			catMap := make(map[uuid.UUID]*models.ServiceCategory)
 			for _, c := range allCats {
 				catMap[c.ID] = c
 			}
-			existingListings, _ := s.store.Vendor().ListVendorListings(ctx, app.UserID)
+			existingListings, lerr := txStore.Vendor().ListVendorListings(ctx, app.UserID)
+			if lerr != nil {
+				return fmt.Errorf("failed to list existing vendor listings for %s: %w", app.UserID, lerr)
+			}
 
 			if customRaw, ok := sData["customized_listings"].(map[string]interface{}); ok && len(customRaw) > 0 {
 				for _, itemRaw := range customRaw {
@@ -526,8 +571,12 @@ func (s *adminService) ApproveVendorApplication(ctx context.Context, id uuid.UUI
 					}
 
 					if existingID != nil {
-						_ = s.store.Admin().UpdateListingApproval(ctx, *existingID, "approved")
-						_ = s.store.Admin().UpdateListingActiveStatus(ctx, *existingID, true)
+						if uerr := txStore.Admin().UpdateListingApproval(ctx, *existingID, "approved"); uerr != nil {
+							return fmt.Errorf("failed to approve listing %s: %w", *existingID, uerr)
+						}
+						if uerr := txStore.Admin().UpdateListingActiveStatus(ctx, *existingID, true); uerr != nil {
+							return fmt.Errorf("failed to activate listing %s: %w", *existingID, uerr)
+						}
 					} else {
 						listing := &models.ProductListing{
 							ID:               uuid.New(),
@@ -549,26 +598,35 @@ func (s *adminService) ApproveVendorApplication(ctx context.Context, id uuid.UUI
 							CreatedAt:        time.Now().UTC(),
 							UpdatedAt:        time.Now().UTC(),
 						}
-						_ = s.store.Vendor().CreateListing(ctx, listing)
+						if cerr := txStore.Vendor().CreateListing(ctx, listing); cerr != nil {
+							return fmt.Errorf("failed to create listing for category %s: %w", catID, cerr)
+						}
 					}
 				}
 			}
 
 			// Also process selected_subcategories if any were not included in customized_listings
 			if subCatsRaw, ok := sData["selected_subcategories"].([]interface{}); ok {
-				existingListings, _ = s.store.Vendor().ListVendorListings(ctx, app.UserID)
+				existingListings, lerr = txStore.Vendor().ListVendorListings(ctx, app.UserID)
+				if lerr != nil {
+					return fmt.Errorf("failed to refresh vendor listings for %s: %w", app.UserID, lerr)
+				}
 				for _, subRaw := range subCatsRaw {
 					subIDStr, _ := subRaw.(string)
-					subID, err := uuid.Parse(subIDStr)
-					if err != nil {
+					subID, perr := uuid.Parse(subIDStr)
+					if perr != nil {
 						continue
 					}
 					alreadyExists := false
 					for _, el := range existingListings {
 						if el.CategoryID == subID {
 							alreadyExists = true
-							_ = s.store.Admin().UpdateListingApproval(ctx, el.ID, "approved")
-							_ = s.store.Admin().UpdateListingActiveStatus(ctx, el.ID, true)
+							if uerr := txStore.Admin().UpdateListingApproval(ctx, el.ID, "approved"); uerr != nil {
+								return fmt.Errorf("failed to approve listing %s: %w", el.ID, uerr)
+							}
+							if uerr := txStore.Admin().UpdateListingActiveStatus(ctx, el.ID, true); uerr != nil {
+								return fmt.Errorf("failed to activate listing %s: %w", el.ID, uerr)
+							}
 							break
 						}
 					}
@@ -624,10 +682,16 @@ func (s *adminService) ApproveVendorApplication(ctx context.Context, id uuid.UUI
 						CreatedAt:        time.Now().UTC(),
 						UpdatedAt:        time.Now().UTC(),
 					}
-					_ = s.store.Vendor().CreateListing(ctx, listing)
+					if cerr := txStore.Vendor().CreateListing(ctx, listing); cerr != nil {
+						return fmt.Errorf("failed to create listing for subcategory %s: %w", subID, cerr)
+					}
 				}
 			}
 		}
+		return nil
+	})
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "APPROVE", "vendor_application", id.String(), nil, app, ip)
 	}
 	return err
 }
@@ -641,20 +705,32 @@ func (s *adminService) RejectVendorApplication(ctx context.Context, id uuid.UUID
 	app.Status = "rejected"
 	app.RejectionReason = reason
 	app.ReviewedBy = &actorID
-	err = s.store.Admin().UpdateVendorApplication(ctx, app)
-	if err == nil {
-		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REJECT", "vendor_application", id.String(), nil, app, ip)
-		existingListings, _ := s.store.Vendor().ListVendorListings(ctx, app.UserID)
+	err = s.store.WithTx(ctx, func(txStore database.Store) error {
+		if uerr := txStore.Admin().UpdateVendorApplication(ctx, app); uerr != nil {
+			return uerr
+		}
+		existingListings, lerr := txStore.Vendor().ListVendorListings(ctx, app.UserID)
+		if lerr != nil {
+			return fmt.Errorf("failed to list vendor listings for rejection of %s: %w", id, lerr)
+		}
 		for _, el := range existingListings {
 			catMatch := false
 			if app.CategoryID != nil && el.CategoryID == *app.CategoryID {
 				catMatch = true
 			}
 			if el.ApprovalStatus == "pending" || catMatch {
-				_ = s.store.Admin().UpdateListingApproval(ctx, el.ID, "rejected")
-				_ = s.store.Admin().UpdateListingActiveStatus(ctx, el.ID, false)
+				if uerr := txStore.Admin().UpdateListingApproval(ctx, el.ID, "rejected"); uerr != nil {
+					return fmt.Errorf("failed to reject listing %s: %w", el.ID, uerr)
+				}
+				if uerr := txStore.Admin().UpdateListingActiveStatus(ctx, el.ID, false); uerr != nil {
+					return fmt.Errorf("failed to deactivate listing %s: %w", el.ID, uerr)
+				}
 			}
 		}
+		return nil
+	})
+	if err == nil {
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "REJECT", "vendor_application", id.String(), nil, app, ip)
 	}
 	return err
 }
@@ -1190,14 +1266,16 @@ func (s *adminService) UpdateListingApprovalWithNotes(ctx context.Context, id uu
 					"approval_status": approvalStatus,
 					"review_notes":    reviewNotes,
 				})
-				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+				if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 					UserID:           existing.VendorID,
 					NotificationType: notifType,
 					Title:            title,
 					Message:          msg,
 					Metadata:         metaBytes,
 					ActionType:       "listing_moderation",
-				})
+				}); nerr != nil {
+					log.Printf("admin: failed to create %s notification for listing %s (vendor %s): %v", notifType, existing.ID, existing.VendorID, nerr)
+				}
 			}
 		}
 	}

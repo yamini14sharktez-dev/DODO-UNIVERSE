@@ -24,12 +24,12 @@ const (
 )
 
 var (
-	ErrDocumentNotFound      = errors.New("document not found in storage")
-	ErrStorageNotConfigured  = errors.New("document storage is not configured: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required")
-	ErrInvalidDocumentType   = errors.New("unsupported file type; only PDF, JPG, and PNG documents are allowed")
-	ErrEmptyDocument         = errors.New("document file is empty")
-	ErrDocumentTooLarge      = errors.New("file size exceeds 10MB limit")
-	docTypeSanitizer         = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	ErrDocumentNotFound     = errors.New("document not found in storage")
+	ErrStorageNotConfigured = errors.New("document storage is not configured: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required")
+	ErrInvalidDocumentType  = errors.New("unsupported file type; only PDF, JPG, and PNG documents are allowed")
+	ErrEmptyDocument        = errors.New("document file is empty")
+	ErrDocumentTooLarge     = errors.New("file size exceeds 10MB limit")
+	docTypeSanitizer        = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 )
 
 // DocumentStorage abstracts persistent byte storage for private vendor documents.

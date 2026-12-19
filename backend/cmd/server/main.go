@@ -134,9 +134,9 @@ func main() {
 		paymentRepo = payment.NewPostgresRepository(pgStore.DB())
 	}
 	rzpClient := payment.NewRazorpayClient(cfg.RazorpayKeyID, cfg.RazorpayKeySecret, cfg.RazorpayWebhookSecret, "", nil)
-	paymentSvc := payment.NewServiceWithDeps(paymentRepo, rzpClient)
-	adminSvc := admin.NewServiceWithStorages(store, docStorage, imgStorage, cfg.JWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
-	adminAuthMiddleware := admin.Authenticate(cfg.JWTSecret)
+	paymentSvc := payment.NewServiceWithStore(paymentRepo, rzpClient, store)
+	adminSvc := admin.NewServiceWithStorages(store, docStorage, imgStorage, cfg.AdminJWTSecret, cfg.JWTExpiryMinutes, cfg.RefreshExpiryDays)
+	adminAuthMiddleware := admin.Authenticate(cfg.AdminJWTSecret)
 
 	// HTTP Multiplexer
 	mux := http.NewServeMux()
@@ -192,6 +192,22 @@ func main() {
 		WriteTimeout: 45 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
+
+	// Background order expiry sweeper (releases unpaid 20m online orders & expired vendor-response deadlines)
+	sweeperCtx, stopSweeper := context.WithCancel(context.Background())
+	defer stopSweeper()
+	go func() {
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sweeperCtx.Done():
+				return
+			case <-ticker.C:
+				_, _ = orderSvc.RunExpirySweep(sweeperCtx)
+			}
+		}
+	}()
 
 	// Graceful shutdown handling
 	serverErrors := make(chan error, 1)

@@ -10,12 +10,18 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/shared_location_picker.dart';
+import '../catalog/alternative_vendors_sheet.dart';
 import 'order_success_screen.dart';
 
 class MultiVendorCartScreen extends StatefulWidget {
   final VoidCallback? onBrowseCatalog;
+  final ApiClient? apiClient;
 
-  const MultiVendorCartScreen({super.key, this.onBrowseCatalog});
+  const MultiVendorCartScreen({
+    super.key,
+    this.onBrowseCatalog,
+    this.apiClient,
+  });
 
   @override
   State<MultiVendorCartScreen> createState() => _MultiVendorCartScreenState();
@@ -24,7 +30,7 @@ class MultiVendorCartScreen extends StatefulWidget {
 class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     with AutoRefreshMixin<MultiVendorCartScreen> {
   final _cart = CartService.instance;
-  ApiClient get _api => GoAuthService.instance.apiClient;
+  ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
   final _addressCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -34,8 +40,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
   bool _loadingAddresses = false;
 
   bool _isRevalidating = false;
+  bool _revalidationFailed = false;
   bool _isCheckingOut = false;
   String? _error;
+  String? _checkoutIdempotencyKey;
   List<dynamic> _revalidationIssues = [];
   Map<String, dynamic>? _revalidationData;
 
@@ -50,6 +58,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
   }
 
   bool get _hasBlockingIssues {
+    if (_revalidationFailed) return true;
     if (_revalidationData?['is_valid'] == false) return true;
     for (final raw in _revalidationIssues) {
       if (raw is Map) {
@@ -58,6 +67,17 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             .toString()
             .toLowerCase();
         if (sev == 'error' || sev == 'blocking' || sev == 'critical') {
+          return true;
+        }
+        final code = (raw['code'] ?? '').toString().toUpperCase();
+        if (code == 'INSUFFICIENT_STOCK' ||
+            code == 'OUT_OF_STOCK' ||
+            code == 'STOCK_NOT_CONFIGURED' ||
+            code == 'RENTAL_WINDOW_UNAVAILABLE' ||
+            code == 'MOQ_VIOLATION' ||
+            code == 'MAX_QTY_EXCEEDED' ||
+            code == 'WHOLE_LOTS_REQUIRED' ||
+            code == 'INVALID_QTY_STEP') {
           return true;
         }
       }
@@ -81,6 +101,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
   }
 
   void _onCartChanged() {
+    _checkoutIdempotencyKey = null;
     if (mounted) setState(() {});
   }
 
@@ -568,6 +589,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     if (_cart.isEmpty) return;
     setState(() {
       _isRevalidating = true;
+      _revalidationFailed = false;
       _error = null;
     });
 
@@ -588,13 +610,16 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
           _revalidationData = res is Map<String, dynamic> ? res : null;
           _revalidationIssues =
               (res is Map && res['issues'] is List) ? res['issues'] : [];
+          _revalidationFailed = false;
           _isRevalidating = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Revalidation failed: $e';
+          _revalidationFailed = true;
+          _error =
+              'Unable to verify cart stock & prices right now. Tap Retry before checkout.';
           _isRevalidating = false;
         });
       }
@@ -687,10 +712,16 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
         10.0,
         (prev, it) =>
             it.deliveryDistanceKm > prev ? it.deliveryDistanceKm : prev);
+    _checkoutIdempotencyKey ??= 'chk_${DateTime.now().microsecondsSinceEpoch}';
+    final isOnlinePayment = _selectedPaymentMethod == 'UPI' ||
+        _selectedPaymentMethod == 'CARD' ||
+        _selectedPaymentMethod == 'NET_BANKING';
     final itemsPayload = _buildCartItemsPayload();
     final checkoutPayload = {
       'items': itemsPayload,
       'payment_method': _selectedPaymentMethod,
+      'await_online_payment': isOnlinePayment,
+      'idempotency_key': _checkoutIdempotencyKey,
       'customer_notes': _notesCtrl.text.trim(),
       'delivery_address': {
         if (_selectedSavedAddress?['id'] != null)
@@ -724,6 +755,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
       final paymentStatus = res['payment_status']?.toString();
 
       _cart.clearCart();
+      _checkoutIdempotencyKey = null;
       DataSyncService.instance.invalidate(const [
         SyncTopic.orders,
         SyncTopic.notifications,
@@ -744,6 +776,22 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
           ),
         ),
       );
+    } on ApiException catch (e) {
+      if (mounted) {
+        if (e.statusCode == 409) {
+          _checkoutIdempotencyKey = null;
+          setState(() {
+            _error = e.message;
+            _isCheckingOut = false;
+          });
+          await _revalidateCartSilently();
+        } else {
+          setState(() {
+            _error = e.message;
+            _isCheckingOut = false;
+          });
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -753,6 +801,97 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
         });
       }
     }
+  }
+
+  Future<void> _openAlternativesForCartItem(CartItem item) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: AlternativeVendorsSheet(
+          sourceListingId: item.listingId,
+          listingTitle: item.listingTitle,
+          requestedQty: item.quantity,
+          pricingUnit: item.pricingUnit,
+          selectedComponentIds: item.selectedComponentIds.toList(),
+          deliveryDistanceKm: item.deliveryDistanceKm,
+          customerLat: (_selectedSavedAddress?['latitude'] as num?)?.toDouble(),
+          customerLng:
+              (_selectedSavedAddress?['longitude'] as num?)?.toDouble(),
+          apiClient: _api,
+          onSelectVendor: (alt) {
+            final listing = alt['listing'] is Map
+                ? Map<String, dynamic>.from(alt['listing'] as Map)
+                : <String, dynamic>{};
+            final newListingId = listing['id']?.toString() ?? '';
+            if (newListingId.isEmpty) return;
+
+            final newAvail = (listing['available_stock'] as num?)?.toDouble() ??
+                (alt['available_qty'] as num?)?.toDouble();
+            final newMode =
+                listing['stock_tracking_mode']?.toString() ?? 'tracked';
+            final newMoq =
+                (listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
+            final newMax = (listing['max_order_quantity'] as num?)?.toDouble();
+            var targetQty = item.quantity < newMoq ? newMoq : item.quantity;
+            if (newMode == 'tracked' &&
+                newAvail != null &&
+                targetQty > newAvail) {
+              targetQty = newAvail;
+            }
+            if (newMax != null && newMax > 0 && targetQty > newMax) {
+              targetQty = newMax;
+            }
+
+            final altComps = (alt['components'] as List? ?? [])
+                .whereType<Map>()
+                .map((c) => Map<String, dynamic>.from(c))
+                .toList();
+            final selIds = <String>{};
+            final selComps = <Map<String, dynamic>>[];
+            for (final c in altComps) {
+              final cid = (c['component_id'] ?? c['id'] ?? '').toString();
+              if (item.selectedComponentIds.contains(cid) ||
+                  c['is_mandatory'] == true) {
+                if (cid.isNotEmpty) selIds.add(cid);
+                selComps.add(c);
+              }
+            }
+
+            final replacement = CartItem(
+              id: '${newListingId}_${DateTime.now().millisecondsSinceEpoch}',
+              listingId: newListingId,
+              listingTitle: listing['title']?.toString() ?? item.listingTitle,
+              vendorId: listing['vendor_id']?.toString() ?? '',
+              vendorName:
+                  (alt['vendor_business_name'] ?? 'Eligible Vendor').toString(),
+              quantity: targetQty,
+              unitPrice: (alt['unit_price'] as num?)?.toDouble() ??
+                  (listing['unit_price'] as num?)?.toDouble() ??
+                  item.unitPrice,
+              moq: newMoq > 0 ? newMoq : 1.0,
+              maxOrderQuantity: newMax,
+              availableStock: newAvail,
+              stockTrackingMode: newMode,
+              quantityStep:
+                  (listing['quantity_step'] as num?)?.toDouble() ?? 1.0,
+              categoryId: listing['category_id']?.toString() ?? item.categoryId,
+              listingType:
+                  listing['listing_type']?.toString() ?? item.listingType,
+              pricingUnit:
+                  listing['pricing_unit']?.toString() ?? item.pricingUnit,
+              selectedComponentIds: selIds,
+              selectedComponents: selComps,
+              customerInputs: Map<String, dynamic>.from(item.customerInputs),
+              deliveryDistanceKm: item.deliveryDistanceKm,
+            );
+            _cart.replaceItem(item.id, replacement);
+            _revalidateCartSilently();
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -946,7 +1085,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       children: [
-        if (_revalidationIssues.isNotEmpty) ...[
+        if (_revalidationIssues.isNotEmpty || _revalidationFailed) ...[
           Container(
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 14),
@@ -991,20 +1130,75 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                   ],
                 ),
                 const SizedBox(height: 6),
-                ..._revalidationIssues.map(
-                  (iss) => Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      '• ${(iss is Map ? iss['message'] : iss)?.toString() ?? ''}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _hasBlockingIssues
-                            ? AppTheme.errorRed
-                            : AppTheme.textPrimary,
-                      ),
+                ..._revalidationIssues.map((iss) {
+                  final issMap = iss is Map ? iss : const {};
+                  final code = (issMap['code'] ?? '').toString().toUpperCase();
+                  final msg =
+                      (iss is Map ? iss['message'] : iss)?.toString() ?? '';
+                  final lId = (issMap['listing_id'] ?? '').toString();
+                  final matchedItem = lId.isNotEmpty
+                      ? _cart.items
+                          .where((it) => it.listingId == lId)
+                          .firstOrNull
+                      : null;
+                  final isStockIssue = code == 'INSUFFICIENT_STOCK' ||
+                      code == 'OUT_OF_STOCK' ||
+                      code == 'STOCK_NOT_CONFIGURED';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '• $msg',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _hasBlockingIssues
+                                ? AppTheme.errorRed
+                                : AppTheme.textPrimary,
+                          ),
+                        ),
+                        if (isStockIssue && matchedItem != null) ...[
+                          const SizedBox(height: 4),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppTheme.primaryGreenDark,
+                              side: const BorderSide(
+                                  color: AppTheme.primaryGreen),
+                              backgroundColor: AppTheme.white,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () =>
+                                _openAlternativesForCartItem(matchedItem),
+                            icon:
+                                const Icon(Icons.storefront_outlined, size: 15),
+                            label: const Text(
+                              'Find Alternative Vendor',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+                if (_revalidationFailed) ...[
+                  Text(
+                    _error ??
+                        'Unable to verify cart stock & prices right now. Tap Retry before checkout.',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.errorRed,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: _revalidateCartSilently,
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('Retry Verification'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1191,20 +1385,36 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                               ),
                             ),
                             InkWell(
-                              onTap: () =>
-                                  _updateItemQuantity(item, item.quantity + 1),
+                              onTap: (item.effectiveMaxQuantity == null ||
+                                      item.quantity <
+                                          item.effectiveMaxQuantity!)
+                                  ? () => _updateItemQuantity(
+                                      item,
+                                      item.quantity +
+                                          (item.quantityStep > 1
+                                              ? item.quantityStep
+                                              : 1))
+                                  : null,
                               borderRadius: BorderRadius.circular(14),
                               child: Container(
                                 width: 26,
                                 height: 26,
-                                decoration: const BoxDecoration(
-                                  color: AppTheme.primaryGreenLight,
+                                decoration: BoxDecoration(
+                                  color: (item.effectiveMaxQuantity == null ||
+                                          item.quantity <
+                                              item.effectiveMaxQuantity!)
+                                      ? AppTheme.primaryGreenLight
+                                      : AppTheme.surfaceMuted,
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.add_rounded,
                                   size: 15,
-                                  color: AppTheme.primaryGreenDark,
+                                  color: (item.effectiveMaxQuantity == null ||
+                                          item.quantity <
+                                              item.effectiveMaxQuantity!)
+                                      ? AppTheme.primaryGreenDark
+                                      : AppTheme.textSecondary,
                                 ),
                               ),
                             ),
@@ -1379,6 +1589,10 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                   value: 'NET_BANKING',
                   child: Text('Net Banking', overflow: TextOverflow.ellipsis)),
               DropdownMenuItem(
+                  value: 'COD',
+                  child: Text('Cash / Pay on Delivery (Vendor Confirms)',
+                      overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(
                   value: 'ESCROW_WALLET',
                   child: Text('DODO Escrow Wallet',
                       overflow: TextOverflow.ellipsis)),
@@ -1434,9 +1648,30 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: AppTheme.errorBorder),
               ),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: AppTheme.errorRed, fontSize: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _error!,
+                    style:
+                        const TextStyle(color: AppTheme.errorRed, fontSize: 12),
+                  ),
+                  if (_revalidationFailed) ...[
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.errorRed,
+                        backgroundColor: AppTheme.white,
+                        side: const BorderSide(color: AppTheme.errorBorder),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _revalidateCartSilently,
+                      icon: const Icon(Icons.refresh_rounded, size: 15),
+                      label: const Text('Retry Verification',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],

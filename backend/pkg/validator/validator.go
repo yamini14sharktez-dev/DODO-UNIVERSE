@@ -65,4 +65,3 @@ func ValidateOTP(otp string) (string, error) {
 	}
 	return trimmed, nil
 }
-

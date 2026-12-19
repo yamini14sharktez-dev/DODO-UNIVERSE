@@ -88,11 +88,25 @@ class GoAuthService implements IAuthService {
             body: {'refresh_token': refresh},
           );
           if (refreshRes is Map) {
-            final authErr = _handleAuthSuccess(refreshRes);
-            if (authErr == null) {
-              _authStateController.add(
-                  AuthState(AuthChangeEvent.tokenRefreshed, _currentSession));
-              return true;
+            final tokens = refreshRes['tokens'] is Map
+                ? refreshRes['tokens'] as Map
+                : refreshRes;
+            final newAccess = tokens['access_token']?.toString();
+            final newRefresh = tokens['refresh_token']?.toString() ?? refresh;
+            if (newAccess != null && newAccess.isNotEmpty) {
+              apiClient.setTokens(
+                accessToken: newAccess,
+                refreshToken: newRefresh,
+              );
+              final meRes = await apiClient.get('/api/v1/auth/me');
+              if (meRes is Map) {
+                _isRegistrationCompleted =
+                    meRes['is_registration_complete'] == true;
+                _updateLocalUserFromMe(meRes);
+                _authStateController.add(
+                    AuthState(AuthChangeEvent.tokenRefreshed, _currentSession));
+                return true;
+              }
             }
           }
         } catch (_) {
@@ -198,8 +212,27 @@ class GoAuthService implements IAuthService {
 
   @override
   Future<AuthResult> attachEmail({required String email}) async {
-    _pendingEmail = email.trim();
-    return const AuthResult.success();
+    final trimmed = email.trim();
+    _pendingEmail = trimmed;
+    if (_registrationToken == null || _registrationToken!.isEmpty) {
+      return const AuthResult.failure(
+        'Registration session missing or expired. Please restart registration.',
+      );
+    }
+    try {
+      await apiClient.post(
+        '/api/v1/auth/register/resend-email-otp',
+        body: {
+          'registration_token': _registrationToken,
+          'email': trimmed,
+        },
+      );
+      return const AuthResult.success();
+    } on ApiException catch (e) {
+      return AuthResult.failure(e.message);
+    } catch (e) {
+      return AuthResult.failure('Failed to send email verification OTP: $e');
+    }
   }
 
   @override

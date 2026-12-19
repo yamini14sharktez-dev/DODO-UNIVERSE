@@ -111,6 +111,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 	mux.Handle("PUT /api/v1/admin/listings/{id}/images/reorder", adminAuth(http.HandlerFunc(h.HandleReorderListingImages)))
 	mux.Handle("DELETE /api/v1/admin/listings/{id}/images", adminAuth(http.HandlerFunc(h.HandleRemoveListingImage)))
 	mux.Handle("POST /api/v1/admin/images/upload", adminAuth(http.HandlerFunc(h.HandleUploadAdminImage)))
+	mux.Handle("GET /api/v1/admin/inventory/overview", adminAuth(http.HandlerFunc(h.HandleGetInventoryOverview)))
+	mux.Handle("GET /api/v1/admin/listings/{id}/stock-ledger", adminAuth(http.HandlerFunc(h.HandleAdminListListingStockLedger)))
+	mux.Handle("POST /api/v1/admin/listings/{id}/stock-adjust", adminAuth(http.HandlerFunc(h.HandleAdminAdjustListingStock)))
 
 	// Bookings & Orders
 	mux.Handle("GET /api/v1/admin/orders", adminAuth(http.HandlerFunc(h.HandleListOrders)))
@@ -2422,4 +2425,3 @@ func (h *Handler) HandleUpdateHomeServiceSection(w http.ResponseWriter, r *http.
 		"items":        saved,
 	})
 }
-

@@ -72,12 +72,15 @@ class _ListingsScreenState extends State<ListingsScreen>
     ]);
   }
 
-  Future<void> _updateApproval(ProductListingItem item, String approval, {String? reviewNotes}) async {
+  Future<void> _updateApproval(ProductListingItem item, String approval,
+      {String? reviewNotes}) async {
     try {
-      await _client.updateListingApproval(item.id, approval, reviewNotes: reviewNotes);
+      await _client.updateListingApproval(item.id, approval,
+          reviewNotes: reviewNotes);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Listing "${item.title}" updated to $approval.')),
+          SnackBar(
+              content: Text('Listing "${item.title}" updated to $approval.')),
         );
       }
       _invalidateListingTopics();
@@ -90,12 +93,14 @@ class _ListingsScreenState extends State<ListingsScreen>
     }
   }
 
-  Future<void> _promptReviewNotesAndUpdate(ProductListingItem item, String approval, String title) async {
+  Future<void> _promptReviewNotesAndUpdate(
+      ProductListingItem item, String approval, String title) async {
     final notesCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        title: Text(title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: TextField(
@@ -108,7 +113,9 @@ class _ListingsScreenState extends State<ListingsScreen>
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Confirm'),
@@ -158,7 +165,8 @@ class _ListingsScreenState extends State<ListingsScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Moderate vendor catalog listings, pricing, and active status',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -189,101 +197,214 @@ class _ListingsScreenState extends State<ListingsScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : _listings.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No listings found',
-                              message: 'Vendor catalog listings will appear here for administrative moderation.',
+                              message:
+                                  'Vendor catalog listings will appear here for administrative moderation.',
                               icon: Icons.inventory_2_outlined,
                             ),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
+                              headingRowColor: WidgetStateProperty.all(
+                                  AdminTheme.surfaceAlt),
                               columns: const [
-                                DataColumn(label: Text('Item Title', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Vendor', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Category', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Price & Unit', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Transport Fee', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Approval', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Item Title',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Vendor',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Category',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Price & Unit',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Stock / Mode',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Transport Fee',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Status',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Approval',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Actions',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
                               ],
                               rows: _listings.map((item) {
                                 return DataRow(
                                   cells: [
                                     DataCell(Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                                        if (item.description != null && item.description!.isNotEmpty)
+                                        Text(item.title,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 13)),
+                                        if (item.description != null &&
+                                            item.description!.isNotEmpty)
                                           Text(
                                             item.description!.length > 40
                                                 ? '${item.description!.substring(0, 40)}...'
                                                 : item.description!,
-                                            style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    AdminTheme.textSecondary),
                                           ),
-                                        if (item.reviewNotes != null && item.reviewNotes!.trim().isNotEmpty)
+                                        if (item.reviewNotes != null &&
+                                            item.reviewNotes!.trim().isNotEmpty)
                                           Text(
                                             'Note: ${item.reviewNotes}',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(fontSize: 10.5, color: AdminTheme.warning),
+                                            style: const TextStyle(
+                                                fontSize: 10.5,
+                                                color: AdminTheme.warning),
                                           ),
                                       ],
                                     )),
-                                    DataCell(Text(item.vendorName ?? item.vendorId)),
-                                    DataCell(Text(item.categoryName ?? item.categoryId)),
-                                    DataCell(Text('₹${item.unitPrice.toStringAsFixed(2)} / ${item.pricingUnit}')),
-                                    DataCell(Text(item.hasTransportation ? '₹${item.transportationFee.toStringAsFixed(2)}' : 'None')),
+                                    DataCell(
+                                        Text(item.vendorName ?? item.vendorId)),
+                                    DataCell(Text(
+                                        item.categoryName ?? item.categoryId)),
+                                    DataCell(Text(
+                                        '₹${item.unitPrice.toStringAsFixed(2)} / ${item.pricingUnit}')),
+                                    DataCell(Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          item.stockTrackingMode == 'unlimited'
+                                              ? 'Unlimited'
+                                              : (item.stockTrackingMode ==
+                                                      'untracked'
+                                                  ? 'Untracked'
+                                                  : (item.availableStock != null
+                                                      ? '${item.availableStock!.toStringAsFixed(0)} ${item.pricingUnit}'
+                                                      : 'Not Set (NULL)')),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 12.5,
+                                            color: item.stockTrackingMode ==
+                                                        'tracked' &&
+                                                    (item.availableStock ==
+                                                            null ||
+                                                        item.availableStock! <=
+                                                            0)
+                                                ? AdminTheme.error
+                                                : AdminTheme.textPrimary,
+                                          ),
+                                        ),
+                                        if (item.reservedStock > 0)
+                                          Text(
+                                            'Reserved: ${item.reservedStock.toStringAsFixed(0)}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AdminTheme.textSecondary,
+                                            ),
+                                          ),
+                                      ],
+                                    )),
+                                    DataCell(Text(item.hasTransportation
+                                        ? '₹${item.transportationFee.toStringAsFixed(2)}'
+                                        : 'None')),
                                     DataCell(
                                       Switch(
                                         value: item.isActive,
                                         onChanged: (_) => _toggleActive(item),
                                       ),
                                     ),
-                                    DataCell(AdminBadge(label: item.approvalStatus.toUpperCase(), status: item.approvalStatus)),
+                                    DataCell(AdminBadge(
+                                        label:
+                                            item.approvalStatus.toUpperCase(),
+                                        status: item.approvalStatus)),
                                     DataCell(
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           IconButton(
-                                            icon: const Icon(Icons.photo_library_outlined, size: 18),
-                                            tooltip: 'Manage Images (${item.images.length})',
+                                            icon: const Icon(
+                                                Icons.photo_library_outlined,
+                                                size: 18),
+                                            tooltip:
+                                                'Manage Images (${item.images.length})',
                                             color: AdminTheme.pine700,
-                                            onPressed: () => _showListingImagesDialog(item),
+                                            onPressed: () =>
+                                                _showListingImagesDialog(item),
                                           ),
                                           if (item.approvalStatus != 'approved')
                                             IconButton(
-                                              icon: const Icon(Icons.check_circle_outline, size: 18),
+                                              icon: const Icon(
+                                                  Icons.check_circle_outline,
+                                                  size: 18),
                                               tooltip: 'Approve Listing',
                                               color: AdminTheme.success,
-                                              onPressed: () => _updateApproval(item, 'approved'),
+                                              onPressed: () => _updateApproval(
+                                                  item, 'approved'),
                                             ),
-                                          if (item.approvalStatus != 'changes_requested')
+                                          if (item.approvalStatus !=
+                                              'changes_requested')
                                             IconButton(
-                                              icon: const Icon(Icons.edit_note_outlined, size: 18),
+                                              icon: const Icon(
+                                                  Icons.edit_note_outlined,
+                                                  size: 18),
                                               tooltip: 'Request Changes',
                                               color: AdminTheme.warning,
-                                              onPressed: () => _promptReviewNotesAndUpdate(item, 'changes_requested', 'Request Changes for "${item.title}"'),
+                                              onPressed: () =>
+                                                  _promptReviewNotesAndUpdate(
+                                                      item,
+                                                      'changes_requested',
+                                                      'Request Changes for "${item.title}"'),
                                             ),
                                           if (item.approvalStatus != 'rejected')
                                             IconButton(
-                                              icon: const Icon(Icons.cancel_outlined, size: 18),
+                                              icon: const Icon(
+                                                  Icons.cancel_outlined,
+                                                  size: 18),
                                               tooltip: 'Reject Listing',
                                               color: AdminTheme.error,
-                                              onPressed: () => _promptReviewNotesAndUpdate(item, 'rejected', 'Reject "${item.title}"'),
+                                              onPressed: () =>
+                                                  _promptReviewNotesAndUpdate(
+                                                      item,
+                                                      'rejected',
+                                                      'Reject "${item.title}"'),
                                             ),
                                         ],
                                       ),
@@ -320,7 +441,9 @@ class _ListingsScreenState extends State<ListingsScreen>
                   if (dialogErr != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(dialogErr!, style: const TextStyle(color: AdminTheme.error, fontSize: 12)),
+                      child: Text(dialogErr!,
+                          style: const TextStyle(
+                              color: AdminTheme.error, fontSize: 12)),
                     ),
                   Row(
                     children: [
@@ -356,7 +479,9 @@ class _ListingsScreenState extends State<ListingsScreen>
                                 } catch (e) {
                                   setDialogState(() {
                                     busy = false;
-                                    dialogErr = e.toString().replaceAll('Exception: ', '');
+                                    dialogErr = e
+                                        .toString()
+                                        .replaceAll('Exception: ', '');
                                   });
                                 }
                               },
@@ -366,7 +491,8 @@ class _ListingsScreenState extends State<ListingsScreen>
                   ),
                   const SizedBox(height: 16),
                   if (currentImages.isEmpty)
-                    const Text('No images attached to this listing.', style: TextStyle(color: AdminTheme.textSecondary))
+                    const Text('No images attached to this listing.',
+                        style: TextStyle(color: AdminTheme.textSecondary))
                   else
                     Wrap(
                       spacing: 10,
@@ -385,7 +511,9 @@ class _ListingsScreenState extends State<ListingsScreen>
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: i == 0 ? AdminTheme.black : AdminTheme.border,
+                                      color: i == 0
+                                          ? AdminTheme.black
+                                          : AdminTheme.border,
                                       width: i == 0 ? 2 : 1,
                                     ),
                                   ),
@@ -394,7 +522,9 @@ class _ListingsScreenState extends State<ListingsScreen>
                                     child: Image.network(
                                       img,
                                       fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AdminTheme.textMuted),
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.broken_image_outlined,
+                                          color: AdminTheme.textMuted),
                                     ),
                                   ),
                                 ),
@@ -410,7 +540,8 @@ class _ListingsScreenState extends State<ListingsScreen>
                                               dialogErr = null;
                                             });
                                             try {
-                                              await _client.removeListingImage(item.id, img);
+                                              await _client.removeListingImage(
+                                                  item.id, img);
                                               setDialogState(() {
                                                 currentImages.removeAt(i);
                                                 busy = false;
@@ -419,14 +550,20 @@ class _ListingsScreenState extends State<ListingsScreen>
                                             } catch (e) {
                                               setDialogState(() {
                                                 busy = false;
-                                                dialogErr = e.toString().replaceAll('Exception: ', '');
+                                                dialogErr = e
+                                                    .toString()
+                                                    .replaceAll(
+                                                        'Exception: ', '');
                                               });
                                             }
                                           },
                                     child: Container(
                                       padding: const EdgeInsets.all(2),
-                                      decoration: const BoxDecoration(color: AdminTheme.error, shape: BoxShape.circle),
-                                      child: const Icon(Icons.close, size: 14, color: Colors.white),
+                                      decoration: const BoxDecoration(
+                                          color: AdminTheme.error,
+                                          shape: BoxShape.circle),
+                                      child: const Icon(Icons.close,
+                                          size: 14, color: Colors.white),
                                     ),
                                   ),
                                 ),
@@ -437,18 +574,23 @@ class _ListingsScreenState extends State<ListingsScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    icon: const Icon(Icons.chevron_left, size: 18),
+                                    icon: const Icon(Icons.chevron_left,
+                                        size: 18),
                                     padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
                                     onPressed: busy || i == 0
                                         ? null
                                         : () async {
-                                            final updated = List<String>.from(currentImages);
+                                            final updated = List<String>.from(
+                                                currentImages);
                                             final moved = updated.removeAt(i);
                                             updated.insert(i - 1, moved);
                                             setDialogState(() => busy = true);
                                             try {
-                                              final res = await _client.reorderListingImages(item.id, updated);
+                                              final res = await _client
+                                                  .reorderListingImages(
+                                                      item.id, updated);
                                               setDialogState(() {
                                                 currentImages = res;
                                                 busy = false;
@@ -457,24 +599,33 @@ class _ListingsScreenState extends State<ListingsScreen>
                                             } catch (e) {
                                               setDialogState(() {
                                                 busy = false;
-                                                dialogErr = e.toString().replaceAll('Exception: ', '');
+                                                dialogErr = e
+                                                    .toString()
+                                                    .replaceAll(
+                                                        'Exception: ', '');
                                               });
                                             }
                                           },
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.chevron_right, size: 18),
+                                    icon: const Icon(Icons.chevron_right,
+                                        size: 18),
                                     padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                    onPressed: busy || i == currentImages.length - 1
+                                    constraints: const BoxConstraints(
+                                        minWidth: 28, minHeight: 28),
+                                    onPressed: busy ||
+                                            i == currentImages.length - 1
                                         ? null
                                         : () async {
-                                            final updated = List<String>.from(currentImages);
+                                            final updated = List<String>.from(
+                                                currentImages);
                                             final moved = updated.removeAt(i);
                                             updated.insert(i + 1, moved);
                                             setDialogState(() => busy = true);
                                             try {
-                                              final res = await _client.reorderListingImages(item.id, updated);
+                                              final res = await _client
+                                                  .reorderListingImages(
+                                                      item.id, updated);
                                               setDialogState(() {
                                                 currentImages = res;
                                                 busy = false;
@@ -483,7 +634,10 @@ class _ListingsScreenState extends State<ListingsScreen>
                                             } catch (e) {
                                               setDialogState(() {
                                                 busy = false;
-                                                dialogErr = e.toString().replaceAll('Exception: ', '');
+                                                dialogErr = e
+                                                    .toString()
+                                                    .replaceAll(
+                                                        'Exception: ', '');
                                               });
                                             }
                                           },

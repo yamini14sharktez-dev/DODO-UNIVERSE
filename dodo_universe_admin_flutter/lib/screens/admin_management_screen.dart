@@ -76,7 +76,8 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
         builder: (context, setDialogState) => AlertDialog(
           title: const Row(
             children: [
-              Icon(Icons.admin_panel_settings_outlined, color: AdminTheme.pine700),
+              Icon(Icons.admin_panel_settings_outlined,
+                  color: AdminTheme.pine700),
               SizedBox(width: 8),
               Text('Provision New Administrator'),
             ],
@@ -87,25 +88,43 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
+                  TextField(
+                      controller: nameCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Full Name *')),
                   const SizedBox(height: 12),
-                  TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Email Address *')),
+                  TextField(
+                      controller: emailCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Email Address *')),
                   const SizedBox(height: 12),
-                  TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone Number (10 digits) *')),
+                  TextField(
+                      controller: phoneCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Phone Number (10 digits) *')),
                   const SizedBox(height: 12),
                   TextField(
                     controller: passCtrl,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Initial Password *', hintText: 'Minimum 8 characters'),
+                    decoration: const InputDecoration(
+                        labelText: 'Initial Password *',
+                        hintText: 'Minimum 8 characters'),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: role,
-                    decoration: const InputDecoration(labelText: 'Role-Based Access Control *'),
+                    decoration: const InputDecoration(
+                        labelText: 'Role-Based Access Control *'),
                     items: const [
-                      DropdownMenuItem(value: 'super_admin', child: Text('Super Admin (Full Access)')),
-                      DropdownMenuItem(value: 'operations_admin', child: Text('Operations Admin (Catalog & People)')),
-                      DropdownMenuItem(value: 'finance_admin', child: Text('Finance Admin (Payments & Ledger)')),
+                      DropdownMenuItem(
+                          value: 'super_admin',
+                          child: Text('Super Admin (Full Access)')),
+                      DropdownMenuItem(
+                          value: 'operations_admin',
+                          child: Text('Operations Admin (Catalog & People)')),
+                      DropdownMenuItem(
+                          value: 'finance_admin',
+                          child: Text('Finance Admin (Payments & Ledger)')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => role = val);
@@ -116,11 +135,15 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700),
-              child: const Text('Provision Admin', style: TextStyle(color: Colors.white)),
+              style:
+                  ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700),
+              child: const Text('Provision Admin',
+                  style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
@@ -142,7 +165,9 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Administrator "${nameCtrl.text.trim()}" provisioned.')),
+            SnackBar(
+                content: Text(
+                    'Administrator "${nameCtrl.text.trim()}" provisioned.')),
           );
         }
         AdminSyncService.instance.invalidate(const [AdminSyncTopic.admins]);
@@ -192,7 +217,8 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Super Admin control console: Provision and manage administrative personnel and scopes',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -224,50 +250,85 @@ class _AdminManagementScreenState extends State<AdminManagementScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : _admins.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No administrators found',
-                              message: 'Use "New Administrator" to add staff members.',
+                              message:
+                                  'Use "New Administrator" to add staff members.',
                               icon: Icons.admin_panel_settings_outlined,
                             ),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
+                              headingRowColor: WidgetStateProperty.all(
+                                  AdminTheme.surfaceAlt),
                               columns: const [
-                                DataColumn(label: Text('Full Name', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Email', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Phone', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Role Scope', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Active', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Last Login', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Created At', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Full Name',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Email',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Phone',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Role Scope',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Active',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Last Login',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Created At',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
                               ],
                               rows: _admins.map((admin) {
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(admin.fullName, style: const TextStyle(fontWeight: FontWeight.w600))),
+                                    DataCell(Text(admin.fullName,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600))),
                                     DataCell(Text(admin.email)),
                                     DataCell(Text(admin.phone)),
-                                    DataCell(AdminBadge(label: admin.role, status: 'active')),
+                                    DataCell(AdminBadge(
+                                        label: admin.role, status: 'active')),
                                     DataCell(
                                       Switch(
                                         value: admin.isActive,
-                                        onChanged: (_) => _toggleAdminActive(admin),
+                                        onChanged: (_) =>
+                                            _toggleAdminActive(admin),
                                       ),
                                     ),
-                                    DataCell(Text(admin.lastLoginAt ?? 'Never')),
-                                    DataCell(Text(admin.createdAt.length >= 10 ? admin.createdAt.substring(0, 10) : admin.createdAt)),
+                                    DataCell(
+                                        Text(admin.lastLoginAt ?? 'Never')),
+                                    DataCell(Text(admin.createdAt.length >= 10
+                                        ? admin.createdAt.substring(0, 10)
+                                        : admin.createdAt)),
                                   ],
                                 );
                               }).toList(),

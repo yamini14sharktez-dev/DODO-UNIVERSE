@@ -138,6 +138,7 @@ void main() {
       'unit_price': 10.0,
       'final_price': 10.0,
       'min_order_quantity': 500,
+      'available_stock': 10000,
       'pricing_unit': 'piece',
       'service_rules': {
         'quantity_presets': [500, 1000, 2000],
@@ -177,6 +178,7 @@ void main() {
     expect(find.text('Transport'), findsNothing);
 
     // Tap Custom to reveal manual stepper/input, enter 750, then pick 1000 piece preset
+    await tester.ensureVisible(find.text('Custom'));
     await tester.tap(find.text('Custom'));
     await tester.pumpAndSettle();
     expect(find.text('Custom Quantity'), findsOneWidget);
@@ -187,6 +189,7 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.ensureVisible(find.text('1000 piece'));
     await tester.tap(find.text('1000 piece'));
     await tester.pumpAndSettle();
 

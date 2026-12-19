@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"dodo-universe-backend/internal/models"
+
 	"github.com/google/uuid"
 )
 
@@ -166,8 +168,12 @@ func (r *pgPackageRepo) UpdateServiceComponent(ctx context.Context, comp *models
 func (r *pgPackageRepo) DeleteServiceComponent(ctx context.Context, id uuid.UUID) (bool, error) {
 	// Check if this component has ever been ordered or is in use in vendor listings
 	var orderCount, listingCount int
-	_ = r.q().QueryRowContext(ctx, "SELECT count(*) FROM public.order_selected_components WHERE component_id = $1", id).Scan(&orderCount)
-	_ = r.q().QueryRowContext(ctx, "SELECT count(*) FROM public.vendor_listing_components WHERE component_id = $1", id).Scan(&listingCount)
+	if err := r.q().QueryRowContext(ctx, "SELECT count(*) FROM public.order_selected_components WHERE component_id = $1", id).Scan(&orderCount); err != nil {
+		return false, fmt.Errorf("failed to check order usage for service component: %w", err)
+	}
+	if err := r.q().QueryRowContext(ctx, "SELECT count(*) FROM public.vendor_listing_components WHERE component_id = $1", id).Scan(&listingCount); err != nil {
+		return false, fmt.Errorf("failed to check listing usage for service component: %w", err)
+	}
 
 	if orderCount > 0 || listingCount > 0 {
 		// Two-tier safety: Soft-archive to preserve historical orders and vendor configurations
@@ -177,13 +183,19 @@ func (r *pgPackageRepo) DeleteServiceComponent(ctx context.Context, id uuid.UUID
 			return false, fmt.Errorf("failed to soft-archive service component: %w", err)
 		}
 		// Also mark unmandatory in mappings so it doesn't block future orders
-		_, _ = r.q().ExecContext(ctx, "UPDATE public.service_component_mappings SET is_mandatory = FALSE WHERE component_id = $1", id)
+		if _, err := r.q().ExecContext(ctx, "UPDATE public.service_component_mappings SET is_mandatory = FALSE WHERE component_id = $1", id); err != nil {
+			return false, fmt.Errorf("failed to relax service component mappings: %w", err)
+		}
 		return false, nil // false = archived, not hard deleted
 	}
 
 	// Unused draft: safe to hard delete
-	_, _ = r.q().ExecContext(ctx, "DELETE FROM public.component_requirement_fields WHERE component_id = $1", id)
-	_, _ = r.q().ExecContext(ctx, "DELETE FROM public.service_component_mappings WHERE component_id = $1", id)
+	if _, err := r.q().ExecContext(ctx, "DELETE FROM public.component_requirement_fields WHERE component_id = $1", id); err != nil {
+		return false, fmt.Errorf("failed to delete component requirement fields: %w", err)
+	}
+	if _, err := r.q().ExecContext(ctx, "DELETE FROM public.service_component_mappings WHERE component_id = $1", id); err != nil {
+		return false, fmt.Errorf("failed to delete service component mappings: %w", err)
+	}
 	res, err := r.q().ExecContext(ctx, "DELETE FROM public.service_components WHERE id = $1", id)
 	if err != nil {
 		return false, fmt.Errorf("failed to hard delete service component: %w", err)
@@ -194,10 +206,6 @@ func (r *pgPackageRepo) DeleteServiceComponent(ctx context.Context, id uuid.UUID
 	}
 	return true, nil // true = hard deleted
 }
-
-
-
-
 
 // 2. Component Mappings
 func (r *pgPackageRepo) MapComponentToService(ctx context.Context, mapping *models.ServiceComponentMapping) error {
@@ -597,16 +605,23 @@ func (r *pgPackageRepo) CreateMasterOrder(ctx context.Context, mo *models.Master
 	mo.CreatedAt = now
 	mo.UpdatedAt = now
 	if mo.PaymentStatus == "" {
-		mo.PaymentStatus = "paid"
+		mo.PaymentStatus = "pending"
+	}
+
+	var idemKey sql.NullString
+	if k := strings.TrimSpace(mo.IdempotencyKey); k != "" {
+		idemKey = sql.NullString{String: k, Valid: true}
 	}
 
 	query := `
 		INSERT INTO public.master_orders (
-			id, customer_id, payment_reference, payment_status, grand_total, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			id, customer_id, payment_reference, payment_status, grand_total,
+			idempotency_key, payment_expires_at, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
 	_, err := r.q().ExecContext(ctx, query,
-		mo.ID, mo.CustomerID, mo.PaymentReference, mo.PaymentStatus, mo.GrandTotal, mo.CreatedAt, mo.UpdatedAt,
+		mo.ID, mo.CustomerID, mo.PaymentReference, mo.PaymentStatus, mo.GrandTotal,
+		idemKey, mo.PaymentExpiresAt, mo.CreatedAt, mo.UpdatedAt,
 	)
 	return err
 }
@@ -614,7 +629,8 @@ func (r *pgPackageRepo) CreateMasterOrder(ctx context.Context, mo *models.Master
 func (r *pgPackageRepo) GetMasterOrder(ctx context.Context, id uuid.UUID) (*models.MasterOrder, error) {
 	query := `
 		SELECT m.id, m.customer_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''),
-		       COALESCE(m.payment_reference, ''), m.payment_status, m.grand_total, m.created_at, m.updated_at
+		       COALESCE(m.payment_reference, ''), m.payment_status, m.grand_total,
+		       COALESCE(m.idempotency_key, ''), m.payment_expires_at, m.created_at, m.updated_at
 		FROM public.master_orders m
 		JOIN public.app_users u ON m.customer_id = u.id
 		WHERE m.id = $1
@@ -622,7 +638,8 @@ func (r *pgPackageRepo) GetMasterOrder(ctx context.Context, id uuid.UUID) (*mode
 	mo := &models.MasterOrder{}
 	err := r.q().QueryRowContext(ctx, query, id).Scan(
 		&mo.ID, &mo.CustomerID, &mo.CustomerName, &mo.CustomerPhone,
-		&mo.PaymentReference, &mo.PaymentStatus, &mo.GrandTotal, &mo.CreatedAt, &mo.UpdatedAt,
+		&mo.PaymentReference, &mo.PaymentStatus, &mo.GrandTotal,
+		&mo.IdempotencyKey, &mo.PaymentExpiresAt, &mo.CreatedAt, &mo.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -630,10 +647,48 @@ func (r *pgPackageRepo) GetMasterOrder(ctx context.Context, id uuid.UUID) (*mode
 	return mo, err
 }
 
+func (r *pgPackageRepo) FindMasterOrderByIdempotencyKey(ctx context.Context, customerID uuid.UUID, idempotencyKey string) (*models.MasterOrder, error) {
+	key := strings.TrimSpace(idempotencyKey)
+	if key == "" {
+		return nil, ErrNotFound
+	}
+	query := `
+		SELECT m.id, m.customer_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''),
+		       COALESCE(m.payment_reference, ''), m.payment_status, m.grand_total,
+		       COALESCE(m.idempotency_key, ''), m.payment_expires_at, m.created_at, m.updated_at
+		FROM public.master_orders m
+		JOIN public.app_users u ON m.customer_id = u.id
+		WHERE m.customer_id = $1 AND m.idempotency_key = $2
+	`
+	mo := &models.MasterOrder{}
+	err := r.q().QueryRowContext(ctx, query, customerID, key).Scan(
+		&mo.ID, &mo.CustomerID, &mo.CustomerName, &mo.CustomerPhone,
+		&mo.PaymentReference, &mo.PaymentStatus, &mo.GrandTotal,
+		&mo.IdempotencyKey, &mo.PaymentExpiresAt, &mo.CreatedAt, &mo.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return mo, err
+}
+
+func (r *pgPackageRepo) UpdateMasterOrderPaymentStatus(ctx context.Context, masterOrderID uuid.UUID, status, paymentReference string) error {
+	query := `
+		UPDATE public.master_orders
+		SET payment_status = $2,
+		    payment_reference = CASE WHEN $3 <> '' THEN $3 ELSE payment_reference END,
+		    updated_at = NOW()
+		WHERE id = $1
+	`
+	_, err := r.q().ExecContext(ctx, query, masterOrderID, status, strings.TrimSpace(paymentReference))
+	return err
+}
+
 func (r *pgPackageRepo) ListCustomerMasterOrders(ctx context.Context, customerID uuid.UUID) ([]*models.MasterOrder, error) {
 	query := `
 		SELECT m.id, m.customer_id, COALESCE(u.full_name, ''), COALESCE(u.phone, ''),
-		       COALESCE(m.payment_reference, ''), m.payment_status, m.grand_total, m.created_at, m.updated_at
+		       COALESCE(m.payment_reference, ''), m.payment_status, m.grand_total,
+		       COALESCE(m.idempotency_key, ''), m.payment_expires_at, m.created_at, m.updated_at
 		FROM public.master_orders m
 		JOIN public.app_users u ON m.customer_id = u.id
 		WHERE m.customer_id = $1
@@ -650,7 +705,8 @@ func (r *pgPackageRepo) ListCustomerMasterOrders(ctx context.Context, customerID
 		mo := &models.MasterOrder{}
 		if err := rows.Scan(
 			&mo.ID, &mo.CustomerID, &mo.CustomerName, &mo.CustomerPhone,
-			&mo.PaymentReference, &mo.PaymentStatus, &mo.GrandTotal, &mo.CreatedAt, &mo.UpdatedAt,
+			&mo.PaymentReference, &mo.PaymentStatus, &mo.GrandTotal,
+			&mo.IdempotencyKey, &mo.PaymentExpiresAt, &mo.CreatedAt, &mo.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -803,10 +859,6 @@ func (r *pgPackageRepo) UpdateOrderStageStatus(ctx context.Context, stageID uuid
 	return nil
 }
 
-
-
-
-
 // 8. Fulfillment Trips
 func (r *pgPackageRepo) CreateFulfillmentTrip(ctx context.Context, trip *models.OrderFulfillmentTrip) error {
 	if trip.ID == uuid.Nil {
@@ -914,10 +966,6 @@ func (r *pgPackageRepo) UpdateFulfillmentTripStatus(ctx context.Context, tripID 
 	}
 	return nil
 }
-
-
-
-
 
 // 9. Additional Requests (Foundations for Phase 6)
 func (r *pgPackageRepo) CreateAdditionalRequest(ctx context.Context, req *models.OrderAdditionalRequest) error {

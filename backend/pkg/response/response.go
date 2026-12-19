@@ -109,4 +109,3 @@ func NotFound(w http.ResponseWriter, message string, code ...string) {
 func InternalServerError(w http.ResponseWriter, message string) {
 	Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", message)
 }
-

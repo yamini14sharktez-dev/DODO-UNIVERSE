@@ -374,13 +374,14 @@ void main() {
                   'categories': [],
                   'matched_listing_ids': ['l-1'],
                   'listings': [
-                    {
+                    const {
                       'id': 'l-1',
                       'vendor_id': 'v-yamini',
                       'title': 'Premium Bricks',
                       'listing_type': 'direct_order',
                       'unit_price': 12,
                       'pricing_unit': 'piece',
+                      'available_stock': 5000,
                       'within_radius': true,
                     },
                   ],
@@ -533,6 +534,7 @@ void main() {
                       'listing_type': 'direct_order',
                       'unit_price': 12,
                       'pricing_unit': 'piece',
+                      'available_stock': 5000,
                       'within_radius': true,
                     },
                     {

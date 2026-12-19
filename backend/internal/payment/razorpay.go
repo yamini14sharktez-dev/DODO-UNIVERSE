@@ -38,6 +38,17 @@ type RazorpayRefundResponse struct {
 	Status    string `json:"status"`
 }
 
+type RazorpayPaymentEntity struct {
+	ID               string `json:"id"`
+	OrderID          string `json:"order_id"`
+	Status           string `json:"status"` // created, authorized, captured, refunded, failed
+	Amount           int64  `json:"amount"`
+	Currency         string `json:"currency"`
+	Method           string `json:"method"`
+	Captured         bool   `json:"captured"`
+	ErrorDescription string `json:"error_description"`
+}
+
 // GatewayClient abstracts Razorpay HTTP operations for testability.
 type GatewayClient interface {
 	IsConfigured() bool
@@ -46,6 +57,8 @@ type GatewayClient interface {
 	VerifyPaymentSignature(orderID, paymentID, signature string) bool
 	VerifyWebhookSignature(rawBody []byte, signature string) bool
 	CreateRefund(ctx context.Context, paymentID string, amountPaise int64, notes map[string]string) (*RazorpayRefundResponse, error)
+	FetchOrderPayments(ctx context.Context, gatewayOrderID string) ([]RazorpayPaymentEntity, error)
+	FetchPayment(ctx context.Context, gatewayPaymentID string) (*RazorpayPaymentEntity, error)
 }
 
 type RazorpayClient struct {
@@ -194,4 +207,72 @@ func (c *RazorpayClient) CreateRefund(ctx context.Context, paymentID string, amo
 		return nil, err
 	}
 	return &out, nil
+}
+
+func (c *RazorpayClient) FetchOrderPayments(ctx context.Context, gatewayOrderID string) ([]RazorpayPaymentEntity, error) {
+	if !c.IsConfigured() {
+		return nil, ErrGatewayNotConfigured
+	}
+	oid := strings.TrimSpace(gatewayOrderID)
+	if oid == "" {
+		return nil, errors.New("gateway_order_id is required")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/orders/"+oid+"/payments", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", c.authHeader())
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("razorpay fetch order payments failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 16384))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("razorpay fetch order payments returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+
+	var envelope struct {
+		Items []RazorpayPaymentEntity `json:"items"`
+	}
+	if err := json.Unmarshal(respBytes, &envelope); err != nil {
+		return nil, err
+	}
+	return envelope.Items, nil
+}
+
+func (c *RazorpayClient) FetchPayment(ctx context.Context, gatewayPaymentID string) (*RazorpayPaymentEntity, error) {
+	if !c.IsConfigured() {
+		return nil, ErrGatewayNotConfigured
+	}
+	pid := strings.TrimSpace(gatewayPaymentID)
+	if pid == "" {
+		return nil, errors.New("gateway_payment_id is required")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/payments/"+pid, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", c.authHeader())
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("razorpay fetch payment failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("razorpay fetch payment returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+
+	var entity RazorpayPaymentEntity
+	if err := json.Unmarshal(respBytes, &entity); err != nil {
+		return nil, err
+	}
+	return &entity, nil
 }

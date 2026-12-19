@@ -104,23 +104,23 @@ const (
 
 // ServiceComponent represents an Admin-defined modular service building block.
 type ServiceComponent struct {
-	ID                      uuid.UUID `json:"id"`
-	ComponentKey            string    `json:"component_key"`
-	DisplayName             string    `json:"display_name"`
-	Description             string    `json:"description,omitempty"`
-	IconName                string    `json:"icon_name,omitempty"`
-	PricingType             string    `json:"pricing_type"`
-	IsActive                bool      `json:"is_active"`
-	RequiresApproval        bool      `json:"requires_approval"`
-	SortOrder               int       `json:"sort_order"`
-	CanVendorProvide        bool      `json:"can_vendor_provide"`
-	CanCustomerArrange      bool      `json:"can_customer_arrange"`
-	AllowExclusion          bool      `json:"allow_exclusion"`
+	ID                      uuid.UUID                    `json:"id"`
+	ComponentKey            string                       `json:"component_key"`
+	DisplayName             string                       `json:"display_name"`
+	Description             string                       `json:"description,omitempty"`
+	IconName                string                       `json:"icon_name,omitempty"`
+	PricingType             string                       `json:"pricing_type"`
+	IsActive                bool                         `json:"is_active"`
+	RequiresApproval        bool                         `json:"requires_approval"`
+	SortOrder               int                          `json:"sort_order"`
+	CanVendorProvide        bool                         `json:"can_vendor_provide"`
+	CanCustomerArrange      bool                         `json:"can_customer_arrange"`
+	AllowExclusion          bool                         `json:"allow_exclusion"`
 	CustomerArrangementMode string                       `json:"customer_arrangement_mode"` // REQUIRED, OPTIONAL, NONE
 	RequirementFields       []*ComponentRequirementField `json:"requirement_fields,omitempty"`
 	DeletedAt               *time.Time                   `json:"deleted_at,omitempty"`
-	CreatedAt               time.Time  `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
+	CreatedAt               time.Time                    `json:"created_at"`
+	UpdatedAt               time.Time                    `json:"updated_at"`
 }
 
 // ServiceComponentMapping scopes a ServiceComponent to a Main Service category.
@@ -169,7 +169,7 @@ type VendorListingComponent struct {
 	ComponentID     uuid.UUID         `json:"component_id"`
 	Component       *ServiceComponent `json:"component,omitempty"`
 	IsEnabled       bool              `json:"is_enabled"`
-	OfferingMode    string            `json:"offering_mode"` // INCLUDED_IN_BASE, OPTIONAL_ADDON, CUSTOMER_ARRANGED, NOT_OFFERED
+	OfferingMode    string            `json:"offering_mode"`  // INCLUDED_IN_BASE, OPTIONAL_ADDON, CUSTOMER_ARRANGED, NOT_OFFERED
 	ProvisionMode   string            `json:"provision_mode"` // VENDOR_PROVIDED, CUSTOMER_ARRANGED, NOT_APPLICABLE
 	PricingConfig   json.RawMessage   `json:"pricing_config"`
 	ServiceRadiusKM *float64          `json:"service_radius_km,omitempty"`
@@ -186,6 +186,8 @@ type MasterOrder struct {
 	PaymentReference string        `json:"payment_reference,omitempty"`
 	PaymentStatus    string        `json:"payment_status"` // pending, paid, failed, refunded, partially_refunded
 	GrandTotal       float64       `json:"grand_total"`
+	IdempotencyKey   string        `json:"idempotency_key,omitempty"`
+	PaymentExpiresAt *time.Time    `json:"payment_expires_at,omitempty"`
 	SubOrders        []*AdminOrder `json:"sub_orders,omitempty"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
@@ -211,7 +213,7 @@ type OrderStageInstance struct {
 	StageKey      string          `json:"stage_key"`
 	StageName     string          `json:"stage_name"`
 	SequenceOrder int             `json:"sequence_order"`
-	Status        string          `json:"status"` // PENDING, ACTIVE, COMPLETED, SKIPPED
+	Status        string          `json:"status"`        // PENDING, ACTIVE, COMPLETED, SKIPPED
 	AssignedRole  string          `json:"assigned_role"` // VENDOR, DRIVER, CUSTOMER, ADMIN
 	CompletedAt   *time.Time      `json:"completed_at,omitempty"`
 	CompletedBy   *uuid.UUID      `json:"completed_by,omitempty"`
@@ -229,8 +231,8 @@ type OrderFulfillmentTrip struct {
 	DriverName          string          `json:"driver_name,omitempty"`
 	DriverPhone         string          `json:"driver_phone,omitempty"`
 	VehicleRegistration string          `json:"vehicle_registration,omitempty"`
-	TripStatus          string          `json:"trip_status"` // ASSIGNED, LOADING, IN_TRANSIT, ARRIVED, DELIVERED, FAILED
-	VerificationPinHash string          `json:"-"` // Not exposed in JSON
+	TripStatus          string          `json:"trip_status"`                // ASSIGNED, LOADING, IN_TRANSIT, ARRIVED, DELIVERED, FAILED
+	VerificationPinHash string          `json:"-"`                          // Not exposed in JSON
 	VerificationPin     string          `json:"verification_pin,omitempty"` // Exposed only to authorized customer/vendor
 	ProofPhotos         json.RawMessage `json:"proof_photos,omitempty"`
 	DepartedAt          *time.Time      `json:"departed_at,omitempty"`
@@ -246,7 +248,7 @@ type OrderAdditionalRequest struct {
 	RequestedBy       uuid.UUID  `json:"requested_by"`
 	RequestType       string     `json:"request_type"` // BREAKDOWN_ASSISTANCE, EXTRA_LABOUR, EQUIPMENT_SUPPORT, EXTRA_MATERIAL
 	Description       string     `json:"description"`
-	Status            string     `json:"status"` // REQUESTED, APPROVED, DISPATCHED, RESOLVED, REJECTED
+	Status            string     `json:"status"`                    // REQUESTED, APPROVED, DISPATCHED, RESOLVED, REJECTED
 	ResolutionMode    string     `json:"resolution_mode,omitempty"` // SELF_RESOLVE, PLATFORM_DISPATCH
 	AdditionalFee     float64    `json:"additional_fee"`
 	AuxiliaryVendorID *uuid.UUID `json:"auxiliary_vendor_id,omitempty"`
@@ -380,4 +382,3 @@ type MainServiceIncidentMapping struct {
 	IsActive          bool                    `json:"is_active"`
 	CreatedAt         time.Time               `json:"created_at"`
 }
-

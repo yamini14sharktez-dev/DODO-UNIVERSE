@@ -59,6 +59,8 @@ func TestHomeServiceSections_AdminConfigAndCustomerEligibility(t *testing.T) {
 		BusinessAddress: json.RawMessage(`{"city":"Medchal","latitude":17.75,"longitude":78.39,"coverage_radius_km":10}`),
 	})
 
+	avail1 := 1000.0
+	avail2 := 1000.0
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID:             uuid.New(),
 		VendorID:       nearVendor,
@@ -67,6 +69,7 @@ func TestHomeServiceSections_AdminConfigAndCustomerEligibility(t *testing.T) {
 		Title:          "Red Clay Units",
 		ListingType:    "direct_order",
 		UnitPrice:      12,
+		AvailableStock: &avail1,
 		IsActive:       true,
 		ApprovalStatus: "approved",
 	})
@@ -78,6 +81,7 @@ func TestHomeServiceSections_AdminConfigAndCustomerEligibility(t *testing.T) {
 		Title:          "OPC Bags",
 		ListingType:    "direct_order",
 		UnitPrice:      380,
+		AvailableStock: &avail2,
 		IsActive:       true,
 		ApprovalStatus: "approved",
 	})
@@ -246,15 +250,17 @@ func TestHomeServiceSections_PopularRankedByLocationBookingsAndFallback(t *testi
 	bricksListingID := uuid.New()
 	cementListingID := uuid.New()
 	plumbingListingID := uuid.New()
+	availB := 1000.0
+	availC := 1000.0
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID: bricksListingID, VendorID: hydVendor, VendorName: "Hyd Supplier",
 		CategoryID: subRedBricks, Title: "Red Bricks", ListingType: "direct_order",
-		UnitPrice: 12, IsActive: true, ApprovalStatus: "approved",
+		UnitPrice: 12, AvailableStock: &availB, IsActive: true, ApprovalStatus: "approved",
 	})
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID: cementListingID, VendorID: hydVendor, VendorName: "Hyd Supplier",
 		CategoryID: subOPC, Title: "OPC 50kg", ListingType: "direct_order",
-		UnitPrice: 380, IsActive: true, ApprovalStatus: "approved",
+		UnitPrice: 380, AvailableStock: &availC, IsActive: true, ApprovalStatus: "approved",
 	})
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID: plumbingListingID, VendorID: mumVendor, VendorName: "Mumbai Plumbers",
@@ -336,10 +342,11 @@ func TestHomeServiceSections_PopularRankedByLocationBookingsAndFallback(t *testi
 		BusinessName:    "BLR Multi",
 		BusinessAddress: json.RawMessage(`{"city":"Bangalore","latitude":12.97,"longitude":77.59,"coverage_radius_km":20}`),
 	})
+	availBlr := 1000.0
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID: uuid.New(), VendorID: blrVendor, VendorName: "BLR Multi",
 		CategoryID: subRedBricks, Title: "BLR Bricks", ListingType: "direct_order",
-		UnitPrice: 12, IsActive: true, ApprovalStatus: "approved",
+		UnitPrice: 12, AvailableStock: &availBlr, IsActive: true, ApprovalStatus: "approved",
 	})
 	_ = store.Admin().CreateListing(ctx, &models.ProductListing{
 		ID: uuid.New(), VendorID: blrVendor, VendorName: "BLR Multi",

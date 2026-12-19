@@ -688,6 +688,16 @@ func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.Produc
 	if listing.Images == nil {
 		listing.Images = []string{}
 	}
+	mode := listing.StockTrackingMode
+	if !models.IsValidStockTrackingMode(mode) {
+		if derived, mErr := models.DefaultStockTrackingModeForListingType(listing.ListingType); mErr == nil {
+			mode = derived
+		}
+	}
+	qStep := listing.QuantityStep
+	if qStep <= 0 {
+		qStep = 1.0
+	}
 
 	query := `
 		INSERT INTO public.product_listings (
@@ -695,15 +705,17 @@ func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.Produc
 			unit_price, pricing_unit, min_order_quantity, has_transportation,
 			transportation_fee, is_active, approval_status, review_notes, service_rules,
 			regular_price, discount_type, discount_value, final_price,
-			max_order_quantity, min_order_value, available_stock, images,
-			created_at, updated_at
+			max_order_quantity, min_order_value, available_stock,
+			stock_tracking_mode, reserved_stock, low_stock_threshold, quantity_step, stock_version,
+			images, created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11,
 			$12, $13, $14, $15, $16,
 			$17, $18, $19, $20,
-			$21, $22, $23, $24,
-			$25, $25
+			$21, $22, $23,
+			NULLIF($24, ''), 0.00, $25, $26, 1,
+			$27, $28, $28
 		)
 	`
 	_, err := r.q().ExecContext(ctx, query,
@@ -711,8 +723,9 @@ func (r *pgVendorRepo) CreateListing(ctx context.Context, listing *models.Produc
 		listing.UnitPrice, listing.PricingUnit, listing.MinOrderQuantity, listing.HasTransportation,
 		listing.TransportationFee, listing.IsActive, appStatus, listing.ReviewNotes, sRules,
 		listing.RegularPrice, listing.DiscountType, listing.DiscountValue, listing.FinalPrice,
-		listing.MaxOrderQuantity, listing.MinOrderValue, listing.AvailableStock, pq.Array(listing.Images),
-		now,
+		listing.MaxOrderQuantity, listing.MinOrderValue, listing.AvailableStock,
+		mode, listing.LowStockThreshold, qStep,
+		pq.Array(listing.Images), now,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create listing: %w", err)
@@ -731,6 +744,8 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 		       COALESCE(pl.regular_price, pl.unit_price), COALESCE(pl.discount_type, 'none'),
 		       COALESCE(pl.discount_value, 0.00), COALESCE(pl.final_price, pl.unit_price),
 		       pl.max_order_quantity, pl.min_order_value, pl.available_stock,
+		       COALESCE(pl.stock_tracking_mode, ''), COALESCE(pl.reserved_stock, 0), pl.low_stock_threshold,
+		       COALESCE(pl.quantity_step, 1.00), COALESCE(pl.stock_version, 1),
 		       COALESCE(pl.images, '{}'::text[]), pl.deleted_at,
 		       pl.created_at, pl.updated_at
 		FROM public.product_listings pl
@@ -750,7 +765,7 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 	for rows.Next() {
 		pl := &models.ProductListing{}
 		var sRules []byte
-		var maxOrd, minVal, availStock sql.NullFloat64
+		var maxOrd, minVal, availStock, lowThresh sql.NullFloat64
 		if err := rows.Scan(
 			&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
 			&pl.VendorCategoryID, &pl.VendorCategoryName,
@@ -760,10 +775,15 @@ func (r *pgVendorRepo) ListVendorListings(ctx context.Context, vendorID uuid.UUI
 			&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &sRules,
 			&pl.RegularPrice, &pl.DiscountType, &pl.DiscountValue, &pl.FinalPrice,
 			&maxOrd, &minVal, &availStock,
+			&pl.StockTrackingMode, &pl.ReservedStock, &lowThresh, &pl.QuantityStep, &pl.StockVersion,
 			pq.Array(&pl.Images), &pl.DeletedAt,
 			&pl.CreatedAt, &pl.UpdatedAt,
 		); err != nil {
 			return nil, err
+		}
+		if lowThresh.Valid {
+			v := lowThresh.Float64
+			pl.LowStockThreshold = &v
 		}
 		pl.ServiceRules = sRules
 		if maxOrd.Valid {
@@ -794,6 +814,8 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 		       COALESCE(pl.regular_price, pl.unit_price), COALESCE(pl.discount_type, 'none'),
 		       COALESCE(pl.discount_value, 0.00), COALESCE(pl.final_price, pl.unit_price),
 		       pl.max_order_quantity, pl.min_order_value, pl.available_stock,
+		       COALESCE(pl.stock_tracking_mode, ''), COALESCE(pl.reserved_stock, 0), pl.low_stock_threshold,
+		       COALESCE(pl.quantity_step, 1.00), COALESCE(pl.stock_version, 1),
 		       COALESCE(pl.images, '{}'::text[]), pl.deleted_at,
 		       pl.created_at, pl.updated_at
 		FROM public.product_listings pl
@@ -804,7 +826,7 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 	`
 	pl := &models.ProductListing{}
 	var sRules []byte
-	var maxOrd, minVal, availStock sql.NullFloat64
+	var maxOrd, minVal, availStock, lowThresh sql.NullFloat64
 	err := r.q().QueryRowContext(ctx, query, listingID).Scan(
 		&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
 		&pl.VendorCategoryID, &pl.VendorCategoryName,
@@ -814,6 +836,7 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 		&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &sRules,
 		&pl.RegularPrice, &pl.DiscountType, &pl.DiscountValue, &pl.FinalPrice,
 		&maxOrd, &minVal, &availStock,
+		&pl.StockTrackingMode, &pl.ReservedStock, &lowThresh, &pl.QuantityStep, &pl.StockVersion,
 		pq.Array(&pl.Images), &pl.DeletedAt,
 		&pl.CreatedAt, &pl.UpdatedAt,
 	)
@@ -824,6 +847,10 @@ func (r *pgVendorRepo) GetListing(ctx context.Context, listingID uuid.UUID) (*mo
 		return nil, err
 	}
 	pl.ServiceRules = sRules
+	if lowThresh.Valid {
+		v := lowThresh.Float64
+		pl.LowStockThreshold = &v
+	}
 	if maxOrd.Valid {
 		v := maxOrd.Float64
 		pl.MaxOrderQuantity = &v

@@ -2,10 +2,12 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/pkg/response"
+
 	"github.com/google/uuid"
 )
 
@@ -23,6 +25,7 @@ func NewHandler(service Service) *Handler {
 func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Handler) http.Handler) {
 	mux.HandleFunc("POST /api/v1/auth/register/send-otp", h.HandleSendRegistrationOTP)
 	mux.HandleFunc("POST /api/v1/auth/register/verify-mobile", h.HandleVerifyRegistrationMobile)
+	mux.HandleFunc("POST /api/v1/auth/register/resend-email-otp", h.HandleResendRegistrationEmailOTP)
 	mux.HandleFunc("POST /api/v1/auth/register/verify-email", h.HandleVerifyRegistrationEmail)
 	mux.HandleFunc("POST /api/v1/auth/login/send-otp", h.HandleSendLoginOTP)
 	mux.HandleFunc("POST /api/v1/auth/login/verify-otp", h.HandleVerifyLoginOTP)
@@ -90,6 +93,39 @@ func (h *Handler) HandleVerifyRegistrationMobile(w http.ResponseWriter, r *http.
 	}
 
 	response.OK(w, result)
+}
+
+type resendEmailOTPRequest struct {
+	RegistrationToken string `json:"registration_token"`
+	Email             string `json:"email"`
+}
+
+func (h *Handler) HandleResendRegistrationEmailOTP(w http.ResponseWriter, r *http.Request) {
+	var req resendEmailOTPRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON request payload")
+		return
+	}
+
+	if err := h.service.ResendRegistrationEmailOTP(r.Context(), req.RegistrationToken, req.Email); err != nil {
+		switch {
+		case errorsIs(err, ErrInvalidSession):
+			response.BadRequest(w, "Registration session missing or expired. Please restart registration.", "INVALID_SESSION")
+		case errorsIs(err, ErrOTPExpired):
+			response.BadRequest(w, "Registration session has expired. Please restart registration.", "EXPIRED_OTP")
+		case errorsIs(err, ErrMobileNotVerified):
+			response.BadRequest(w, "Mobile number must be verified before email.", "MOBILE_NOT_VERIFIED")
+		case errorsIs(err, ErrUserAlreadyExists):
+			response.BadRequest(w, "An account with this email already exists. Please use a different email.", "USER_EXISTS")
+		default:
+			response.BadRequest(w, err.Error())
+		}
+		return
+	}
+
+	response.OK(w, map[string]string{
+		"message": "Email verification OTP sent successfully",
+	})
 }
 
 type verifyEmailRequest struct {
@@ -169,6 +205,10 @@ func (h *Handler) HandleVerifyLoginOTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errorsIs(err, ErrInvalidOTP):
 			response.BadRequest(w, "Invalid verification code.", "INVALID_OTP")
+		case errorsIs(err, ErrOTPExpired):
+			response.BadRequest(w, "Verification code has expired. Please request a new one.", "EXPIRED_OTP")
+		case errorsIs(err, ErrMaxAttemptsExceeded):
+			response.Error(w, http.StatusTooManyRequests, "MAX_ATTEMPTS", "Too many failed attempts. Please request a new verification code.")
 		case errorsIs(err, ErrUserNotFound):
 			response.NotFound(w, "User account not found.", "USER_NOT_FOUND")
 		default:
@@ -235,6 +275,5 @@ func (h *Handler) HandleGetMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func errorsIs(err, target error) bool {
-	return err == target || (err != nil && target != nil && err.Error() == target.Error())
+	return errors.Is(err, target)
 }
-

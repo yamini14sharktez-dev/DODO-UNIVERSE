@@ -402,4 +402,3 @@ func (h *Handler) HandleSetDefaultAddress(w http.ResponseWriter, r *http.Request
 	}
 	response.OK(w, map[string]string{"message": "Default address updated successfully"})
 }
-

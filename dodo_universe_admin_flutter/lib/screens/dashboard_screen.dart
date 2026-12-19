@@ -150,15 +150,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                   children: [
                     Text(
                       'Platform Overview',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: AdminTheme.textPrimary,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: AdminTheme.textPrimary,
+                              ),
                     ),
                     const SizedBox(height: 4),
                     const Text(
                       'Real-time operational statistics and system health (Strictly zero mock data)',
-                      style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                      style: TextStyle(
+                          color: AdminTheme.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
@@ -172,18 +174,70 @@ class _DashboardScreenState extends State<DashboardScreen>
             spacing: 16,
             runSpacing: 16,
             children: [
-              _buildMetricCard('Total Registered People', '${m.totalPeople}', Icons.people_outline, AdminTheme.info, AdminTheme.infoBg),
-              _buildMetricCard('Active Vendor Profiles', '${m.activeVendors}', Icons.storefront_outlined, AdminTheme.success, AdminTheme.successBg),
-              _buildMetricCard('Pending Applications', '${m.pendingVendorApplications}', Icons.pending_actions, AdminTheme.warning, AdminTheme.warningBg),
-              _buildMetricCard('Pending Price Updates', '${m.pendingListingUpdates}', Icons.price_change_outlined, AdminTheme.orange, AdminTheme.orangeBg),
-              _buildMetricCard('Category Suggestions', '${m.pendingCategorySuggestions}', Icons.lightbulb_outline, AdminTheme.purple, AdminTheme.purpleBg),
-              _buildMetricCard('Total Services', '${m.totalServices}', Icons.layers_outlined, AdminTheme.teal, AdminTheme.tealBg),
-              _buildMetricCard('Active Listings', '${m.totalListings}', Icons.inventory_2_outlined, AdminTheme.info, AdminTheme.infoBg),
-              _buildMetricCard('Total Orders', '${m.totalOrders}', Icons.shopping_bag_outlined, AdminTheme.purple, AdminTheme.purpleBg),
-              _buildMetricCard('Pending Orders', '${m.pendingOrders}', Icons.hourglass_top, AdminTheme.warning, AdminTheme.warningBg),
-              _buildMetricCard('Completed Orders', '${m.completedOrders}', Icons.check_circle_outline, AdminTheme.success, AdminTheme.successBg),
-              _buildMetricCard('Pending Quotes', '${m.pendingQuoteRequests}', Icons.request_quote_outlined, AdminTheme.orange, AdminTheme.orangeBg),
-              _buildMetricCard('Total Payment Volume', '₹${m.totalPaymentVolume.toStringAsFixed(2)}', Icons.payments_outlined, AdminTheme.success, AdminTheme.successBg),
+              _buildMetricCard('Total Registered People', '${m.totalPeople}',
+                  Icons.people_outline, AdminTheme.info, AdminTheme.infoBg),
+              _buildMetricCard(
+                  'Active Vendor Profiles',
+                  '${m.activeVendors}',
+                  Icons.storefront_outlined,
+                  AdminTheme.success,
+                  AdminTheme.successBg),
+              _buildMetricCard(
+                  'Pending Applications',
+                  '${m.pendingVendorApplications}',
+                  Icons.pending_actions,
+                  AdminTheme.warning,
+                  AdminTheme.warningBg),
+              _buildMetricCard(
+                  'Pending Price Updates',
+                  '${m.pendingListingUpdates}',
+                  Icons.price_change_outlined,
+                  AdminTheme.orange,
+                  AdminTheme.orangeBg),
+              _buildMetricCard(
+                  'Category Suggestions',
+                  '${m.pendingCategorySuggestions}',
+                  Icons.lightbulb_outline,
+                  AdminTheme.purple,
+                  AdminTheme.purpleBg),
+              _buildMetricCard('Total Services', '${m.totalServices}',
+                  Icons.layers_outlined, AdminTheme.teal, AdminTheme.tealBg),
+              _buildMetricCard(
+                  'Active Listings',
+                  '${m.totalListings}',
+                  Icons.inventory_2_outlined,
+                  AdminTheme.info,
+                  AdminTheme.infoBg),
+              _buildMetricCard(
+                  'Total Orders',
+                  '${m.totalOrders}',
+                  Icons.shopping_bag_outlined,
+                  AdminTheme.purple,
+                  AdminTheme.purpleBg),
+              _buildMetricCard(
+                  'Pending Orders',
+                  '${m.pendingOrders}',
+                  Icons.hourglass_top,
+                  AdminTheme.warning,
+                  AdminTheme.warningBg),
+              _buildMetricCard(
+                  'Completed Orders',
+                  '${m.completedOrders}',
+                  Icons.check_circle_outline,
+                  AdminTheme.success,
+                  AdminTheme.successBg),
+              _buildMetricCard(
+                  'Pending Quotes',
+                  '${m.pendingQuoteRequests}',
+                  Icons.request_quote_outlined,
+                  AdminTheme.orange,
+                  AdminTheme.orangeBg),
+              _buildMetricCard(
+                  'Total Payment Volume',
+                  '₹${m.totalPaymentVolume.toStringAsFixed(2)}',
+                  Icons.payments_outlined,
+                  AdminTheme.success,
+                  AdminTheme.successBg),
             ],
           ),
           const SizedBox(height: 32),
@@ -199,7 +253,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -213,7 +268,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                       ),
                       Text(
                         '${m.recentActivity.length} events logged',
-                        style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                        style: const TextStyle(
+                            fontSize: 12, color: AdminTheme.textSecondary),
                       ),
                     ],
                   ),
@@ -224,7 +280,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                     padding: EdgeInsets.symmetric(vertical: 40),
                     child: EmptyStateView(
                       title: 'No recent platform activity',
-                      message: 'Activity logs will appear in real time as administrative operations take place.',
+                      message:
+                          'Activity logs will appear in real time as administrative operations take place.',
                       icon: Icons.history_toggle_off,
                     ),
                   )
@@ -233,21 +290,25 @@ class _DashboardScreenState extends State<DashboardScreen>
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: m.recentActivity.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 1, color: AdminTheme.borderLight),
                     itemBuilder: (context, index) {
                       final item = m.recentActivity[index];
                       return ListTile(
                         leading: const CircleAvatar(
                           backgroundColor: AdminTheme.pine50,
-                          child: Icon(Icons.bolt, color: AdminTheme.pine700, size: 18),
+                          child: Icon(Icons.bolt,
+                              color: AdminTheme.pine700, size: 18),
                         ),
                         title: Text(
                           '${item.adminName} (${item.adminRole}): ${item.action.toUpperCase()} on ${item.entityType}',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text(
                           'Entity: ${item.entityId} • ${item.createdAt}',
-                          style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                          style: const TextStyle(
+                              fontSize: 11, color: AdminTheme.textSecondary),
                         ),
                         trailing: AdminBadge(
                           label: item.action,
@@ -263,6 +324,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       ),
     );
   }
+
   Widget _buildMetricCard(
     String title,
     String value,

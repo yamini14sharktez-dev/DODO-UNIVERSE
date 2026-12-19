@@ -39,9 +39,9 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.banners,
-    AdminSyncTopic.servicesCategories,
-  };
+        AdminSyncTopic.banners,
+        AdminSyncTopic.servicesCategories,
+      };
 
   @override
   Future<void> onAutoRefresh({required bool silent}) =>
@@ -176,7 +176,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
   Future<void> _saveCarouselConfig() async {
     final parsedInterval = int.tryParse(_intervalCtrl.text.trim());
     if (parsedInterval == null || parsedInterval < 2 || parsedInterval > 60) {
-      _showSnack('Rotation interval must be a whole number from 2 to 60 seconds.',
+      _showSnack(
+          'Rotation interval must be a whole number from 2 to 60 seconds.',
           isError: true);
       return;
     }
@@ -337,7 +338,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
               : _extractDestinations(destinationType);
           final selectedMatches = destinationCategoryId != null &&
               destOptions.any((o) => o.id == destinationCategoryId);
-          final effectiveDestId = selectedMatches ? destinationCategoryId : null;
+          final effectiveDestId =
+              selectedMatches ? destinationCategoryId : null;
 
           Future<void> pickAndUploadImage() async {
             setDialogState(() {
@@ -828,7 +830,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                               color: AdminTheme.surfaceAlt,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
-                                side: const BorderSide(color: AdminTheme.border),
+                                side:
+                                    const BorderSide(color: AdminTheme.border),
                               ),
                               clipBehavior: Clip.antiAlias,
                               child: Padding(
@@ -1011,59 +1014,58 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 ],
               ),
             ),
-          const SizedBox(height: 12),
-          AdminResponsiveRowColumn(
-            spacing: 16,
-            children: [
-              Expanded(
-                flex: 2,
-                child: SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Auto-Rotation',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  subtitle: const Text(
-                      'Automatically cycle banners on Customer Home',
-                      style: TextStyle(fontSize: 11)),
-                  value: _draftAutoRotate,
-                      onChanged: (v) => setState(() => _draftAutoRotate = v),
-                ),
-              ),
-              Expanded(
-                flex: 1,
-                child: TextField(
-                  controller: _intervalCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Rotation Interval (sec)',
-                    helperText: '2 to 60 seconds',
+            const SizedBox(height: 12),
+            AdminResponsiveRowColumn(
+              spacing: 16,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-Rotation',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13)),
+                    subtitle: const Text(
+                        'Automatically cycle banners on Customer Home',
+                        style: TextStyle(fontSize: 11)),
+                    value: _draftAutoRotate,
+                    onChanged: (v) => setState(() => _draftAutoRotate = v),
                   ),
                 ),
-              ),
-              Expanded(
-                flex: 2,
-                child: SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Manual Navigation',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  subtitle: const Text('Show arrows and indicator dots',
-                      style: TextStyle(fontSize: 11)),
-                  value: _draftManualNav,
-                      onChanged: (v) => setState(() => _draftManualNav = v),
+                Expanded(
+                  flex: 1,
+                  child: TextField(
+                    controller: _intervalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Rotation Interval (sec)',
+                      helperText: '2 to 60 seconds',
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+                Expanded(
+                  flex: 2,
+                  child: SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Manual Navigation',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13)),
+                    subtitle: const Text('Show arrows and indicator dots',
+                        style: TextStyle(fontSize: 11)),
+                    value: _draftManualNav,
+                    onChanged: (v) => setState(() => _draftManualNav = v),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 
   Widget _buildToolbar() {
-    final liveCount =
-        _banners.where((b) => b.lifecycleLabel == 'Live').length;
+    final liveCount = _banners.where((b) => b.lifecycleLabel == 'Live').length;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1216,7 +1218,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 color: AdminTheme.textPrimary,
               ),
             ),
-            AdminBadge(label: b.lifecycleLabel.toUpperCase(), status: badgeStatus),
+            AdminBadge(
+                label: b.lifecycleLabel.toUpperCase(), status: badgeStatus),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
@@ -1243,7 +1246,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
                 .join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
+            style:
+                const TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
           ),
         ],
         const SizedBox(height: 6),
@@ -1281,7 +1285,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Active',
-                style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                style:
+                    TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
             Switch.adaptive(
               value: b.isActive,
               onChanged: (v) => _toggleBannerStatus(b, isActive: v),
@@ -1292,7 +1297,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Published',
-                style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                style:
+                    TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
             Switch.adaptive(
               value: b.isPublished,
               onChanged: (v) => _toggleBannerStatus(b, isPublished: v),
@@ -1307,7 +1313,8 @@ class _PromotionalBannersScreenState extends State<PromotionalBannersScreen>
         IconButton(
           tooltip: 'Delete Banner',
           onPressed: () => _confirmAndDelete(b),
-          icon: const Icon(Icons.delete_outline_rounded, color: AdminTheme.error),
+          icon:
+              const Icon(Icons.delete_outline_rounded, color: AdminTheme.error),
         ),
       ],
     );

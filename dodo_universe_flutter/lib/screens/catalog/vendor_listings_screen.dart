@@ -235,10 +235,27 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
   bool get _vendorWithinRadius =>
       _locationVerified && _vendor['within_radius'] == true;
 
+  bool _isListingOutOfStock(Map<String, dynamic> item) {
+    final type =
+        item['listing_type']?.toString().toLowerCase() ?? 'direct_order';
+    final isService = type.contains('service') || type == 'bookable_service';
+    if (isService) return false;
+    final mode = (item['stock_tracking_mode']?.toString().trim() ?? '');
+    final effMode = mode.isNotEmpty
+        ? mode
+        : ((type == 'appointment_booking' || type == 'direct_enquiry')
+            ? 'untracked'
+            : 'tracked');
+    if (effMode != 'tracked') return false;
+    final stock = (item['available_stock'] as num?)?.toDouble();
+    return stock == null || stock <= 0;
+  }
+
   bool _canOrderListing(Map<String, dynamic> item) {
     if (!_locationVerified) return false;
     if (_vendor['within_radius'] == false) return false;
     if (item['within_radius'] == false) return false;
+    if (_isListingOutOfStock(item)) return false;
     return true;
   }
 
@@ -834,15 +851,29 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final unit = item['pricing_unit']?.toString().trim() ?? 'unit';
     final moq = (item['min_order_quantity'] as num?)?.toDouble() ?? 0;
     final stock = (item['available_stock'] as num?)?.toDouble();
+    final stockMode = (item['stock_tracking_mode']?.toString().trim() ?? '');
+    final effMode = stockMode.isNotEmpty
+        ? stockMode
+        : ((type == 'appointment_booking' ||
+                type == 'direct_enquiry' ||
+                isService)
+            ? 'untracked'
+            : 'tracked');
+    final availStatus =
+        item['availability_status']?.toString().toLowerCase() ?? '';
+    final availLabel = item['availability_label']?.toString().trim() ?? '';
     final hasTrans = item['has_transportation'] == true;
     final transFee = (item['transportation_fee'] as num?)?.toDouble() ?? 0;
     final effRad = (item['effective_radius_km'] as num?)?.toDouble();
     final isMatched = _matchedListingIds.contains(item['id']?.toString() ?? '');
+    final isOutOfStock = _isListingOutOfStock(item);
 
     final canOrder = _canOrderListing(item);
     final String buttonLabel;
     if (!_locationVerified) {
       buttonLabel = 'Verify Address';
+    } else if (isOutOfStock) {
+      buttonLabel = stock == null ? 'Stock Not Updated' : 'Out of Stock';
     } else if (!canOrder) {
       buttonLabel = 'Unavailable for Address';
     } else {
@@ -971,8 +1002,18 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
             children: [
               if (moq > 0)
                 _metaChip('Min Qty: ${moq.toStringAsFixed(0)} $unit'),
-              if (!isService && stock != null && stock > 0)
-                _metaChip('In Stock: ${stock.toStringAsFixed(0)}'),
+              if (availLabel.isNotEmpty)
+                _metaChip(availLabel)
+              else if (!isService && effMode == 'unlimited')
+                _metaChip('Available (Made to Order)')
+              else if (!isService && effMode == 'tracked' && stock == null)
+                _metaChip('Stock Not Updated')
+              else if (!isService && effMode == 'tracked' && stock! <= 0)
+                _metaChip('Out of Stock')
+              else if (!isService && effMode == 'tracked' && stock != null)
+                _metaChip(availStatus == 'low_stock'
+                    ? 'Only ${stock.toStringAsFixed(0)} left'
+                    : 'In Stock – ${stock.toStringAsFixed(0)} $unit'),
               if (hasTrans)
                 _metaChip(transFee > 0
                     ? 'Delivery Fee: ₹${transFee.toStringAsFixed(0)}'
@@ -1154,7 +1195,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     crossAxisCount: cols,
                                     crossAxisSpacing: 14,
                                     mainAxisSpacing: 14,
-                                    mainAxisExtent: 230,
+                                    mainAxisExtent: 258,
                                   ),
                                   itemBuilder: (_, i) =>
                                       _buildListingCard(visible[i]),

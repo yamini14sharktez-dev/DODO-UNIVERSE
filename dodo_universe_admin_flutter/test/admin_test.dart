@@ -97,7 +97,8 @@ void main() {
   });
 
   group('Admin Widgets Tests', () {
-    testWidgets('AdminBadge renders semantic status text and color', (tester) async {
+    testWidgets('AdminBadge renders semantic status text and color',
+        (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -108,7 +109,8 @@ void main() {
       expect(find.text('ACTIVE'), findsOneWidget);
     });
 
-    testWidgets('EmptyStateView renders title, message, and icon', (tester) async {
+    testWidgets('EmptyStateView renders title, message, and icon',
+        (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -121,11 +123,13 @@ void main() {
         ),
       );
       expect(find.text('No records found'), findsOneWidget);
-      expect(find.text('Database is currently empty for this filter.'), findsOneWidget);
+      expect(find.text('Database is currently empty for this filter.'),
+          findsOneWidget);
       expect(find.byIcon(Icons.inbox), findsOneWidget);
     });
 
-    testWidgets('AdminSidebar renders navigation items in web viewport', (tester) async {
+    testWidgets('AdminSidebar renders navigation items in web viewport',
+        (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -160,7 +164,8 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('LoginScreen renders identifier and password inputs', (tester) async {
+    testWidgets('LoginScreen renders identifier and password inputs',
+        (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -177,7 +182,9 @@ void main() {
       expect(find.byType(ElevatedButton), findsOneWidget);
     });
 
-    testWidgets('ServicesHubScreen renders unified expandable Service Catalogue with Active/Archived filters and tree controls', (tester) async {
+    testWidgets(
+        'ServicesHubScreen renders unified expandable Service Catalogue with Active/Archived filters and tree controls',
+        (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -198,7 +205,9 @@ void main() {
       expect(find.text('Collapse All'), findsOneWidget);
     });
 
-    test('ServiceCategoryItem archivedAt and CategoryDeleteImpact deserialize correctly', () {
+    test(
+        'ServiceCategoryItem archivedAt and CategoryDeleteImpact deserialize correctly',
+        () {
       final archivedCat = ServiceCategoryItem.fromJson({
         'id': 'cat_1',
         'name': 'Construction',
@@ -224,7 +233,9 @@ void main() {
       expect(impact.deletionMode, 'soft_delete');
     });
 
-    test('PromotionalBannerItem & BannerCarouselConfigModel deserialize and classify lifecycle states', () {
+    test(
+        'PromotionalBannerItem & BannerCarouselConfigModel deserialize and classify lifecycle states',
+        () {
       final live = PromotionalBannerItem.fromJson({
         'id': 'ban_1',
         'name': 'Monsoon Roof Repair',
@@ -271,7 +282,8 @@ void main() {
       expect(cfg.manualNavigationEnabled, isTrue);
     });
 
-    testWidgets('AdminSidebar shows Promotional Banners module', (tester) async {
+    testWidgets('AdminSidebar shows Promotional Banners module',
+        (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -294,7 +306,9 @@ void main() {
       expect(selected, AdminModule.promotionalBanners);
     });
 
-    testWidgets('PromotionalBannersScreen renders settings, banners, and Create dialog cleanly across desktop & mobile', (tester) async {
+    testWidgets(
+        'PromotionalBannersScreen renders settings, banners, and Create dialog cleanly across desktop & mobile',
+        (tester) async {
       final fakeClient = _FakeBannerApiClient(
         config: const BannerCarouselConfigModel(
           autoRotateEnabled: true,

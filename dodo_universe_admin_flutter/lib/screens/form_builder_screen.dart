@@ -20,9 +20,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.formBuilder,
-    AdminSyncTopic.servicesCategories,
-  };
+        AdminSyncTopic.formBuilder,
+        AdminSyncTopic.servicesCategories,
+      };
 
   @override
   Future<void> onAutoRefresh({required bool silent}) async {
@@ -48,7 +48,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   String _selectedTarget = 'global'; // 'global' or Main Service category UUID
   String? _selectedServiceName;
   String _title = 'Global Vendor Registration Form';
-  String _description = 'Onboarding identity, statutory KYC, address and operating location verification';
+  String _description =
+      'Onboarding identity, statutory KYC, address and operating location verification';
   String _status = 'draft';
   int _version = 1;
   List<FormFieldItem> _fields = [];
@@ -63,12 +64,36 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
     {'type': 'text', 'label': 'Short Text', 'icon': Icons.short_text},
     {'type': 'textarea', 'label': 'Long Text Area', 'icon': Icons.notes},
     {'type': 'number', 'label': 'Numeric Input', 'icon': Icons.pin},
-    {'type': 'dropdown', 'label': 'Dropdown Select', 'icon': Icons.arrow_drop_down_circle_outlined},
-    {'type': 'radio', 'label': 'Single Choice (Radio)', 'icon': Icons.radio_button_checked},
-    {'type': 'checkbox', 'label': 'Multiple Checkbox', 'icon': Icons.check_box_outlined},
-    {'type': 'date', 'label': 'Date Picker', 'icon': Icons.calendar_today_outlined},
-    {'type': 'time_slot', 'label': 'Time Slot', 'icon': Icons.access_time_outlined},
-    {'type': 'file_upload', 'label': 'File / Document Upload', 'icon': Icons.upload_file_outlined},
+    {
+      'type': 'dropdown',
+      'label': 'Dropdown Select',
+      'icon': Icons.arrow_drop_down_circle_outlined
+    },
+    {
+      'type': 'radio',
+      'label': 'Single Choice (Radio)',
+      'icon': Icons.radio_button_checked
+    },
+    {
+      'type': 'checkbox',
+      'label': 'Multiple Checkbox',
+      'icon': Icons.check_box_outlined
+    },
+    {
+      'type': 'date',
+      'label': 'Date Picker',
+      'icon': Icons.calendar_today_outlined
+    },
+    {
+      'type': 'time_slot',
+      'label': 'Time Slot',
+      'icon': Icons.access_time_outlined
+    },
+    {
+      'type': 'file_upload',
+      'label': 'File / Document Upload',
+      'icon': Icons.upload_file_outlined
+    },
   ];
 
   @override
@@ -134,7 +159,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
     }
   }
 
-  Future<void> _openEditorForTarget(String target, {String? serviceName}) async {
+  Future<void> _openEditorForTarget(String target,
+      {String? serviceName}) async {
     setState(() {
       _currentView = 'editor';
       _selectedTarget = target;
@@ -158,7 +184,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
       final formTitle = res['title']?.toString() ??
           (target == 'global'
               ? 'Global Vendor Registration Form'
-              : (serviceName != null ? '$serviceName Verification Form' : 'Main Service Verification Form'));
+              : (serviceName != null
+                  ? '$serviceName Verification Form'
+                  : 'Main Service Verification Form'));
       final formDesc = res['description']?.toString() ??
           (target == 'global'
               ? 'Common registration form for all vendors'
@@ -188,7 +216,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
       if (mounted) {
         final formTitle = target == 'global'
             ? 'Global Vendor Registration Form'
-            : (serviceName != null ? '$serviceName Verification Form' : 'Main Service Verification Form');
+            : (serviceName != null
+                ? '$serviceName Verification Form'
+                : 'Main Service Verification Form');
         final formDesc = target == 'global'
             ? 'Common registration form for all vendors'
             : 'Service qualification and verification requirements';
@@ -201,7 +231,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
           _description = formDesc;
           _status = 'draft';
           _version = 1;
-          _fields = target == 'global' ? _defaultGlobalFields() : _defaultServiceFields(serviceName ?? 'Main Service');
+          _fields = target == 'global'
+              ? _defaultGlobalFields()
+              : _defaultServiceFields(serviceName ?? 'Main Service');
           _isLoadingEditor = false;
         });
       }
@@ -230,7 +262,13 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         label: 'Business Constitution',
         placeholder: 'Select entity type',
         required: true,
-        options: ['Individual / Freelancer', 'Proprietorship', 'Partnership Firm', 'LLP', 'Private Limited'],
+        options: [
+          'Individual / Freelancer',
+          'Proprietorship',
+          'Partnership Firm',
+          'LLP',
+          'Private Limited'
+        ],
       ),
       FormFieldItem(
         id: 'contact_phone',
@@ -273,7 +311,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         label: 'Primary Campus / City Hub',
         placeholder: 'Select operating region',
         required: true,
-        options: ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi NCR', 'Chennai', 'Pune', 'Kolkata'],
+        options: [
+          'Hyderabad',
+          'Bangalore',
+          'Mumbai',
+          'Delhi NCR',
+          'Chennai',
+          'Pune',
+          'Kolkata'
+        ],
       ),
       FormFieldItem(
         id: 'kyc_document',
@@ -292,7 +338,11 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         type: 'radio',
         label: 'Operational Role in $serviceName *',
         required: true,
-        options: ['Direct Manufacturer / Producer', 'Authorized Distributor / Wholesaler', 'Independent Contractor / Service Provider'],
+        options: [
+          'Direct Manufacturer / Producer',
+          'Authorized Distributor / Wholesaler',
+          'Independent Contractor / Service Provider'
+        ],
       ),
       FormFieldItem(
         id: 'factory_license_number',
@@ -322,7 +372,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
 
   void _showCreateFormDialog() {
     String selectedType = 'global';
-    String? selectedMainServiceId = _mainServices.isNotEmpty ? _mainServices.first.id : null;
+    String? selectedMainServiceId =
+        _mainServices.isNotEmpty ? _mainServices.first.id : null;
 
     showDialog(
       context: context,
@@ -330,12 +381,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
               title: const Row(
                 children: [
                   Icon(Icons.add_circle_outline, color: AdminTheme.pine700),
                   SizedBox(width: 10),
-                  Text('Create / Configure Vendor Form', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text('Create / Configure Vendor Form',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               content: ConstrainedBox(
@@ -346,21 +400,27 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   children: [
                     const Text(
                       'Select the type of form to create. DODO Universe strictly maintains only two types of vendor onboarding forms:',
-                      style: TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
+                      style: TextStyle(
+                          fontSize: 13, color: AdminTheme.textSecondary),
                     ),
                     const SizedBox(height: 16),
 
                     // Choice 1: Global Registration
                     InkWell(
-                      onTap: () => setDialogState(() => selectedType = 'global'),
+                      onTap: () =>
+                          setDialogState(() => selectedType = 'global'),
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: selectedType == 'global' ? AdminTheme.pine50 : AdminTheme.white,
+                          color: selectedType == 'global'
+                              ? AdminTheme.pine50
+                              : AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: selectedType == 'global' ? AdminTheme.pine700 : AdminTheme.black,
+                            color: selectedType == 'global'
+                                ? AdminTheme.pine700
+                                : AdminTheme.black,
                             width: selectedType == 'global' ? 1.5 : 1,
                           ),
                         ),
@@ -371,7 +431,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                               value: 'global',
                               groupValue: selectedType,
                               activeColor: AdminTheme.pine700,
-                              onChanged: (val) => setDialogState(() => selectedType = val!),
+                              onChanged: (val) =>
+                                  setDialogState(() => selectedType = val!),
                             ),
                             const SizedBox(width: 8),
                             const Expanded(
@@ -380,12 +441,16 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                 children: [
                                   Text(
                                     '1. Global Vendor Registration Form',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14),
                                   ),
                                   SizedBox(height: 4),
                                   Text(
                                     'One common form completed by every vendor. Collects statutory identity, KYC, PAN, GST, and operating address. Not linked to any specific service.',
-                                    style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AdminTheme.textSecondary),
                                   ),
                                 ],
                               ),
@@ -398,15 +463,20 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
 
                     // Choice 2: Main Service Verification
                     InkWell(
-                      onTap: () => setDialogState(() => selectedType = 'service'),
+                      onTap: () =>
+                          setDialogState(() => selectedType = 'service'),
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: selectedType == 'service' ? AdminTheme.pine50 : AdminTheme.white,
+                          color: selectedType == 'service'
+                              ? AdminTheme.pine50
+                              : AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: selectedType == 'service' ? AdminTheme.pine700 : AdminTheme.black,
+                            color: selectedType == 'service'
+                                ? AdminTheme.pine700
+                                : AdminTheme.black,
                             width: selectedType == 'service' ? 1.5 : 1,
                           ),
                         ),
@@ -420,21 +490,27 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                   value: 'service',
                                   groupValue: selectedType,
                                   activeColor: AdminTheme.pine700,
-                                  onChanged: (val) => setDialogState(() => selectedType = val!),
+                                  onChanged: (val) =>
+                                      setDialogState(() => selectedType = val!),
                                 ),
                                 const SizedBox(width: 8),
                                 const Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         '2. Main Service Verification Form',
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14),
                                       ),
                                       SizedBox(height: 4),
                                       Text(
                                         'Verification form linked to a root Main Service only. All subcategories under this Main Service automatically use this same verification form.',
-                                        style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: AdminTheme.textSecondary),
                                       ),
                                     ],
                                   ),
@@ -449,13 +525,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                               const SizedBox(height: 12),
                               const Text(
                                 'Select Target Main Service: *',
-                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AdminTheme.textPrimary),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                    color: AdminTheme.textPrimary),
                               ),
                               const SizedBox(height: 6),
                               if (_mainServices.isEmpty)
                                 const Text(
                                   'No root Main Services found. Please create a Main Service in Services & Categories first.',
-                                  style: TextStyle(color: AdminTheme.error, fontSize: 12),
+                                  style: TextStyle(
+                                      color: AdminTheme.error, fontSize: 12),
                                 )
                               else
                                 DropdownButtonFormField<String>(
@@ -463,7 +543,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                   isExpanded: true,
                                   decoration: InputDecoration(
                                     border: const OutlineInputBorder(),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 10),
                                     hintText: 'Select Main Service',
                                     filled: true,
                                     fillColor: Colors.white,
@@ -473,12 +554,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       value: ms.id,
                                       child: Text(
                                         ms.name,
-                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13),
                                       ),
                                     );
                                   }).toList(),
                                   onChanged: (val) {
-                                    setDialogState(() => selectedMainServiceId = val);
+                                    setDialogState(
+                                        () => selectedMainServiceId = val);
                                   },
                                 ),
                             ],
@@ -497,7 +581,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AdminTheme.pine700,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 10),
                   ),
                   onPressed: () {
                     Navigator.pop(ctx);
@@ -506,7 +591,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     } else {
                       if (selectedMainServiceId == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Please select a Main Service to configure.')),
+                          const SnackBar(
+                              content: Text(
+                                  'Please select a Main Service to configure.')),
                         );
                         return;
                       }
@@ -514,10 +601,13 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                         (s) => s.id == selectedMainServiceId,
                         orElse: () => _mainServices.first,
                       );
-                      _openEditorForTarget(service.id, serviceName: service.name);
+                      _openEditorForTarget(service.id,
+                          serviceName: service.name);
                     }
                   },
-                  child: const Text('Open Form Builder', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  child: const Text('Open Form Builder',
+                      style: TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold)),
                 ),
               ],
             );
@@ -534,15 +624,19 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AdminTheme.success,
-            content: Text('Form status successfully updated to ${status.toUpperCase()}!'),
+            content: Text(
+                'Form status successfully updated to ${status.toUpperCase()}!'),
           ),
         );
-        AdminSyncService.instance.invalidate(const [AdminSyncTopic.formBuilder]);
+        AdminSyncService.instance
+            .invalidate(const [AdminSyncTopic.formBuilder]);
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(backgroundColor: AdminTheme.error, content: Text('Failed to update status: $e')),
+          SnackBar(
+              backgroundColor: AdminTheme.error,
+              content: Text('Failed to update status: $e')),
         );
       }
     }
@@ -616,7 +710,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 : 'Form draft saved successfully!'),
           ),
         );
-        AdminSyncService.instance.invalidate(const [AdminSyncTopic.formBuilder]);
+        AdminSyncService.instance
+            .invalidate(const [AdminSyncTopic.formBuilder]);
       }
     } catch (e) {
       if (mounted) {
@@ -673,7 +768,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Manage the Global Vendor Registration Form and root Main Service verification forms.',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -684,11 +780,13 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AdminTheme.pine700,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 12),
                     ),
                     icon: const Icon(Icons.add, color: Colors.white, size: 18),
                     label: const Text('Create / Configure Form',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
                     onPressed: _showCreateFormDialog,
                   ),
                 ],
@@ -715,13 +813,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     children: [
                       Text(
                         'Strict 2-Tier Architecture',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.info),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AdminTheme.info),
                       ),
                       SizedBox(height: 2),
                       Text(
                         '1. Global Vendor Registration: Common form for all vendors upon sign-up.\n'
                         '2. Main Service Verification: One form per Main Service (e.g. Construction, Home Services). All subcategories under a Main Service automatically inherit its verification form.',
-                        style: TextStyle(fontSize: 12, color: AdminTheme.textPrimary),
+                        style: TextStyle(
+                            fontSize: 12, color: AdminTheme.textPrimary),
                       ),
                     ],
                   ),
@@ -748,7 +850,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
           if (_isLoadingList)
             const Padding(
               padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+              child: Center(
+                  child: CircularProgressIndicator(color: AdminTheme.pine700)),
             )
           else if (_listError != null)
             Padding(
@@ -756,9 +859,11 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               child: Center(
                 child: Column(
                   children: [
-                    Text('Error loading forms: $_listError', style: const TextStyle(color: AdminTheme.error)),
+                    Text('Error loading forms: $_listError',
+                        style: const TextStyle(color: AdminTheme.error)),
                     const SizedBox(height: 12),
-                    ElevatedButton(onPressed: _loadFormsList, child: const Text('Retry')),
+                    ElevatedButton(
+                        onPressed: _loadFormsList, child: const Text('Retry')),
                   ],
                 ),
               ),
@@ -768,13 +873,16 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: EmptyStateView(
                 title: 'No forms found',
-                message: 'Click "Create / Configure Form" to setup a Global or Main Service form.',
+                message:
+                    'Click "Create / Configure Form" to setup a Global or Main Service form.',
                 icon: Icons.assignment_outlined,
                 action: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700),
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AdminTheme.pine700),
                   onPressed: _showCreateFormDialog,
                   icon: const Icon(Icons.add, color: Colors.white, size: 16),
-                  label: const Text('Create Form', style: TextStyle(color: Colors.white)),
+                  label: const Text('Create Form',
+                      style: TextStyle(color: Colors.white)),
                 ),
               ),
             )
@@ -789,7 +897,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: filtered.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.border),
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: AdminTheme.border),
                 itemBuilder: (context, index) {
                   final form = filtered[index];
                   return _buildFormListRow(form);
@@ -818,7 +927,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   }
 
   Widget _buildFormListRow(FormDefinitionListItem form) {
-    final isGlobal = form.formType == 'global_vendor_registration' || form.categoryId == null;
+    final isGlobal = form.formType == 'global_vendor_registration' ||
+        form.categoryId == null;
     final isPublished = form.status == 'published';
     final isArchived = form.status == 'archived';
 
@@ -852,13 +962,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     Flexible(
                       child: Text(
                         form.title,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
                         color: AdminTheme.surfaceAlt,
                         borderRadius: BorderRadius.circular(4),
@@ -866,7 +978,10 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       ),
                       child: Text(
                         'v${form.version}',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.textSecondary),
+                        style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: AdminTheme.textSecondary),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -877,13 +992,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isGlobal ? AdminTheme.tealBg : AdminTheme.purpleBg,
+                        color:
+                            isGlobal ? AdminTheme.tealBg : AdminTheme.purpleBg,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        isGlobal ? 'GLOBAL REGISTRATION' : 'MAIN SERVICE VERIFICATION',
+                        isGlobal
+                            ? 'GLOBAL REGISTRATION'
+                            : 'MAIN SERVICE VERIFICATION',
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.bold,
@@ -893,17 +1012,22 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isGlobal ? 'Applies to all vendors' : 'Service: ${form.categoryName ?? "Main Service"} (Inherited by all subcategories)',
-                      style: const TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
+                      isGlobal
+                          ? 'Applies to all vendors'
+                          : 'Service: ${form.categoryName ?? "Main Service"} (Inherited by all subcategories)',
+                      style: const TextStyle(
+                          fontSize: 11.5, color: AdminTheme.textSecondary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
-                if (form.description != null && form.description!.isNotEmpty) ...[
+                if (form.description != null &&
+                    form.description!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     form.description!,
-                    style: const TextStyle(fontSize: 11, color: AdminTheme.black),
+                    style:
+                        const TextStyle(fontSize: 11, color: AdminTheme.black),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -920,11 +1044,14 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             children: [
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   side: const BorderSide(color: AdminTheme.pine700),
                 ),
-                icon: const Icon(Icons.edit, size: 14, color: AdminTheme.pine700),
-                label: const Text('Edit', style: TextStyle(fontSize: 12, color: AdminTheme.pine700)),
+                icon:
+                    const Icon(Icons.edit, size: 14, color: AdminTheme.pine700),
+                label: const Text('Edit',
+                    style: TextStyle(fontSize: 12, color: AdminTheme.pine700)),
                 onPressed: () {
                   _openEditorForTarget(
                     isGlobal ? 'global' : (form.categoryId ?? 'global'),
@@ -934,7 +1061,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
                 icon: const Icon(Icons.preview_outlined, size: 14),
                 label: const Text('Preview', style: TextStyle(fontSize: 12)),
@@ -946,15 +1074,19 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     backgroundColor: AdminTheme.success,
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: AdminTheme.success),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   ),
-                  icon: const Icon(Icons.publish, size: 14, color: Colors.white),
-                  label: const Text('Publish', style: TextStyle(fontSize: 12, color: Colors.white)),
+                  icon:
+                      const Icon(Icons.publish, size: 14, color: Colors.white),
+                  label: const Text('Publish',
+                      style: TextStyle(fontSize: 12, color: Colors.white)),
                   onPressed: () => _updateStatus(form.id, 'published'),
                 ),
               if (!isArchived)
                 IconButton(
-                  icon: const Icon(Icons.archive_outlined, size: 18, color: AdminTheme.warning),
+                  icon: const Icon(Icons.archive_outlined,
+                      size: 18, color: AdminTheme.warning),
                   tooltip: 'Archive Form',
                   onPressed: () => _updateStatus(form.id, 'archived'),
                 ),
@@ -997,12 +1129,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: borderCol),
       ),
-      child: Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg)),
+      child: Text(label,
+          style:
+              TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg)),
     );
   }
 
   void _showQuickPreview(FormDefinitionListItem form) async {
-    final target = (form.categoryId == null || form.formType == 'global_vendor_registration') ? 'global' : form.categoryId!;
+    final target = (form.categoryId == null ||
+            form.formType == 'global_vendor_registration')
+        ? 'global'
+        : form.categoryId!;
     try {
       final res = await _client.getFormDefinition(target);
       final rawSchema = res['schema'];
@@ -1010,18 +1147,23 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
       if (rawSchema is Map<String, dynamic> && rawSchema['fields'] is List) {
         schemaFields = rawSchema['fields'] as List<dynamic>;
       }
-      final previewFields = schemaFields.map((f) => FormFieldItem.fromJson(f as Map<String, dynamic>)).toList();
+      final previewFields = schemaFields
+          .map((f) => FormFieldItem.fromJson(f as Map<String, dynamic>))
+          .toList();
 
       if (!mounted) return;
       _showLivePreviewDialog(
         title: form.title,
         description: form.description ?? '',
         fields: previewFields,
-        scopeLabel: form.categoryId == null ? 'Global Vendor Registration Form' : 'Main Service: ${form.categoryName}',
+        scopeLabel: form.categoryId == null
+            ? 'Global Vendor Registration Form'
+            : 'Main Service: ${form.categoryName}',
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load preview: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not load preview: $e')));
       }
     }
   }
@@ -1049,7 +1191,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                    style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8)),
                     icon: const Icon(Icons.arrow_back, size: 16),
                     label: const Text('Back to Forms List'),
                     onPressed: () {
@@ -1059,13 +1203,16 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   ),
                   const SizedBox(width: 14),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: isGlobal ? AdminTheme.pine100 : AdminTheme.white,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
-                      isGlobal ? 'GLOBAL REGISTRATION' : 'MAIN SERVICE: ${_selectedServiceName ?? "SERVICE"}',
+                      isGlobal
+                          ? 'GLOBAL REGISTRATION'
+                          : 'MAIN SERVICE: ${_selectedServiceName ?? "SERVICE"}',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -1076,7 +1223,10 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   const SizedBox(width: 8),
                   _buildStatusBadge(_status),
                   const SizedBox(width: 6),
-                  Text('v$_version', style: const TextStyle(fontWeight: FontWeight.bold, color: AdminTheme.textSecondary)),
+                  Text('v$_version',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AdminTheme.textSecondary)),
                 ],
               ),
               Wrap(
@@ -1084,30 +1234,43 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                    style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10)),
                     icon: const Icon(Icons.preview_outlined, size: 16),
                     label: const Text('Preview'),
                     onPressed: _showCurrentFormPreview,
                   ),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
                       side: const BorderSide(color: AdminTheme.pine700),
                     ),
-                    icon: const Icon(Icons.save_outlined, size: 16, color: AdminTheme.pine700),
+                    icon: const Icon(Icons.save_outlined,
+                        size: 16, color: AdminTheme.pine700),
                     label: Text(_isSavingEditor ? 'Saving...' : 'Save Draft',
-                        style: const TextStyle(color: AdminTheme.pine700, fontWeight: FontWeight.bold)),
-                    onPressed: _isSavingEditor ? null : () => _saveForm(publish: false),
+                        style: const TextStyle(
+                            color: AdminTheme.pine700,
+                            fontWeight: FontWeight.bold)),
+                    onPressed: _isSavingEditor
+                        ? null
+                        : () => _saveForm(publish: false),
                   ),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AdminTheme.pine700,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                     ),
-                    icon: const Icon(Icons.publish, size: 16, color: Colors.white),
-                    label: Text(_isSavingEditor ? 'Publishing...' : 'Publish Form',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    onPressed: _isSavingEditor ? null : () => _saveForm(publish: true),
+                    icon: const Icon(Icons.publish,
+                        size: 16, color: Colors.white),
+                    label: Text(
+                        _isSavingEditor ? 'Publishing...' : 'Publish Form',
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
+                    onPressed:
+                        _isSavingEditor ? null : () => _saveForm(publish: true),
                   ),
                 ],
               ),
@@ -1128,11 +1291,15 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               children: [
                 Row(
                   children: [
-                    Icon(isGlobal ? Icons.public : Icons.handyman_outlined, color: AdminTheme.pine700, size: 20),
+                    Icon(isGlobal ? Icons.public : Icons.handyman_outlined,
+                        color: AdminTheme.pine700, size: 20),
                     const SizedBox(width: 8),
                     Text(
-                      isGlobal ? 'Form Configuration: Global Vendor Registration' : 'Form Configuration: Main Service Verification',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      isGlobal
+                          ? 'Form Configuration: Global Vendor Registration'
+                          : 'Form Configuration: Main Service Verification',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                   ],
                 ),
@@ -1178,7 +1345,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(width: 250, child: _buildPaletteCard(horizontal: false)),
+                SizedBox(
+                    width: 250, child: _buildPaletteCard(horizontal: false)),
                 const SizedBox(width: 20),
                 Expanded(child: _buildCanvas()),
               ],
@@ -1204,7 +1372,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             children: const [
               Icon(Icons.palette_outlined, size: 18, color: AdminTheme.pine700),
               SizedBox(width: 8),
-              Text('Field Palette (9 Types)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text('Field Palette (9 Types)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
             ],
           ),
           const SizedBox(height: 6),
@@ -1215,7 +1384,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: _availableTypes.map((t) => _buildPaletteButton(t)).toList(),
+              children:
+                  _availableTypes.map((t) => _buildPaletteButton(t)).toList(),
             )
           else
             ListView.separated(
@@ -1223,7 +1393,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               physics: const NeverScrollableScrollPhysics(),
               itemCount: _availableTypes.length,
               separatorBuilder: (_, __) => const SizedBox(height: 6),
-              itemBuilder: (context, i) => _buildPaletteButton(_availableTypes[i]),
+              itemBuilder: (context, i) =>
+                  _buildPaletteButton(_availableTypes[i]),
             ),
         ],
       ),
@@ -1238,7 +1409,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
         side: const BorderSide(color: AdminTheme.border),
       ),
       icon: Icon(t['icon'] as IconData, size: 16, color: AdminTheme.pine700),
-      label: Text(t['label'] as String, style: const TextStyle(fontSize: 12, color: AdminTheme.textPrimary)),
+      label: Text(t['label'] as String,
+          style: const TextStyle(fontSize: 12, color: AdminTheme.textPrimary)),
       onPressed: () => _addField(t['type'] as String),
     );
   }
@@ -1261,31 +1433,36 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             runSpacing: 8,
             children: [
               Text('Form Canvas (${_fields.length} Questions)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14)),
               Text(
                 'Target: ${_selectedTarget == "global" ? "Global Vendor Registration" : (_selectedServiceName ?? _selectedTarget)}',
-                style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
+                style: const TextStyle(
+                    fontSize: 11, color: AdminTheme.textSecondary),
               ),
             ],
           ),
           const Divider(height: 24, color: AdminTheme.border),
-
           if (_isLoadingEditor)
             const Padding(
               padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+              child: Center(
+                  child: CircularProgressIndicator(color: AdminTheme.pine700)),
             )
           else if (_editorError != null)
             Padding(
               padding: const EdgeInsets.all(24),
-              child: Center(child: Text(_editorError!, style: const TextStyle(color: AdminTheme.error))),
+              child: Center(
+                  child: Text(_editorError!,
+                      style: const TextStyle(color: AdminTheme.error))),
             )
           else if (_fields.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: EmptyStateView(
                 title: 'Form canvas is empty',
-                message: 'Click any field type on the palette to add questions to this form.',
+                message:
+                    'Click any field type on the palette to add questions to this form.',
                 icon: Icons.dynamic_form_outlined,
               ),
             )
@@ -1306,7 +1483,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   }
 
   Widget _buildFieldCard(FormFieldItem field, int index) {
-    final hasOptions = field.type == 'dropdown' || field.type == 'radio' || field.type == 'checkbox';
+    final hasOptions = field.type == 'dropdown' ||
+        field.type == 'radio' ||
+        field.type == 'checkbox';
     // Available fields for conditional logic: any previous field that has options or is text/radio/dropdown
     final previousFields = _fields.sublist(0, index);
 
@@ -1330,21 +1509,30 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(field.type.toUpperCase(),
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.pine800)),
+                    style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: AdminTheme.pine800)),
               ),
               const SizedBox(width: 8),
-              Text('#${index + 1} (${field.id})', style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+              Text('#${index + 1} (${field.id})',
+                  style: const TextStyle(
+                      fontSize: 11, color: AdminTheme.textSecondary)),
               if (field.dependsOnFieldId != null) ...[
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: AdminTheme.white,
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     'CONDITIONAL (if ${field.dependsOnFieldId} == ${field.dependsOnValue})',
-                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AdminTheme.black),
+                    style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                        color: AdminTheme.black),
                   ),
                 ),
               ],
@@ -1352,15 +1540,19 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               IconButton(
                 icon: const Icon(Icons.arrow_upward, size: 16),
                 tooltip: 'Move Up',
-                onPressed: index > 0 ? () => _moveField(index, index - 1) : null,
+                onPressed:
+                    index > 0 ? () => _moveField(index, index - 1) : null,
               ),
               IconButton(
                 icon: const Icon(Icons.arrow_downward, size: 16),
                 tooltip: 'Move Down',
-                onPressed: index < _fields.length - 1 ? () => _moveField(index, index + 1) : null,
+                onPressed: index < _fields.length - 1
+                    ? () => _moveField(index, index + 1)
+                    : null,
               ),
               IconButton(
-                icon: const Icon(Icons.delete_outline, size: 16, color: AdminTheme.error),
+                icon: const Icon(Icons.delete_outline,
+                    size: 16, color: AdminTheme.error),
                 tooltip: 'Remove Field',
                 onPressed: () => _removeField(index),
               ),
@@ -1438,7 +1630,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       });
                     },
                   ),
-                  const Text('Mandatory *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const Text('Mandatory *',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 ],
               ),
             ],
@@ -1450,7 +1644,11 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
             TextFormField(
               initialValue: (field.options ?? []).join(', '),
               onChanged: (val) {
-                final split = val.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+                final split = val
+                    .split(',')
+                    .map((e) => e.trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList();
                 _fields[index] = FormFieldItem(
                   id: field.id,
                   type: field.type,
@@ -1484,24 +1682,31 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.alt_route, size: 16, color: AdminTheme.pine700),
+                  const Icon(Icons.alt_route,
+                      size: 16, color: AdminTheme.pine700),
                   const SizedBox(width: 8),
-                  const Text('Conditional Display:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                  const Text('Conditional Display:',
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                   const SizedBox(width: 10),
                   DropdownButton<String?>(
                     value: field.dependsOnFieldId,
                     underline: const SizedBox(),
                     isDense: true,
-                    hint: const Text('Always Visible (No condition)', style: TextStyle(fontSize: 11)),
+                    hint: const Text('Always Visible (No condition)',
+                        style: TextStyle(fontSize: 11)),
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Always Visible (No condition)', style: TextStyle(fontSize: 11)),
+                        child: Text('Always Visible (No condition)',
+                            style: TextStyle(fontSize: 11)),
                       ),
                       ...previousFields.map((pf) {
                         return DropdownMenuItem<String?>(
                           value: pf.id,
-                          child: Text('Only if "${pf.label.isNotEmpty ? pf.label : pf.id}"', style: const TextStyle(fontSize: 11)),
+                          child: Text(
+                              'Only if "${pf.label.isNotEmpty ? pf.label : pf.id}"',
+                              style: const TextStyle(fontSize: 11)),
                         );
                       }),
                     ],
@@ -1515,14 +1720,17 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                           required: field.required,
                           options: field.options,
                           dependsOnFieldId: val,
-                          dependsOnValue: val == null ? null : field.dependsOnValue,
+                          dependsOnValue:
+                              val == null ? null : field.dependsOnValue,
                         );
                       });
                     },
                   ),
                   if (field.dependsOnFieldId != null) ...[
                     const SizedBox(width: 10),
-                    const Text('equals', style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary)),
+                    const Text('equals',
+                        style: TextStyle(
+                            fontSize: 11, color: AdminTheme.textSecondary)),
                     const SizedBox(width: 8),
                     SizedBox(
                       width: 160,
@@ -1544,7 +1752,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                           hintText: 'e.g. Manufacturer',
                           border: OutlineInputBorder(),
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          contentPadding:
+                              EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         ),
                         style: const TextStyle(fontSize: 11),
                       ),
@@ -1594,16 +1803,19 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Live Form Preview: $title',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
                         Text('Scope: $scopeLabel',
-                            style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                            style: const TextStyle(
+                                fontSize: 12, color: AdminTheme.textSecondary)),
                       ],
                     ),
                   ),
                 ],
               ),
               content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620, maxHeight: 600),
+                constraints:
+                    const BoxConstraints(maxWidth: 620, maxHeight: 600),
                 child: SizedBox(
                   width: double.maxFinite,
                   child: SingleChildScrollView(
@@ -1611,21 +1823,27 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (description.isNotEmpty) ...[
-                          Text(description, style: const TextStyle(fontSize: 13, color: AdminTheme.textSecondary)),
+                          Text(description,
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AdminTheme.textSecondary)),
                           const SizedBox(height: 16),
                         ],
                         if (fields.isEmpty)
                           const Center(
                             child: Padding(
                               padding: EdgeInsets.all(32),
-                              child: Text('No questions configured yet. Add fields from the palette.'),
+                              child: Text(
+                                  'No questions configured yet. Add fields from the palette.'),
                             ),
                           )
                         else
                           ...fields.map((f) {
                             // Check conditional visibility
-                            if (f.dependsOnFieldId != null && f.dependsOnFieldId!.isNotEmpty) {
-                              final parentVal = previewValues[f.dependsOnFieldId];
+                            if (f.dependsOnFieldId != null &&
+                                f.dependsOnFieldId!.isNotEmpty) {
+                              final parentVal =
+                                  previewValues[f.dependsOnFieldId];
                               if (parentVal != f.dependsOnValue) {
                                 return const SizedBox.shrink();
                               }
@@ -1638,10 +1856,16 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                 children: [
                                   Row(
                                     children: [
-                                      Text(f.label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      Text(f.label,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13)),
                                       if (f.required) ...[
                                         const SizedBox(width: 4),
-                                        const Text('*', style: TextStyle(color: AdminTheme.black, fontWeight: FontWeight.bold)),
+                                        const Text('*',
+                                            style: TextStyle(
+                                                color: AdminTheme.black,
+                                                fontWeight: FontWeight.bold)),
                                       ],
                                     ],
                                   ),
@@ -1650,29 +1874,42 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                     TextField(
                                       maxLines: 3,
                                       decoration: InputDecoration(
-                                        hintText: f.placeholder ?? 'Enter details...',
+                                        hintText:
+                                            f.placeholder ?? 'Enter details...',
                                         border: const OutlineInputBorder(),
                                         isDense: true,
                                       ),
-                                      onChanged: (v) => setPreviewState(() => previewValues[f.id] = v),
+                                      onChanged: (v) => setPreviewState(
+                                          () => previewValues[f.id] = v),
                                     )
                                   else if (f.type == 'dropdown')
                                     DropdownButtonFormField<String>(
-                                      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
-                                      hint: Text(f.placeholder ?? 'Select option'),
+                                      decoration: const InputDecoration(
+                                          border: OutlineInputBorder(),
+                                          isDense: true),
+                                      hint: Text(
+                                          f.placeholder ?? 'Select option'),
                                       value: previewValues[f.id] as String?,
-                                      items: (f.options ?? []).map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
-                                      onChanged: (val) => setPreviewState(() => previewValues[f.id] = val),
+                                      items: (f.options ?? [])
+                                          .map((o) => DropdownMenuItem(
+                                              value: o, child: Text(o)))
+                                          .toList(),
+                                      onChanged: (val) => setPreviewState(
+                                          () => previewValues[f.id] = val),
                                     )
                                   else if (f.type == 'radio')
                                     Column(
                                       children: (f.options ?? []).map((o) {
                                         return RadioListTile<String>(
                                           dense: true,
-                                          title: Text(o, style: const TextStyle(fontSize: 13)),
+                                          title: Text(o,
+                                              style: const TextStyle(
+                                                  fontSize: 13)),
                                           value: o,
-                                          groupValue: previewValues[f.id] as String?,
-                                          onChanged: (val) => setPreviewState(() => previewValues[f.id] = val),
+                                          groupValue:
+                                              previewValues[f.id] as String?,
+                                          onChanged: (val) => setPreviewState(
+                                              () => previewValues[f.id] = val),
                                         );
                                       }).toList(),
                                     )
@@ -1681,7 +1918,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       children: (f.options ?? []).map((o) {
                                         return CheckboxListTile(
                                           dense: true,
-                                          title: Text(o, style: const TextStyle(fontSize: 13)),
+                                          title: Text(o,
+                                              style: const TextStyle(
+                                                  fontSize: 13)),
                                           value: false,
                                           onChanged: (_) {},
                                         );
@@ -1692,31 +1931,44 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       width: double.infinity,
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        border: Border.all(color: AdminTheme.black),
+                                        border:
+                                            Border.all(color: AdminTheme.black),
                                         borderRadius: BorderRadius.circular(6),
                                         color: AdminTheme.white,
                                       ),
                                       child: Row(
                                         children: [
-                                          const Icon(Icons.upload_file, color: AdminTheme.pine700),
+                                          const Icon(Icons.upload_file,
+                                              color: AdminTheme.pine700),
                                           const SizedBox(width: 8),
                                           Expanded(
-                                            child: Text(f.placeholder ?? 'Choose file to upload (PDF, PNG, JPG)',
-                                                style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary)),
+                                            child: Text(
+                                                f.placeholder ??
+                                                    'Choose file to upload (PDF, PNG, JPG)',
+                                                style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: AdminTheme
+                                                        .textSecondary)),
                                           ),
-                                          OutlinedButton(onPressed: () {}, child: const Text('Browse')),
+                                          OutlinedButton(
+                                              onPressed: () {},
+                                              child: const Text('Browse')),
                                         ],
                                       ),
                                     )
                                   else
                                     TextField(
-                                      keyboardType: f.type == 'number' ? TextInputType.number : TextInputType.text,
+                                      keyboardType: f.type == 'number'
+                                          ? TextInputType.number
+                                          : TextInputType.text,
                                       decoration: InputDecoration(
-                                        hintText: f.placeholder ?? 'Enter ${f.label.toLowerCase()}...',
+                                        hintText: f.placeholder ??
+                                            'Enter ${f.label.toLowerCase()}...',
                                         border: const OutlineInputBorder(),
                                         isDense: true,
                                       ),
-                                      onChanged: (v) => setPreviewState(() => previewValues[f.id] = v),
+                                      onChanged: (v) => setPreviewState(
+                                          () => previewValues[f.id] = v),
                                     ),
                                 ],
                               ),

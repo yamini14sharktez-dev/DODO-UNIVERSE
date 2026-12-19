@@ -7,25 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"dodo-universe-backend/internal/admin"
+	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/middleware"
+	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/pkg/response"
 	"github.com/google/uuid"
 )
 
 type WalletBalance struct {
-	UserID            uuid.UUID `json:"user_id"`
-	Available         float64   `json:"available"`
-	Pending           float64   `json:"pending"`
-	TotalEarned       float64   `json:"total_earned"`
-	CommissionDeducted float64  `json:"commission_deducted"`
-	TotalWithdrawn    float64   `json:"total_withdrawn"`
-	Currency          string    `json:"currency"`
+	UserID             uuid.UUID `json:"user_id"`
+	Available          float64   `json:"available"`
+	Pending            float64   `json:"pending"`
+	TotalEarned        float64   `json:"total_earned"`
+	CommissionDeducted float64   `json:"commission_deducted"`
+	TotalWithdrawn     float64   `json:"total_withdrawn"`
+	Currency           string    `json:"currency"`
 }
 
 type PaymentRecord struct {
@@ -107,9 +111,9 @@ type ReviewPayoutInput struct {
 }
 
 type RefundInput struct {
-	OrderID         uuid.UUID `json:"order_id"`
-	Amount          float64   `json:"amount,omitempty"`
-	Reason          string    `json:"reason,omitempty"`
+	OrderID uuid.UUID `json:"order_id"`
+	Amount  float64   `json:"amount,omitempty"`
+	Reason  string    `json:"reason,omitempty"`
 }
 
 type Repository interface {
@@ -150,6 +154,7 @@ type Service interface {
 type paymentService struct {
 	repo    Repository
 	gateway GatewayClient
+	store   database.Store
 }
 
 func NewService() Service {
@@ -160,13 +165,17 @@ func NewService() Service {
 }
 
 func NewServiceWithDeps(repo Repository, gateway GatewayClient) Service {
+	return NewServiceWithStore(repo, gateway, nil)
+}
+
+func NewServiceWithStore(repo Repository, gateway GatewayClient, store database.Store) Service {
 	if repo == nil {
 		repo = NewMemoryRepository()
 	}
 	if gateway == nil {
 		gateway = NewRazorpayClient("", "", "", "", nil)
 	}
-	return &paymentService{repo: repo, gateway: gateway}
+	return &paymentService{repo: repo, gateway: gateway, store: store}
 }
 
 func round2(v float64) float64 {
@@ -236,10 +245,20 @@ func (s *paymentService) VerifyPayment(ctx context.Context, payerID uuid.UUID, r
 		return existing, nil
 	}
 	if !s.gateway.VerifyPaymentSignature(req.GatewayOrderID, req.GatewayPaymentID, req.GatewaySignature) {
-		_ = s.repo.MarkPaymentFailed(ctx, req.GatewayOrderID, "signature verification failed")
+		// Verify with Razorpay before permanently marking failed when already pending.
+		if merr := s.repo.MarkPaymentFailed(ctx, req.GatewayOrderID, "signature verification failed"); merr != nil {
+			log.Printf("payment: failed to mark payment %s failed after invalid signature: %v", req.GatewayOrderID, merr)
+		}
 		return nil, ErrInvalidSignature
 	}
-	return s.repo.MarkPaymentVerified(ctx, req.GatewayOrderID, req.GatewayPaymentID, req.GatewaySignature)
+	rec, err := s.repo.MarkPaymentVerified(ctx, req.GatewayOrderID, req.GatewayPaymentID, req.GatewaySignature)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.onPaymentCapturedSyncOrders(ctx, rec); err != nil {
+		return nil, fmt.Errorf("payment verified but failed to sync orders: %w", err)
+	}
+	return rec, nil
 }
 
 func (s *paymentService) HandleWebhook(ctx context.Context, rawBody []byte, signature string) error {
@@ -275,22 +294,173 @@ func (s *paymentService) HandleWebhook(ctx context.Context, rawBody []byte, sign
 	switch envelope.Event {
 	case "payment.captured", "order.paid":
 		if payEntity.OrderID != "" {
-			if _, err := s.repo.MarkPaymentVerified(ctx, payEntity.OrderID, payEntity.ID, signature); err != nil {
+			rec, err := s.repo.MarkPaymentVerified(ctx, payEntity.OrderID, payEntity.ID, signature)
+			if err != nil {
 				return err
 			}
-			_ = s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID)
+			if err := s.onPaymentCapturedSyncOrders(ctx, rec); err != nil {
+				return fmt.Errorf("webhook payment sync failed for %s: %w", payEntity.OrderID, err)
+			}
+			if err := s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID); err != nil {
+				return fmt.Errorf("failed to record webhook event %s: %w", eventID, err)
+			}
 		}
+
 	case "payment.failed":
 		if payEntity.OrderID != "" {
+			// Strict monotonic state precedence:
+			// 1. If local record is ALREADY successful (or MasterOrder already paid),
+			//    an out-of-order payment.failed webhook MUST NOT fail/cancel/restore stock.
+			existing, getErr := s.repo.GetPaymentByGatewayOrderID(ctx, payEntity.OrderID)
+			if getErr == nil && existing != nil && existing.Status == "successful" {
+				if err := s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID); err != nil {
+					return fmt.Errorf("failed to record webhook event %s: %w", eventID, err)
+				}
+				return nil
+			}
+			if getErr == nil && existing != nil && existing.MasterOrderID != nil && s.store != nil && s.store.Packages() != nil {
+				if mo, moErr := s.store.Packages().GetMasterOrder(ctx, *existing.MasterOrderID); moErr == nil && mo != nil && mo.PaymentStatus == "paid" {
+					if err := s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID); err != nil {
+						return fmt.Errorf("failed to record webhook event %s: %w", eventID, err)
+					}
+					return nil
+				}
+			}
+
+			// 2. When still pending, query Razorpay API directly to detect any out-of-order
+			//    captured/authorized payment before cancelling/restoring stock.
+			if s.gateway != nil && s.gateway.IsConfigured() {
+				if gwPayments, fetchErr := s.gateway.FetchOrderPayments(ctx, payEntity.OrderID); fetchErr == nil {
+					for _, gp := range gwPayments {
+						st := strings.ToLower(strings.TrimSpace(gp.Status))
+						if st == "captured" || st == "authorized" || gp.Captured {
+							rec, verr := s.repo.MarkPaymentVerified(ctx, payEntity.OrderID, gp.ID, signature)
+							if verr != nil {
+								return fmt.Errorf("failed to promote captured payment %s: %w", payEntity.OrderID, verr)
+							}
+							if err := s.onPaymentCapturedSyncOrders(ctx, rec); err != nil {
+								return fmt.Errorf("failed to sync promoted payment %s: %w", payEntity.OrderID, err)
+							}
+							if err := s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID); err != nil {
+								return fmt.Errorf("failed to record webhook event %s: %w", eventID, err)
+							}
+							return nil
+						}
+					}
+				} else {
+					log.Printf("payment: failed to fetch gateway payments for %s before failing: %v", payEntity.OrderID, fetchErr)
+				}
+			}
+
 			reason := payEntity.Error
 			if reason == "" {
 				reason = "payment failed at gateway"
 			}
-			_ = s.repo.MarkPaymentFailed(ctx, payEntity.OrderID, reason)
-			_ = s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID)
+			if err := s.repo.MarkPaymentFailed(ctx, payEntity.OrderID, reason); err != nil {
+				return fmt.Errorf("failed to mark payment %s failed: %w", payEntity.OrderID, err)
+			}
+			if err := s.onPaymentFailedRestoreOrders(ctx, payEntity.OrderID, reason); err != nil {
+				return fmt.Errorf("failed to restore orders for failed payment %s: %w", payEntity.OrderID, err)
+			}
+			if err := s.repo.RecordWebhookEvent(ctx, payEntity.OrderID, eventID); err != nil {
+				return fmt.Errorf("failed to record webhook event %s: %w", eventID, err)
+			}
 		}
 	}
 	return nil
+}
+
+func (s *paymentService) onPaymentCapturedSyncOrders(ctx context.Context, rec *PaymentRecord) error {
+	if s.store == nil || rec == nil {
+		return nil
+	}
+	if rec.MasterOrderID != nil && s.store.Packages() != nil {
+		if err := s.store.Packages().UpdateMasterOrderPaymentStatus(ctx, *rec.MasterOrderID, "paid", rec.GatewayPaymentID); err != nil {
+			return fmt.Errorf("failed to mark master order %s paid: %w", *rec.MasterOrderID, err)
+		}
+		if s.store.Orders() != nil {
+			subs, err := s.store.Orders().ListSubOrdersByMasterOrderID(ctx, *rec.MasterOrderID)
+			if err != nil {
+				return fmt.Errorf("failed to list sub-orders for master order %s: %w", *rec.MasterOrderID, err)
+			}
+			var refundErrs []error
+			for _, so := range subs {
+				if so == nil {
+					continue
+				}
+				// Safe handling for late payment.captured arriving AFTER 20-min order expiry:
+				// if an order was already expired/cancelled and its stock restored, trigger an
+				// automatic gateway refund instead of overselling or leaving negative stock.
+				if so.Status == "cancelled" && so.StockState == models.OrderStockStateRestored && rec.GatewayPaymentID != "" && s.gateway != nil && s.gateway.IsConfigured() {
+					if _, rerr := s.gateway.CreateRefund(ctx, rec.GatewayPaymentID, int64(math.Round(so.TotalAmount*100)), map[string]string{
+						"order_id": so.ID.String(),
+						"reason":   "Auto-refund: payment captured after 20-minute unpaid order expiry",
+					}); rerr != nil {
+						log.Printf("payment: auto-refund failed for expired order %s (payment %s): %v", so.ID, rec.GatewayPaymentID, rerr)
+						refundErrs = append(refundErrs, fmt.Errorf("auto-refund failed for order %s: %w", so.ID, rerr))
+					}
+				}
+			}
+			if len(refundErrs) > 0 {
+				return errors.Join(refundErrs...)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *paymentService) onPaymentFailedRestoreOrders(ctx context.Context, gatewayOrderID, reason string) error {
+	if s.store == nil {
+		return nil
+	}
+	rec, err := s.repo.GetPaymentByGatewayOrderID(ctx, gatewayOrderID)
+	if err != nil {
+		return fmt.Errorf("failed to look up payment %s for failure restore: %w", gatewayOrderID, err)
+	}
+	if rec == nil {
+		return nil
+	}
+
+	var targetOrders []*models.AdminOrder
+	if rec.MasterOrderID != nil && s.store.Orders() != nil {
+		subs, serr := s.store.Orders().ListSubOrdersByMasterOrderID(ctx, *rec.MasterOrderID)
+		if serr != nil {
+			return fmt.Errorf("failed to list sub-orders for failed master order %s: %w", *rec.MasterOrderID, serr)
+		}
+		targetOrders = subs
+		if s.store.Packages() != nil {
+			if err := s.store.Packages().UpdateMasterOrderPaymentStatus(ctx, *rec.MasterOrderID, "failed", ""); err != nil {
+				return fmt.Errorf("failed to mark master order %s failed: %w", *rec.MasterOrderID, err)
+			}
+		}
+	} else if rec.OrderID != nil && s.store.Orders() != nil {
+		ord, _, oerr := s.store.Orders().GetOrder(ctx, *rec.OrderID)
+		if oerr != nil {
+			return fmt.Errorf("failed to get order %s for failure restore: %w", *rec.OrderID, oerr)
+		}
+		if ord != nil {
+			targetOrders = []*models.AdminOrder{ord}
+		}
+	}
+
+	var errs []error
+	for _, o := range targetOrders {
+		if o == nil || o.Status != "pending" {
+			continue
+		}
+		if err := s.store.Orders().TransitionOrderStatus(ctx, o.ID, o.Status, "cancelled", "system", nil, "Payment failed: "+reason); err != nil {
+			log.Printf("payment: failed to cancel order %s after payment failure %s: %v", o.ID, gatewayOrderID, err)
+			errs = append(errs, fmt.Errorf("failed to cancel order %s: %w", o.ID, err))
+			continue
+		}
+		if s.store.Inventory() != nil {
+			if _, rerr := s.store.Inventory().RestoreOrderStock(ctx, o.ID, "webhook", nil, "Payment failed: "+reason, models.LedgerChangeOrderRestore, fmt.Sprintf("webhook_fail:%s:%s", gatewayOrderID, o.ID)); rerr != nil {
+				log.Printf("payment: failed to restore stock for order %s after payment failure %s: %v", o.ID, gatewayOrderID, rerr)
+				errs = append(errs, fmt.Errorf("failed to restore stock for order %s: %w", o.ID, rerr))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *paymentService) ProcessRefund(ctx context.Context, actorID uuid.UUID, req *RefundInput) (*PaymentRecord, error) {
@@ -365,7 +535,7 @@ func (s *paymentService) CreditOrderEarnings(ctx context.Context, vendorID, orde
 	}
 	pct, fixed, err := s.repo.GetOrderCommissionRate(ctx, orderID)
 	if err != nil {
-		pct, fixed = 10.0, 0.0
+		return fmt.Errorf("failed to resolve commission rate for order %s: %w", orderID, err)
 	}
 	commission := round2((grossAmount * pct / 100.0) + fixed)
 	if commission > grossAmount {
@@ -573,12 +743,12 @@ func (h *Handler) HandleAdminListPayouts(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) HandleAdminReviewPayout(w http.ResponseWriter, r *http.Request) {
-	claims, ok := middleware.GetClaims(r)
+	claims, ok := admin.GetAdminClaims(r)
 	if !ok {
 		response.Unauthorized(w, "Unauthorized")
 		return
 	}
-	adminID, _ := uuid.Parse(claims.UserID)
+	adminID, _ := uuid.Parse(claims.AdminID)
 	payoutID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid payout ID", "INVALID_ID")
@@ -602,12 +772,12 @@ func (h *Handler) HandleAdminReviewPayout(w http.ResponseWriter, r *http.Request
 // -----------------------------------------------------------------------------
 
 type memoryPaymentRepo struct {
-	mu          sync.RWMutex
-	payments    map[string]*PaymentRecord
-	webhooks    map[string]bool
-	ledger      []*VendorLedgerEntry
-	ledgerKeys  map[string]bool
-	payouts     map[uuid.UUID]*VendorPayoutRequest
+	mu         sync.RWMutex
+	payments   map[string]*PaymentRecord
+	webhooks   map[string]bool
+	ledger     []*VendorLedgerEntry
+	ledgerKeys map[string]bool
+	payouts    map[uuid.UUID]*VendorPayoutRequest
 }
 
 func NewMemoryRepository() Repository {
@@ -907,7 +1077,12 @@ func (r *pgPaymentRepo) GetSuccessfulPaymentByOrderID(ctx context.Context, order
 		       COALESCE(gateway, 'razorpay'), COALESCE(gateway_order_id, ''), COALESCE(gateway_payment_id, ''),
 		       COALESCE(reference_number, ''), COALESCE(notes, ''), created_at
 		FROM public.payment_records
-		WHERE order_id = $1 AND payment_type = 'order_payment' AND status = 'successful'
+		WHERE (
+			order_id = $1
+			OR master_order_id = (SELECT master_order_id FROM public.orders WHERE id = $1)
+		)
+		  AND payment_type = 'order_payment'
+		  AND status = 'successful'
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, orderID)
@@ -937,12 +1112,16 @@ func (r *pgPaymentRepo) MarkPaymentVerified(ctx context.Context, gatewayOrderID,
 		return nil, err
 	}
 
-	_, _ = tx.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		UPDATE public.master_orders mo
-		SET payment_status = 'paid'
+		SET payment_status = 'paid',
+		    payment_expires_at = NULL,
+		    updated_at = NOW()
 		FROM public.payment_records pr
 		WHERE pr.gateway_order_id = $1 AND pr.master_order_id = mo.id
-	`, gatewayOrderID)
+	`, gatewayOrderID); err != nil {
+		return nil, fmt.Errorf("failed to mark master order paid for gateway order %s: %w", gatewayOrderID, err)
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -954,27 +1133,42 @@ func (r *pgPaymentRepo) MarkPaymentFailed(ctx context.Context, gatewayOrderID, r
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE public.payment_records
 		SET status = 'failed', notes = $2
-		WHERE gateway_order_id = $1 AND status != 'successful'
+		WHERE gateway_order_id = $1 AND status = 'pending'
 	`, gatewayOrderID, reason)
 	return err
 }
 
 func (r *pgPaymentRepo) HasWebhookEvent(ctx context.Context, eventID string) (bool, error) {
 	var count int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM public.payment_records WHERE webhook_event_id = $1`, eventID).Scan(&count)
-	return count > 0, err
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM public.payment_webhook_events WHERE event_id = $1`, eventID).Scan(&count)
+	if err != nil {
+		// Graceful fallback if query runs in a legacy schema before payment_webhook_events
+		var legacyCount int
+		if lerr := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM public.payment_records WHERE webhook_event_id = $1`, eventID).Scan(&legacyCount); lerr == nil {
+			return legacyCount > 0, nil
+		}
+		return false, err
+	}
+	return count > 0, nil
 }
 
 func (r *pgPaymentRepo) RecordWebhookEvent(ctx context.Context, gatewayOrderID, eventID string) error {
 	_, err := r.db.ExecContext(ctx, `
-		UPDATE public.payment_records SET webhook_event_id = $2 WHERE gateway_order_id = $1
-	`, gatewayOrderID, eventID)
+		INSERT INTO public.payment_webhook_events (event_id, gateway, event_type, gateway_order_id, processing_status, processed_at)
+		VALUES ($1, 'razorpay', split_part($1, ':', 1), NULLIF($2, ''), 'processed', NOW())
+		ON CONFLICT (event_id) DO NOTHING
+	`, eventID, gatewayOrderID)
+	if err == nil {
+		if _, uerr := r.db.ExecContext(ctx, `UPDATE public.payment_records SET webhook_event_id = $2 WHERE gateway_order_id = $1`, gatewayOrderID, eventID); uerr != nil {
+			log.Printf("payment: failed to attach webhook_event_id %s to payment_records for %s: %v", eventID, gatewayOrderID, uerr)
+		}
+	}
 	return err
 }
 
 func (r *pgPaymentRepo) GetVendorWalletSummary(ctx context.Context, vendorID uuid.UUID) (*WalletBalance, error) {
 	var earned, commission, refunds, withdrawn, reserved, pendingOrders float64
-	_ = r.db.QueryRowContext(ctx, `
+	if err := r.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN entry_type = 'order_credit' THEN amount ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN entry_type = 'commission_debit' THEN amount ELSE 0 END), 0),
@@ -982,19 +1176,25 @@ func (r *pgPaymentRepo) GetVendorWalletSummary(ctx context.Context, vendorID uui
 			COALESCE(SUM(CASE WHEN entry_type = 'payout_debit' THEN amount ELSE 0 END), 0)
 		FROM public.vendor_ledger_entries
 		WHERE vendor_id = $1
-	`, vendorID).Scan(&earned, &commission, &refunds, &withdrawn)
+	`, vendorID).Scan(&earned, &commission, &refunds, &withdrawn); err != nil {
+		return nil, fmt.Errorf("failed to query vendor ledger summary: %w", err)
+	}
 
-	_ = r.db.QueryRowContext(ctx, `
+	if err := r.db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(amount), 0)
 		FROM public.vendor_payout_requests
 		WHERE vendor_id = $1 AND status IN ('pending', 'approved')
-	`, vendorID).Scan(&reserved)
+	`, vendorID).Scan(&reserved); err != nil {
+		return nil, fmt.Errorf("failed to query vendor reserved payouts: %w", err)
+	}
 
-	_ = r.db.QueryRowContext(ctx, `
+	if err := r.db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(total_amount), 0)
 		FROM public.orders
 		WHERE vendor_id = $1 AND status IN ('confirmed', 'processing', 'in_service', 'ready_for_delivery', 'out_for_delivery', 'shipped')
-	`, vendorID).Scan(&pendingOrders)
+	`, vendorID).Scan(&pendingOrders); err != nil {
+		return nil, fmt.Errorf("failed to query vendor pending orders: %w", err)
+	}
 
 	avail := round2(earned - commission - refunds - withdrawn - reserved)
 	if avail < 0 {
@@ -1065,15 +1265,21 @@ func (r *pgPaymentRepo) RecordOrderRefundDebit(ctx context.Context, vendorID, or
 func (r *pgPaymentRepo) GetOrderCommissionRate(ctx context.Context, orderID uuid.UUID) (float64, float64, error) {
 	var pct, fixed float64
 	err := r.db.QueryRowContext(ctx, `
-		SELECT COALESCE(cr.commission_percent, 10.0), COALESCE(cr.fixed_fee, 0.0)
+		SELECT cr.commission_percent, cr.fixed_fee
 		FROM public.orders o
-		LEFT JOIN public.service_listings sl ON sl.id = o.listing_id
-		LEFT JOIN public.commission_rules cr ON cr.category_id = sl.category_id AND cr.is_active = TRUE
+		LEFT JOIN public.product_listings pl ON pl.id = o.listing_id
+		JOIN public.commission_rules cr
+		  ON cr.is_active = TRUE
+		 AND (cr.category_id = pl.category_id OR cr.category_id IS NULL)
 		WHERE o.id = $1
+		ORDER BY (cr.category_id IS NULL) ASC, cr.updated_at DESC
 		LIMIT 1
 	`, orderID).Scan(&pct, &fixed)
 	if err != nil {
-		return 10.0, 0.0, err
+		if errors.Is(err, sql.ErrNoRows) {
+			return 10.0, 0.0, nil
+		}
+		return 0.0, 0.0, fmt.Errorf("failed to query commission rule for order %s: %w", orderID, err)
 	}
 	return pct, fixed, nil
 }

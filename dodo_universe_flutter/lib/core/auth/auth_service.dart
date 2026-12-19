@@ -81,14 +81,10 @@ class AuthService implements IAuthService {
         _customDevMode = isDevMode;
 
   static IAuthService? _customInstance;
-  static final IAuthService _defaultSupabaseInstance = AuthService();
 
   static IAuthService get instance {
     if (_customInstance != null) return _customInstance!;
-    if (AppConfig.current().useGoBackend) {
-      return GoAuthService.instance;
-    }
-    return _defaultSupabaseInstance;
+    return GoAuthService.instance;
   }
 
   static set instance(IAuthService value) {

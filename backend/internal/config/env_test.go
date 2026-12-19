@@ -109,4 +109,3 @@ func TestFindRootEnvFile(t *testing.T) {
 		t.Errorf("expected found path %q, got %q", absCustom, found)
 	}
 }
-

@@ -37,8 +37,7 @@ class AdminSyncService extends ChangeNotifier {
 
   final DateTime Function() _now;
 
-  AdminSyncService({DateTime Function()? clock})
-      : _now = clock ?? DateTime.now;
+  AdminSyncService({DateTime Function()? clock}) : _now = clock ?? DateTime.now;
 
   final Map<AdminSyncTopic, int> _versions = {};
   final Map<AdminSyncTopic, DateTime> _lastRefreshedAt = {};

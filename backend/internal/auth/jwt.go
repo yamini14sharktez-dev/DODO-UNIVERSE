@@ -105,4 +105,3 @@ func (tm *TokenManager) CreateAuthTokens(user *models.User) (*models.AuthTokens,
 		ExpiresIn:    int64(tm.jwtExpiryMinutes * 60),
 	}, session, nil
 }
-

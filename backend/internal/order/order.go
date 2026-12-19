@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"strings"
@@ -41,6 +42,7 @@ type Service interface {
 	GetStatusHistory(ctx context.Context, userID uuid.UUID, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
 	GetOrderComponents(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
 	UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error)
+	RunExpirySweep(ctx context.Context) (int, error)
 
 	// Cart & Dynamic Packages (Phase 4)
 	CalculateQuote(ctx context.Context, item *CartItemQuoteRequest) (*ItemizedPriceBreakdown, error)
@@ -78,6 +80,9 @@ type ProductOrderRequest struct {
 	Quantity        float64         `json:"quantity"`
 	DeliveryAddress json.RawMessage `json:"delivery_address"`
 	CustomerNotes   string          `json:"customer_notes"`
+	RentalStartAt   *time.Time      `json:"rental_start_at,omitempty"`
+	RentalEndAt     *time.Time      `json:"rental_end_at,omitempty"`
+	IdempotencyKey  string          `json:"idempotency_key,omitempty"`
 }
 
 type BookingRequest struct {
@@ -140,6 +145,9 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 	if req.Quantity < listing.MinOrderQuantity {
 		return nil, fmt.Errorf("ordered quantity (%.2f) is below the minimum order quantity (%.2f)", req.Quantity, listing.MinOrderQuantity)
 	}
+	if err := models.ValidateListingQuantityRules(listing, req.Quantity); err != nil {
+		return nil, err
+	}
 
 	// Calculate prices strictly in Go backend using approved final_price
 	effectivePrice := listing.FinalPrice
@@ -192,22 +200,54 @@ func (s *orderService) PlaceProductOrder(ctx context.Context, customerID uuid.UU
 	}
 	detailsPayload, _ := json.Marshal(detailsMap)
 
+	dueAt := time.Now().UTC().Add(s.vendorResponseDeadlineDuration(ctx))
 	order := &models.AdminOrder{
-		ID:               orderID,
-		OrderType:        "product_order",
-		CustomerID:       customerID,
-		VendorID:         listing.VendorID,
-		ListingID:        &listing.ID,
-		ListingTitle:     listing.Title,
-		Status:           "pending",
-		TotalAmount:      totalAmount,
-		CommissionAmount: commissionAmount,
-		OrderDetails:     detailsPayload,
+		ID:                  orderID,
+		OrderType:           "product_order",
+		CustomerID:          customerID,
+		VendorID:            listing.VendorID,
+		ListingID:           &listing.ID,
+		ListingTitle:        listing.Title,
+		Status:              "pending",
+		TotalAmount:         totalAmount,
+		CommissionAmount:    commissionAmount,
+		OrderDetails:        detailsPayload,
+		StockState:          models.OrderStockStateNone,
+		VendorResponseDueAt: &dueAt,
+		IdempotencyKey:      strings.TrimSpace(req.IdempotencyKey),
 	}
 
-	if err := s.store.Orders().CreateProductOrder(ctx, order); err != nil {
+	var reserveOutcomes []database.StockReservationOutcome
+	if err := s.store.WithTx(ctx, func(txStore database.Store) error {
+		if err := txStore.Orders().CreateProductOrder(ctx, order); err != nil {
+			return err
+		}
+		if txStore.Inventory() != nil {
+			ocs, rerr := txStore.Inventory().ReserveOrderStock(ctx, []database.StockReservationItem{
+				{
+					OrderID:        orderID,
+					CustomerID:     customerID,
+					ListingID:      listing.ID,
+					Quantity:       req.Quantity,
+					RentalStartAt:  req.RentalStartAt,
+					RentalEndAt:    req.RentalEndAt,
+					IdempotencyKey: fmt.Sprintf("direct:%s", orderID),
+					Reason:         "Reserved on direct product order placement",
+				},
+			})
+			if rerr != nil {
+				return rerr
+			}
+			reserveOutcomes = ocs
+			if len(ocs) > 0 && ocs[0].StockState == models.OrderStockStateReserved {
+				order.StockState = models.OrderStockStateReserved
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	s.notifyStockCrossings(ctx, map[uuid.UUID]*models.ProductListing{listing.ID: listing}, reserveOutcomes)
 	return order, nil
 }
 
@@ -276,6 +316,32 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 	}
 	if req.ServiceDate == "" {
 		req.ServiceDate = expectedDate
+	}
+
+	// 5b. Separate capacity check for bookable services (never uses product unit stock)
+	if s.store != nil && s.store.Inventory() != nil {
+		maxPerSlot := 1
+		dailyLimit := 0
+		if len(listing.ServiceRules) > 0 {
+			var rules map[string]interface{}
+			if json.Unmarshal(listing.ServiceRules, &rules) == nil {
+				if v, ok := rules["max_bookings_per_slot"].(float64); ok && int(v) > 0 {
+					maxPerSlot = int(v)
+				}
+				if v, ok := rules["daily_booking_limit"].(float64); ok && int(v) > 0 {
+					dailyLimit = int(v)
+				}
+			}
+		}
+		slotUsed, dailyUsed, cErr := s.store.Inventory().CountBookingSlotUsage(ctx, listing.ID, listing.VendorID, req.ServiceDate, startUTC, endUTC)
+		if cErr == nil {
+			if slotUsed >= maxPerSlot {
+				return nil, nil, database.ErrSlotUnavailable
+			}
+			if dailyLimit > 0 && dailyUsed >= dailyLimit {
+				return nil, nil, errors.New("SLOT_UNAVAILABLE: daily booking limit reached for this service. Please select another date")
+			}
+		}
 	}
 
 	orderID := uuid.New()
@@ -550,7 +616,9 @@ func (s *orderService) BookServiceAppointment(ctx context.Context, customerID uu
 	}
 
 	if len(persistedComponents) > 0 {
-		_ = s.store.Packages().SaveOrderSelectedComponents(ctx, orderID, persistedComponents)
+		if err := s.store.Packages().SaveOrderSelectedComponents(ctx, orderID, persistedComponents); err != nil {
+			return nil, nil, fmt.Errorf("booking created but failed to save selected components for order %s: %w", orderID, err)
+		}
 	}
 
 	return order, booking, nil
@@ -617,69 +685,101 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 		return errors.New("rejection reason is required when rejecting an order")
 	}
 
-	if booking != nil {
-		bID := booking.ID
-		if req.BookingID != nil && *req.BookingID != uuid.Nil {
-			bID = *req.BookingID
+	err = s.store.WithTx(ctx, func(txStore database.Store) error {
+		if booking != nil {
+			bID := booking.ID
+			if req.BookingID != nil && *req.BookingID != uuid.Nil {
+				bID = *req.BookingID
+			}
+			fromBookingStatus := strings.ToLower(strings.TrimSpace(req.FromStatus))
+			if fromBookingStatus == "" || (fromBookingStatus == "pending" && booking.BookingStatus == "requested") {
+				fromBookingStatus = booking.BookingStatus
+			}
+			if terr := txStore.Orders().TransitionBookingStatus(ctx, bID, fromBookingStatus, req.ToStatus, effectiveActor, &actorID, req.Reason); terr != nil {
+				return terr
+			}
+		} else {
+			if terr := txStore.Orders().TransitionOrderStatus(ctx, orderID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason); terr != nil {
+				return terr
+			}
 		}
-		fromBookingStatus := strings.ToLower(strings.TrimSpace(req.FromStatus))
-		if fromBookingStatus == "" || (fromBookingStatus == "pending" && booking.BookingStatus == "requested") {
-			fromBookingStatus = booking.BookingStatus
+
+		if txStore.Inventory() != nil {
+			toLower := strings.ToLower(strings.TrimSpace(req.ToStatus))
+			switch toLower {
+			case "confirmed":
+				actorPtr := actorID
+				if ierr := txStore.Inventory().CommitOrderStock(ctx, orderID, effectiveActor, &actorPtr, fmt.Sprintf("commit:%s", orderID)); ierr != nil {
+					return fmt.Errorf("failed to commit stock for order %s: %w", orderID, ierr)
+				}
+			case "rejected", "cancelled":
+				actorPtr := actorID
+				if _, ierr := txStore.Inventory().RestoreOrderStock(ctx, orderID, effectiveActor, &actorPtr, req.Reason, models.LedgerChangeOrderRestore, fmt.Sprintf("restore:%s:%s", toLower, orderID)); ierr != nil {
+					return fmt.Errorf("failed to restore stock for order %s: %w", orderID, ierr)
+				}
+			}
 		}
-		err = s.store.Orders().TransitionBookingStatus(ctx, bID, fromBookingStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
-	} else {
-		err = s.store.Orders().TransitionOrderStatus(ctx, orderID, req.FromStatus, req.ToStatus, effectiveActor, &actorID, req.Reason)
+
+		if req.ToStatus == "rejected" && req.DeactivateListing && order.ListingID != nil && txStore.Admin() != nil {
+			if lerr := txStore.Admin().UpdateListingActiveStatus(ctx, *order.ListingID, false); lerr != nil {
+				return fmt.Errorf("failed to deactivate listing %s: %w", *order.ListingID, lerr)
+			}
+		}
+
+		if serr := syncStagesOnOrderTransitionWithStore(ctx, txStore, orderID, req.ToStatus, actorID); serr != nil {
+			return fmt.Errorf("failed to sync fulfillment stages for order %s: %w", orderID, serr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	if err == nil {
-		s.syncStagesOnOrderTransition(ctx, orderID, req.ToStatus, actorID)
+	shortID := orderID.String()
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
 
-		shortID := orderID.String()
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
+	// Best-effort post-commit notifications (always logged if delivery fails)
+	if req.ToStatus == "confirmed" {
+		if s.store != nil && s.store.Vendor() != nil {
+			if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+				ID:               uuid.New(),
+				UserID:           order.CustomerID,
+				NotificationType: "order_accepted",
+				Title:            "Order Accepted!",
+				Message:          fmt.Sprintf("Your order #%s has been accepted by the vendor and is preparing for fulfillment.", shortID),
+				Category:         "customer",
+				ActionType:       "order_tracking",
+				Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
+				CreatedAt:        time.Now().UTC(),
+			}); nerr != nil {
+				log.Printf("order: failed to create order_accepted notification for order %s (user %s): %v", orderID, order.CustomerID, nerr)
+			}
 		}
-
-		if req.ToStatus == "confirmed" {
-			if s.store != nil && s.store.Vendor() != nil {
-				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
-					ID:               uuid.New(),
-					UserID:           order.CustomerID,
-					NotificationType: "order_accepted",
-					Title:            "Order Accepted!",
-					Message:          fmt.Sprintf("Your order #%s has been accepted by the vendor and is preparing for fulfillment.", shortID),
-					Category:         "customer",
-					ActionType:       "order_tracking",
-					Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
-					CreatedAt:        time.Now().UTC(),
-				})
-			}
-		} else if req.ToStatus == "rejected" {
-			reasonText := strings.TrimSpace(req.Reason)
-			if reasonText == "" {
-				reasonText = "Vendor cannot fulfill this order at this time"
-			}
-
-			// If out-of-stock or requested to deactivate listing, mark product listing inactive
-			if req.DeactivateListing && order.ListingID != nil && s.store != nil && s.store.Admin() != nil {
-				_ = s.store.Admin().UpdateListingActiveStatus(ctx, *order.ListingID, false)
-			}
-
-			if s.store != nil && s.store.Vendor() != nil {
-				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
-					ID:               uuid.New(),
-					UserID:           order.CustomerID,
-					NotificationType: "order_rejected",
-					Title:            "Order Declined",
-					Message:          fmt.Sprintf("Your order #%s was declined by the vendor: %s", shortID, reasonText),
-					Category:         "customer",
-					ActionType:       "order_details",
-					Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
-					CreatedAt:        time.Now().UTC(),
-				})
+	} else if req.ToStatus == "rejected" {
+		reasonText := strings.TrimSpace(req.Reason)
+		if reasonText == "" {
+			reasonText = "Vendor cannot fulfill this order at this time"
+		}
+		if s.store != nil && s.store.Vendor() != nil {
+			if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+				ID:               uuid.New(),
+				UserID:           order.CustomerID,
+				NotificationType: "order_rejected",
+				Title:            "Order Declined",
+				Message:          fmt.Sprintf("Your order #%s was declined by the vendor: %s", shortID, reasonText),
+				Category:         "customer",
+				ActionType:       "order_details",
+				Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "customer"),
+				CreatedAt:        time.Now().UTC(),
+			}); nerr != nil {
+				log.Printf("order: failed to create order_rejected notification for order %s (user %s): %v", orderID, order.CustomerID, nerr)
 			}
 		}
 	}
-	return err
+	return nil
 }
 
 func (s *orderService) UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error) {
@@ -714,19 +814,35 @@ func (s *orderService) UpdateOrderDeliveryAddress(ctx context.Context, customerI
 	}
 
 	// Append-only transition trail
-	_ = s.store.Orders().TransitionOrderStatus(ctx, orderID, "pending", "pending", "customer", &customerID, "Customer modified delivery address")
+	if herr := s.store.Orders().TransitionOrderStatus(ctx, orderID, "pending", "pending", "customer", &customerID, "Customer modified delivery address"); herr != nil {
+		log.Printf("order: failed to append delivery address history for order %s: %v", orderID, herr)
+	}
 
 	// Notice: order.ConfigurationSnapshot is explicitly UNTOUCHED, maintaining 100% frozen historical integrity!
 	return order, nil
 }
 
-func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID uuid.UUID, toStatus string, actorID uuid.UUID) {
-	if s.store == nil || s.store.Packages() == nil {
-		return
+func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID uuid.UUID, toStatus string, actorID uuid.UUID) error {
+	return syncStagesOnOrderTransitionWithStore(ctx, s.store, orderID, toStatus, actorID)
+}
+
+func syncStagesOnOrderTransitionWithStore(ctx context.Context, store database.Store, orderID uuid.UUID, toStatus string, actorID uuid.UUID) error {
+	if store == nil || store.Packages() == nil {
+		return nil
 	}
-	stages, err := s.store.Packages().ListOrderStageInstances(ctx, orderID)
-	if err != nil || len(stages) == 0 {
-		return
+	stages, err := store.Packages().ListOrderStageInstances(ctx, orderID)
+	if err != nil {
+		return fmt.Errorf("failed to list stage instances: %w", err)
+	}
+	if len(stages) == 0 {
+		return nil
+	}
+
+	var errs []error
+	updateStage := func(stageID uuid.UUID, status string, completedBy *uuid.UUID) {
+		if uerr := store.Packages().UpdateOrderStageStatus(ctx, stageID, status, completedBy, nil); uerr != nil {
+			errs = append(errs, fmt.Errorf("stage %s -> %s: %w", stageID, status, uerr))
+		}
 	}
 
 	toStatus = strings.ToLower(strings.TrimSpace(toStatus))
@@ -734,9 +850,9 @@ func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID 
 	case "confirmed":
 		for i, st := range stages {
 			if strings.EqualFold(st.StageKey, "CONFIRMED") {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				updateStage(st.ID, models.StageStatusCompleted, &actorID)
 				if i+1 < len(stages) && stages[i+1].Status == models.StageStatusPending {
-					_ = s.store.Packages().UpdateOrderStageStatus(ctx, stages[i+1].ID, models.StageStatusActive, nil, nil)
+					updateStage(stages[i+1].ID, models.StageStatusActive, nil)
 				}
 				break
 			}
@@ -745,11 +861,11 @@ func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID 
 	case "processing", "in_service":
 		for _, st := range stages {
 			if strings.EqualFold(st.StageKey, "CONFIRMED") && st.Status != models.StageStatusCompleted {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				updateStage(st.ID, models.StageStatusCompleted, &actorID)
 			}
 			if strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") {
 				if st.Status == models.StageStatusPending {
-					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+					updateStage(st.ID, models.StageStatusActive, nil)
 				}
 			}
 		}
@@ -758,11 +874,11 @@ func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID 
 		for _, st := range stages {
 			if strings.EqualFold(st.StageKey, "CONFIRMED") || strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") {
 				if st.Status != models.StageStatusCompleted {
-					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+					updateStage(st.ID, models.StageStatusCompleted, &actorID)
 				}
 			}
 			if strings.EqualFold(st.StageKey, "DRIVER_ASSIGNED") || strings.EqualFold(st.StageKey, "READY_FOR_PICKUP") {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+				updateStage(st.ID, models.StageStatusActive, nil)
 			}
 		}
 
@@ -770,28 +886,29 @@ func (s *orderService) syncStagesOnOrderTransition(ctx context.Context, orderID 
 		for _, st := range stages {
 			if strings.EqualFold(st.StageKey, "CONFIRMED") || strings.EqualFold(st.StageKey, "PACKED") || strings.EqualFold(st.StageKey, "LOADING") || strings.EqualFold(st.StageKey, "DRIVER_ASSIGNED") {
 				if st.Status != models.StageStatusCompleted {
-					_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+					updateStage(st.ID, models.StageStatusCompleted, &actorID)
 				}
 			}
 			if strings.EqualFold(st.StageKey, "IN_TRANSIT") {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, nil, nil)
+				updateStage(st.ID, models.StageStatusActive, nil)
 			}
 		}
 
 	case "completed":
 		for _, st := range stages {
 			if st.Status != models.StageStatusCompleted && st.Status != models.StageStatusSkipped {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				updateStage(st.ID, models.StageStatusCompleted, &actorID)
 			}
 		}
 
 	case "rejected", "cancelled":
 		for _, st := range stages {
 			if st.Status != models.StageStatusCompleted {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, "CANCELLED", &actorID, nil)
+				updateStage(st.ID, "CANCELLED", &actorID)
 			}
 		}
 	}
+	return errors.Join(errs...)
 }
 
 func validateTransition(actorType, from, to string) error {
@@ -982,7 +1099,7 @@ func (h *Handler) HandlePlaceProductOrder(w http.ResponseWriter, r *http.Request
 	}
 	order, err := h.service.PlaceProductOrder(r.Context(), uid, &req)
 	if err != nil {
-		response.BadRequest(w, err.Error(), "ORDER_CREATION_FAILED")
+		writeOrderInventoryError(w, err, "ORDER_CREATION_FAILED")
 		return
 	}
 	response.Created(w, order)
@@ -1270,10 +1387,30 @@ func (h *Handler) HandleProcessCheckout(w http.ResponseWriter, r *http.Request) 
 	}
 	resp, err := h.service.ProcessCheckout(r.Context(), uid, &req)
 	if err != nil {
-		response.BadRequest(w, err.Error(), "CHECKOUT_FAILED")
+		writeOrderInventoryError(w, err, "CHECKOUT_FAILED")
 		return
 	}
 	response.Created(w, resp)
+}
+
+func writeOrderInventoryError(w http.ResponseWriter, err error, fallbackCode string) {
+	var stockErr *database.InsufficientStockError
+	switch {
+	case errors.As(err, &stockErr):
+		response.Error(w, http.StatusConflict, "INSUFFICIENT_STOCK", stockErr.Error(), map[string]interface{}{
+			"listing_id":    stockErr.Detail.ListingID,
+			"listing_title": stockErr.Detail.ListingTitle,
+			"requested_qty": stockErr.Detail.RequestedQty,
+			"available_qty": stockErr.Detail.AvailableQty,
+			"unit":          stockErr.Detail.Unit,
+		})
+	case errors.Is(err, database.ErrStockNotConfigured):
+		response.Error(w, http.StatusConflict, "STOCK_NOT_CONFIGURED", err.Error())
+	case errors.Is(err, database.ErrRentalWindowOverlap):
+		response.Error(w, http.StatusConflict, "RENTAL_WINDOW_UNAVAILABLE", err.Error())
+	default:
+		response.BadRequest(w, err.Error(), fallbackCode)
+	}
 }
 
 func (h *Handler) HandleGetMasterOrder(w http.ResponseWriter, r *http.Request) {

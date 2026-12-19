@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/auth/auth_service.dart';
 import '../../core/auth/go_auth_service.dart';
-import '../../core/config/app_config.dart';
-import '../../core/supabase/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../home_screen.dart';
 import 'verify_email_screen.dart';
@@ -43,10 +41,7 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
-    _auth = widget.authService ??
-        (AppConfig.current().useGoBackend
-            ? GoAuthService.create()
-            : AuthService.instance);
+    _auth = widget.authService ?? GoAuthService.create();
     _currentUser = _auth.currentUser;
     // Always start with loading true so unverified/restoring state never flashes Welcome/Login
     _isLoading = true;
@@ -89,12 +84,6 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> _initAuth() async {
     if (_auth is GoAuthService) {
       await (_auth).restoreSession();
-      if (!mounted) return;
-      _currentUser = _auth.currentUser;
-    } else if (widget.authService == null &&
-        !AppConfig.current().useGoBackend &&
-        !SupabaseManager.isInitialized) {
-      await SupabaseManager.initialize();
       if (!mounted) return;
       _currentUser = _auth.currentUser;
     }

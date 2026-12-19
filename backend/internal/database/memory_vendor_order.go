@@ -291,6 +291,7 @@ func (r *memoryVendorRepo) CreateListing(ctx context.Context, listing *models.Pr
 	if listing.ApprovalStatus == "" {
 		listing.ApprovalStatus = "approved"
 	}
+	normalizeListingInventoryDefaults(listing)
 	r.listings[listing.ID] = listing
 	if globalMemAdmin != nil {
 		globalMemAdmin.mu.Lock()
@@ -730,6 +731,46 @@ func (r *memoryOrderRepo) enrichMemOrder(o *models.AdminOrder) *models.AdminOrde
 		}
 	}
 	return &cp
+}
+
+func (r *memoryOrderRepo) ListSubOrdersByMasterOrderID(_ context.Context, masterOrderID uuid.UUID) ([]*models.AdminOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*models.AdminOrder
+	for _, o := range r.orders {
+		if o.MasterOrderID != nil && *o.MasterOrderID == masterOrderID {
+			out = append(out, r.enrichMemOrder(o))
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryOrderRepo) ListExpiredReservedOrders(_ context.Context, now time.Time) ([]*models.AdminOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	nowUTC := now.UTC()
+	var out []*models.AdminOrder
+	for _, o := range r.orders {
+		if o.StockState != models.OrderStockStateReserved || o.Status != "pending" {
+			continue
+		}
+		payStatus := "pending"
+		if o.MasterOrderID != nil && globalMemoryPackageRepo != nil {
+			globalMemoryPackageRepo.mu.RLock()
+			if mo, ok := globalMemoryPackageRepo.masterOrders[*o.MasterOrderID]; ok && mo != nil {
+				payStatus = mo.PaymentStatus
+			}
+			globalMemoryPackageRepo.mu.RUnlock()
+		}
+		onlineExpired := o.PaymentExpiresAt != nil && !o.PaymentExpiresAt.After(nowUTC) && (payStatus == "pending" || payStatus == "failed")
+		vendorExpired := o.VendorResponseDueAt != nil && !o.VendorResponseDueAt.After(nowUTC)
+		if onlineExpired || vendorExpired {
+			cp := r.enrichMemOrder(o)
+			cp.PaymentStatus = payStatus
+			out = append(out, cp)
+		}
+	}
+	return out, nil
 }
 
 func (r *memoryOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.AdminOrder, *models.ServiceBooking, error) {

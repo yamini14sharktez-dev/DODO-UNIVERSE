@@ -557,6 +557,7 @@ func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
 			ComponentID:           fallbackCompID,
 			AllowCustomerArranged: true,
 		})
+		stockAvail := 1000.0
 		_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
 			ID:             listingID,
 			VendorID:       vendor1ID,
@@ -566,6 +567,7 @@ func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
 			PricingUnit:    "piece",
 			UnitPrice:      19.0,
 			FinalPrice:     19.0,
+			AvailableStock: &stockAvail,
 			ApprovalStatus: "approved",
 			IsActive:       true,
 		})

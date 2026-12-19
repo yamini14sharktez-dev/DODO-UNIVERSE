@@ -74,9 +74,9 @@ func (m *MemoryStore) Admin() AdminRepository {
 			banners:       make(map[uuid.UUID]*models.PromotionalBanner),
 			homeSections:  make(map[string][]*models.HomeServiceSectionItem),
 			settings: map[string]interface{}{
-				"platform_maintenance_mode": map[string]interface{}{"enabled": false, "message": "Scheduled maintenance in progress"},
-				"default_commission_rate":   map[string]interface{}{"percent": 10.0, "fixed_fee": 0.0},
-				"allowed_upload_formats":    map[string]interface{}{"images": []string{"jpg", "jpeg", "png", "webp"}, "documents": []string{"pdf", "doc", "docx"}},
+				"platform_maintenance_mode":           map[string]interface{}{"enabled": false, "message": "Scheduled maintenance in progress"},
+				"default_commission_rate":             map[string]interface{}{"percent": 10.0, "fixed_fee": 0.0},
+				"allowed_upload_formats":              map[string]interface{}{"images": []string{"jpg", "jpeg", "png", "webp"}, "documents": []string{"pdf", "doc", "docx"}},
 				models.BannerCarouselConfigSettingKey: models.DefaultBannerCarouselConfig(),
 			},
 			store: m,
@@ -739,12 +739,34 @@ func (r *memoryAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models
 	return nil, ErrNotFound
 }
 
+func normalizeListingInventoryDefaults(listing *models.ProductListing) {
+	if listing == nil {
+		return
+	}
+	if !models.IsValidStockTrackingMode(listing.StockTrackingMode) {
+		if derived, err := models.DefaultStockTrackingModeForListingType(listing.ListingType); err == nil {
+			listing.StockTrackingMode = derived
+		} else if listing.AvailableStock != nil {
+			listing.StockTrackingMode = models.StockModeTracked
+		} else {
+			listing.StockTrackingMode = models.StockModeUntracked
+		}
+	}
+	if listing.QuantityStep <= 0 {
+		listing.QuantityStep = 1.0
+	}
+	if listing.StockVersion <= 0 {
+		listing.StockVersion = 1
+	}
+}
+
 func (r *memoryAdminRepo) CreateListing(ctx context.Context, listing *models.ProductListing) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if listing.ID == uuid.Nil {
 		listing.ID = uuid.New()
 	}
+	normalizeListingInventoryDefaults(listing)
 	listing.CreatedAt = time.Now().UTC()
 	listing.UpdatedAt = time.Now().UTC()
 	r.listings[listing.ID] = listing
@@ -756,6 +778,11 @@ func (r *memoryAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, listi
 	defer r.mu.Unlock()
 	if existing, ok := r.listings[id]; ok {
 		listing.ID = id
+		listing.ReservedStock = existing.ReservedStock
+		normalizeListingInventoryDefaults(listing)
+		if existing.StockVersion > 0 {
+			listing.StockVersion = existing.StockVersion + 1
+		}
 		listing.CreatedAt = existing.CreatedAt
 		listing.UpdatedAt = time.Now().UTC()
 		r.listings[id] = listing

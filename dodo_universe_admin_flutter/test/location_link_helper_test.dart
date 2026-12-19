@@ -32,12 +32,12 @@ void main() {
     final lines = extractReadableAddressLines(raw);
     expect(lines.any((l) => l.label == 'City' && l.value == 'Erragondapalem'),
         isTrue);
-    expect(
-        lines.any((l) => l.label == 'Coverage Radius' && l.value == '15 km'),
+    expect(lines.any((l) => l.label == 'Coverage Radius' && l.value == '15 km'),
         isTrue);
   });
 
-  testWidgets('LocationPreviewActions renders Google Maps and Street View buttons',
+  testWidgets(
+      'LocationPreviewActions renders Google Maps and Street View buttons',
       (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

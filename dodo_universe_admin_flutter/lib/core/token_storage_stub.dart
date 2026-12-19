@@ -5,7 +5,8 @@ class StorageImpl {
   static Future<String?> getAccessToken() async => _access;
   static Future<String?> getRefreshToken() async => _refresh;
 
-  static Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
+  static Future<void> saveTokens(
+      {required String accessToken, required String refreshToken}) async {
     _access = accessToken;
     _refresh = refreshToken;
   }

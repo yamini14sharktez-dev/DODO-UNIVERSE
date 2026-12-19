@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"dodo-universe-backend/internal/admin"
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/pkg/response"
 	"github.com/google/uuid"
@@ -331,12 +332,12 @@ func (h *Handler) HandleAdminListReports(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) HandleAdminUpdateReport(w http.ResponseWriter, r *http.Request) {
-	claims, ok := middleware.GetClaims(r)
+	claims, ok := admin.GetAdminClaims(r)
 	if !ok {
 		response.Unauthorized(w, "Unauthorized")
 		return
 	}
-	adminID, _ := uuid.Parse(claims.UserID)
+	adminID, _ := uuid.Parse(claims.AdminID)
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.BadRequest(w, "Invalid report ID", "INVALID_ID")

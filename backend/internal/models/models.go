@@ -57,17 +57,17 @@ type PendingRegistration struct {
 
 // OTPChallenge represents an isolated, single-purpose verification challenge.
 type OTPChallenge struct {
-	ID             uuid.UUID   `json:"id"`
-	Purpose        OTPPurpose  `json:"purpose"`
-	Destination    string      `json:"destination"` // normalized phone or email
-	OTPHash        string      `json:"-"`
-	ReferenceID    *uuid.UUID  `json:"reference_id,omitempty"`
-	FailedAttempts int         `json:"failed_attempts"`
-	MaxAttempts    int         `json:"max_attempts"`
-	IsConsumed     bool        `json:"is_consumed"`
-	ExpiresAt      time.Time   `json:"expires_at"`
-	CreatedAt      time.Time   `json:"created_at"`
-	VerifiedAt     *time.Time  `json:"verified_at,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	Purpose        OTPPurpose `json:"purpose"`
+	Destination    string     `json:"destination"` // normalized phone or email
+	OTPHash        string     `json:"-"`
+	ReferenceID    *uuid.UUID `json:"reference_id,omitempty"`
+	FailedAttempts int        `json:"failed_attempts"`
+	MaxAttempts    int        `json:"max_attempts"`
+	IsConsumed     bool       `json:"is_consumed"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	VerifiedAt     *time.Time `json:"verified_at,omitempty"`
 }
 
 // DevTestNumber represents a development test number with an optional fixed test OTP.

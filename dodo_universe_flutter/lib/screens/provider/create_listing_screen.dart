@@ -66,6 +66,9 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   final _quantityPresetsCtrl = TextEditingController();
   final _customLotInputCtrl = TextEditingController();
   final _stockCtrl = TextEditingController();
+  final _lowStockThresholdCtrl = TextEditingController();
+  final _quantityStepCtrl = TextEditingController(text: '1');
+  String _stockTrackingMode = 'tracked';
   bool _isAvailable = true;
 
   // Bookable
@@ -180,6 +183,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     _quantityPresetsCtrl.dispose();
     _customLotInputCtrl.dispose();
     _stockCtrl.dispose();
+    _lowStockThresholdCtrl.dispose();
+    _quantityStepCtrl.dispose();
     _slotDurationCtrl.dispose();
     _bookingCapacityCtrl.dispose();
     _advanceDaysCtrl.dispose();
@@ -219,8 +224,20 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       if (existing['available_stock'] != null) {
         _stockCtrl.text = existing['available_stock'].toString();
       }
+      if (existing['low_stock_threshold'] != null) {
+        _lowStockThresholdCtrl.text =
+            existing['low_stock_threshold'].toString();
+      }
+      if (existing['quantity_step'] != null) {
+        _quantityStepCtrl.text = existing['quantity_step'].toString();
+      }
       _selectedListingType =
           existing['listing_type']?.toString() ?? 'direct_order';
+      _stockTrackingMode = existing['stock_tracking_mode']?.toString() ??
+          ((_selectedListingType == 'appointment_booking' ||
+                  _selectedListingType == 'direct_enquiry')
+              ? 'untracked'
+              : 'tracked');
       final rawVcId = existing['vendor_category_id']?.toString().trim();
       _selectedVendorCategoryId =
           (rawVcId != null && rawVcId.isNotEmpty) ? rawVcId : null;
@@ -705,6 +722,61 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       return;
     }
 
+    final moqVal = double.tryParse(_moqCtrl.text.trim()) ?? 1.0;
+    final maxOrderVal = _maxOrderQtyCtrl.text.trim().isEmpty
+        ? null
+        : double.tryParse(_maxOrderQtyCtrl.text.trim());
+    final stockVal = _stockCtrl.text.trim().isEmpty
+        ? null
+        : double.tryParse(_stockCtrl.text.trim());
+    final lowThreshVal = _lowStockThresholdCtrl.text.trim().isEmpty
+        ? null
+        : double.tryParse(_lowStockThresholdCtrl.text.trim());
+    final stepVal = _quantityStepCtrl.text.trim().isEmpty
+        ? 1.0
+        : double.tryParse(_quantityStepCtrl.text.trim());
+    final unitLower = _unitCtrl.text.trim().toLowerCase();
+    final isProductOrRental = _selectedListingType == 'direct_order' ||
+        _selectedListingType == 'product_installation' ||
+        _selectedListingType == 'rental';
+
+    if (isProductOrRental) {
+      if (moqVal < 1) {
+        setState(() => _error = 'Minimum Order must be at least 1.');
+        return;
+      }
+      if (maxOrderVal != null && maxOrderVal < moqVal) {
+        setState(() => _error =
+            'Maximum Order must be greater than or equal to Minimum Order.');
+        return;
+      }
+      if (_stockCtrl.text.trim().isNotEmpty &&
+          (stockVal == null || stockVal < 0)) {
+        setState(() => _error = 'Available Stock cannot be negative.');
+        return;
+      }
+      if (_lowStockThresholdCtrl.text.trim().isNotEmpty &&
+          (lowThreshVal == null || lowThreshVal < 0)) {
+        setState(() => _error = 'Low-Stock Threshold must be 0 or greater.');
+        return;
+      }
+      if (stepVal == null || stepVal < 1) {
+        setState(() => _error = 'Quantity Step must be at least 1.');
+        return;
+      }
+      if (unitLower.startsWith('lot')) {
+        if ((moqVal - moqVal.round()).abs() > 0.001 ||
+            (maxOrderVal != null &&
+                (maxOrderVal - maxOrderVal.round()).abs() > 0.001) ||
+            (stockVal != null && (stockVal - stockVal.round()).abs() > 0.001) ||
+            (stepVal - stepVal.round()).abs() > 0.001) {
+          setState(() => _error =
+              'Lot-based listings require whole integer numbers for MOQ, Max, Stock, and Step.');
+          return;
+        }
+      }
+    }
+
     setState(() {
       _isSaving = true;
       _error = null;
@@ -786,6 +858,16 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           'max_order_quantity': double.tryParse(_maxOrderQtyCtrl.text.trim()),
         if (_stockCtrl.text.trim().isNotEmpty)
           'available_stock': double.tryParse(_stockCtrl.text.trim()),
+        'stock_tracking_mode': (_selectedListingType == 'appointment_booking' ||
+                _selectedListingType == 'direct_enquiry')
+            ? 'untracked'
+            : _stockTrackingMode,
+        if (_lowStockThresholdCtrl.text.trim().isNotEmpty)
+          'low_stock_threshold':
+              double.tryParse(_lowStockThresholdCtrl.text.trim()),
+        if (_quantityStepCtrl.text.trim().isNotEmpty)
+          'quantity_step':
+              double.tryParse(_quantityStepCtrl.text.trim()) ?? 1.0,
         'images': _images,
         'service_rules': serviceRules,
       };
@@ -1557,8 +1639,14 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       final accent = meta['color'] as Color;
                       final bg = meta['bg'] as Color;
                       return InkWell(
-                        onTap: () =>
-                            setState(() => _selectedListingType = typeKey),
+                        onTap: () => setState(() {
+                          _selectedListingType = typeKey;
+                          _stockTrackingMode =
+                              (typeKey == 'appointment_booking' ||
+                                      typeKey == 'direct_enquiry')
+                                  ? 'untracked'
+                                  : 'tracked';
+                        }),
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           width: 170,
@@ -2073,6 +2161,27 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             spacing: 12,
             children: [
               Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _stockTrackingMode == 'untracked'
+                      ? 'tracked'
+                      : _stockTrackingMode,
+                  isExpanded: true,
+                  decoration: _modernDecoration(labelText: 'Stock Mode'),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'tracked',
+                        child: Text('Tracked Inventory',
+                            overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(
+                        value: 'unlimited',
+                        child: Text('Unlimited (Made to Order)',
+                            overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _stockTrackingMode = v ?? 'tracked'),
+                ),
+              ),
+              Expanded(
                 child: TextField(
                   controller: _moqCtrl,
                   keyboardType:
@@ -2089,12 +2198,45 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       _modernDecoration(labelText: 'Max Order (Optional)'),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ResponsiveRowColumn(
+            spacing: 12,
+            children: [
+              if (_stockTrackingMode != 'unlimited')
+                Expanded(
+                  child: TextField(
+                    controller: _stockCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Available Stock ($unitLabel) *',
+                      hintText: 'e.g. 5000',
+                    ),
+                  ),
+                ),
+              if (_stockTrackingMode != 'unlimited')
+                Expanded(
+                  child: TextField(
+                    controller: _lowStockThresholdCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Low-Stock Warning (Optional)',
+                      hintText: 'Auto default by unit (0 = mute)',
+                    ),
+                  ),
+                ),
               Expanded(
                 child: TextField(
-                  controller: _stockCtrl,
+                  controller: _quantityStepCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: _modernDecoration(labelText: 'Stock Available'),
+                  decoration: _modernDecoration(
+                    labelText: 'Qty Step ($unitLabel)',
+                    hintText: 'e.g. 1 or 50',
+                  ),
                 ),
               ),
             ],
@@ -2263,6 +2405,31 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                       _unitCtrl.text = _rentalDuration;
                     });
                   },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ResponsiveRowColumn(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _stockCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Fleet Units Available *',
+                      hintText: 'e.g. 3',
+                      border: OutlineInputBorder()),
+                ),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _lowStockThresholdCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Low-Fleet Alert (Optional)',
+                      border: OutlineInputBorder()),
                 ),
               ),
             ],

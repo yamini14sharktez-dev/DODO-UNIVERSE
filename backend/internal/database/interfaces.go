@@ -18,7 +18,79 @@ var (
 	ErrDuplicateCategory        = errors.New("an active global category or service with this name or slug already exists")
 	ErrChallengeAlreadyConsumed = errors.New("challenge already consumed, expired or locked out")
 	ErrSessionAlreadyRevoked    = errors.New("session already revoked or expired")
+	ErrStockVersionConflict     = errors.New("stock was modified concurrently by another operation; please refresh and retry")
+	ErrNegativeStock            = errors.New("available stock cannot become negative")
+	ErrInsufficientStock        = errors.New("insufficient available stock")
+	ErrStockNotConfigured       = errors.New("available stock has not been configured yet for this listing")
+	ErrInvalidQuantityRule      = errors.New("requested quantity violates listing MOQ, maximum, lot, or step rules")
+	ErrUnauthorizedStockAccess  = errors.New("unauthorized: you cannot modify inventory for another vendor's listing")
+	ErrInvalidTrackingMode      = errors.New("stock_tracking_mode is incompatible with listing_type")
+	ErrRentalWindowOverlap      = errors.New("requested rental dates exceed available fleet units")
 )
+
+// InsufficientStockDetail explains an exact stock shortage for customer feedback & vendor alternatives.
+type InsufficientStockDetail struct {
+	ListingID    uuid.UUID `json:"listing_id"`
+	ListingTitle string    `json:"listing_title"`
+	RequestedQty float64   `json:"requested_qty"`
+	AvailableQty float64   `json:"available_qty"`
+	Unit         string    `json:"unit"`
+}
+
+// InsufficientStockError wraps ErrInsufficientStock with structured shortage metadata.
+type InsufficientStockError struct {
+	Detail InsufficientStockDetail
+}
+
+func (e *InsufficientStockError) Error() string {
+	return fmt.Sprintf("Only %.2f %s are available for '%s' (requested %.2f)", e.Detail.AvailableQty, e.Detail.Unit, e.Detail.ListingTitle, e.Detail.RequestedQty)
+}
+
+func (e *InsufficientStockError) Unwrap() error {
+	return ErrInsufficientStock
+}
+
+// AdjustListingStockParams specifies an atomic vendor or admin stock adjustment.
+type AdjustListingStockParams struct {
+	ListingID              uuid.UUID
+	ActorID                uuid.UUID
+	ActorType              string // vendor | admin
+	Mode                   string // delta | set_available | config_only
+	Delta                  float64
+	AvailableStock         *float64
+	StockTrackingMode      string
+	LowStockThreshold      *float64
+	ClearLowStockThreshold bool
+	QuantityStep           *float64
+	ExpectedVersion        *int
+	Reason                 string
+	IdempotencyKey         string
+}
+
+// StockReservationItem requests atomic reservation for one order line inside a transaction.
+type StockReservationItem struct {
+	OrderID        uuid.UUID
+	MasterOrderID  *uuid.UUID
+	CustomerID     uuid.UUID
+	ListingID      uuid.UUID
+	Quantity       float64
+	RentalStartAt  *time.Time
+	RentalEndAt    *time.Time
+	IdempotencyKey string
+	Reason         string
+}
+
+// StockReservationOutcome describes the post-reservation stock_state for an order line.
+type StockReservationOutcome struct {
+	ListingID          uuid.UUID
+	OrderID            uuid.UUID
+	StockTrackingMode  string
+	StockState         string // reserved | none
+	AvailableAfter     *float64
+	LowStockCrossed    bool
+	OutOfStockCrossed  bool
+	EffectiveThreshold float64
+}
 
 // ApproveSuggestionOptions allows Admin to reassign or refine a vendor's
 // service proposal before promoting it to the global Admin catalogue.
@@ -41,6 +113,7 @@ type Store interface {
 	Vendor() VendorRepository
 	Orders() OrderRepository
 	Packages() PackageRepository
+	Inventory() InventoryRepository
 	WithTx(ctx context.Context, fn func(tx Store) error) error
 	Close() error
 	Ping(ctx context.Context) error
@@ -305,6 +378,8 @@ type OrderRepository interface {
 	RescheduleBooking(ctx context.Context, bookingID uuid.UUID, newDate string, newStart, newEnd time.Time, timezone string, actorType string, actorID *uuid.UUID, reason string) error
 	GetStatusHistory(ctx context.Context, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
 	UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error
+	ListSubOrdersByMasterOrderID(ctx context.Context, masterOrderID uuid.UUID) ([]*models.AdminOrder, error)
+	ListExpiredReservedOrders(ctx context.Context, now time.Time) ([]*models.AdminOrder, error)
 }
 
 // PackageRepository handles persistence for reusable components, dynamic schemas,
@@ -338,6 +413,8 @@ type PackageRepository interface {
 	// Master Orders
 	CreateMasterOrder(ctx context.Context, mo *models.MasterOrder) error
 	GetMasterOrder(ctx context.Context, id uuid.UUID) (*models.MasterOrder, error)
+	FindMasterOrderByIdempotencyKey(ctx context.Context, customerID uuid.UUID, idempotencyKey string) (*models.MasterOrder, error)
+	UpdateMasterOrderPaymentStatus(ctx context.Context, masterOrderID uuid.UUID, status, paymentReference string) error
 	ListCustomerMasterOrders(ctx context.Context, customerID uuid.UUID) ([]*models.MasterOrder, error)
 
 	// Order Selected Components
@@ -366,6 +443,23 @@ type PackageRepository interface {
 	GetIncidentSupportServicesForService(ctx context.Context, serviceID uuid.UUID) ([]*models.MainServiceIncidentMapping, error)
 	MapIncidentServiceToMainService(ctx context.Context, mapping *models.MainServiceIncidentMapping) error
 	RemoveIncidentServiceFromMainService(ctx context.Context, mainServiceID, incidentServiceID uuid.UUID) error
+}
+
+// InventoryRepository handles the immutable inventory ledger, atomic stock
+// adjustments/reservations/restorations, rental concurrency locks, and audits.
+type InventoryRepository interface {
+	AppendLedgerEntry(ctx context.Context, entry *models.InventoryLedgerEntry) error
+	ListLedgerEntries(ctx context.Context, listingID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error)
+	ListVendorLedgerEntries(ctx context.Context, vendorID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error)
+	AuditInventoryData(ctx context.Context) (*models.InventoryDataAuditReport, error)
+
+	AdjustListingStock(ctx context.Context, params AdjustListingStockParams) (*models.ProductListing, error)
+	ReserveOrderStock(ctx context.Context, items []StockReservationItem) ([]StockReservationOutcome, error)
+	CommitOrderStock(ctx context.Context, orderID uuid.UUID, actorType string, actorID *uuid.UUID, idempotencyKey string) error
+	RestoreOrderStock(ctx context.Context, orderID uuid.UUID, actorType string, actorID *uuid.UUID, reason, changeType, idempotencyKey string) (bool, error)
+	GetRentalReservedUnits(ctx context.Context, listingID uuid.UUID, startAt, endAt time.Time) (float64, error)
+	CountBookingSlotUsage(ctx context.Context, listingID, vendorID uuid.UUID, serviceDate string, startAt, endAt time.Time) (slotCount int, dailyCount int, err error)
+	GetSystemSettingJSON(ctx context.Context, key string) (json.RawMessage, error)
 }
 
 // ResolveActiveComponentsForCategory returns components mapped to the category or
@@ -442,4 +536,3 @@ func ResolveActiveComponentsForCategory(ctx context.Context, store Store, catego
 	}
 	return filtered, nil
 }
-

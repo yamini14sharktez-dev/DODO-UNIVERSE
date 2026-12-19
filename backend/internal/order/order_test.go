@@ -359,6 +359,7 @@ func TestOrder_CustomerOrdersAndDetails_HonestMetadata(t *testing.T) {
 	listing.UnitPrice = 12.50
 	_ = store.Admin().UpdateListing(ctx, listing.ID, listing)
 
+	flyAshStock := 1000.0
 	listing2 := &models.ProductListing{
 		ID:               uuid.New(),
 		VendorID:         vendorID,
@@ -370,6 +371,7 @@ func TestOrder_CustomerOrdersAndDetails_HonestMetadata(t *testing.T) {
 		FinalPrice:       9.00,
 		PricingUnit:      "piece",
 		MinOrderQuantity: 10,
+		AvailableStock:   &flyAshStock,
 		Images:           []string{"https://cdn.example/fly-ash.jpg"},
 		IsActive:         true,
 		ApprovalStatus:   "approved",
@@ -824,7 +826,7 @@ func TestOrder_ServiceBooking_DynamicAdminComponents_PricingAndValidation(t *tes
 	}
 	var skipResp struct {
 		Data struct {
-			Order   models.AdminOrder    `json:"order"`
+			Order   models.AdminOrder     `json:"order"`
 			Booking models.ServiceBooking `json:"booking"`
 		} `json:"data"`
 	}
@@ -854,7 +856,7 @@ func TestOrder_ServiceBooking_DynamicAdminComponents_PricingAndValidation(t *tes
 		"selected_component_ids": []string{optID.String()},
 		"delivery_distance_km":   20.0,
 		"customer_inputs": map[string]interface{}{
-			"ladder_ready": true,
+			"ladder_ready":                 true,
 			optID.String() + "_panel_type": "3-Phase MCB",
 		},
 	}); rec.Code != http.StatusBadRequest {

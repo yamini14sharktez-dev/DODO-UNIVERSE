@@ -86,4 +86,3 @@ func TestConfigValidationProductionRequiresSupabaseStorage(t *testing.T) {
 		t.Fatalf("expected valid production config, got %v", err)
 	}
 }
-

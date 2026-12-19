@@ -27,10 +27,12 @@ class ServicesHubScreen extends StatelessWidget {
 
 class ServicesCategoriesScreen extends StatefulWidget {
   final CatalogSectionMode mode;
-  const ServicesCategoriesScreen({super.key, this.mode = CatalogSectionMode.all});
+  const ServicesCategoriesScreen(
+      {super.key, this.mode = CatalogSectionMode.all});
 
   @override
-  State<ServicesCategoriesScreen> createState() => _ServicesCategoriesScreenState();
+  State<ServicesCategoriesScreen> createState() =>
+      _ServicesCategoriesScreenState();
 }
 
 class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
@@ -49,8 +51,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.servicesCategories,
-  };
+        AdminSyncTopic.servicesCategories,
+      };
 
   @override
   Future<void> onAutoRefresh({required bool silent}) =>
@@ -183,7 +185,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       await _client.restoreMainService(item.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restored "${item.name}" with previous child statuses')),
+          SnackBar(
+              content:
+                  Text('Restored "${item.name}" with previous child statuses')),
         );
       }
       _invalidateCatalogTopics();
@@ -234,7 +238,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               impact != null &&
               !isDeleting &&
               reasonCtrl.text.trim().isNotEmpty &&
-              confirmCtrl.text.trim().toLowerCase() == item.name.trim().toLowerCase();
+              confirmCtrl.text.trim().toLowerCase() ==
+                  item.name.trim().toLowerCase();
 
           Widget countRow(String label, int value) {
             return Padding(
@@ -248,7 +253,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: value > 0 ? AdminTheme.error : AdminTheme.textPrimary,
+                      color:
+                          value > 0 ? AdminTheme.error : AdminTheme.textPrimary,
                     ),
                   ),
                 ],
@@ -259,7 +265,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
           return AlertDialog(
             title: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, color: AdminTheme.error),
+                const Icon(Icons.warning_amber_rounded,
+                    color: AdminTheme.error),
                 const SizedBox(width: 8),
                 Expanded(child: Text('Permanently Delete "${item.name}"')),
               ],
@@ -273,7 +280,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                         child: Center(child: CircularProgressIndicator()),
                       )
                     : loadError != null
-                        ? Text(loadError!, style: const TextStyle(color: AdminTheme.error))
+                        ? Text(loadError!,
+                            style: const TextStyle(color: AdminTheme.error))
                         : Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,23 +297,33 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                   impact!.hasBusinessRecords
                                       ? 'Historical or vendor business records exist. This Main Service and its entire hierarchy will be irreversibly removed from Admin, Vendor, and Customer views while preserving all orders, bookings, payments, and audit logs.'
                                       : 'No vendor listings or historical orders reference this hierarchy. Physical deletion will remove this Main Service and its unused taxonomy permanently, while preserving an audit record.',
-                                  style: TextStyle(fontSize: 12.5, color: AdminTheme.black),
+                                  style: TextStyle(
+                                      fontSize: 12.5, color: AdminTheme.black),
                                 ),
                               ),
                               const SizedBox(height: 12),
                               const Text(
                                 'Dependency Impact Summary',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 13),
                               ),
                               const SizedBox(height: 6),
-                              countRow('Subcategories & Nested Levels', impact!.subcategoriesCount),
-                              countRow('Predefined Services', impact!.predefinedServicesCount),
-                              countRow('Component Mappings', impact!.componentMappingsCount),
-                              countRow('Dynamic Forms', impact!.formDefinitionsCount),
-                              countRow('Vendor Listings', impact!.vendorListingsCount),
-                              countRow('Vendor Applications', impact!.vendorApplicationsCount),
-                              countRow('Orders & Bookings', impact!.ordersCount + impact!.bookingsCount),
-                              countRow('Payment Records', impact!.paymentRecordsCount),
+                              countRow('Subcategories & Nested Levels',
+                                  impact!.subcategoriesCount),
+                              countRow('Predefined Services',
+                                  impact!.predefinedServicesCount),
+                              countRow('Component Mappings',
+                                  impact!.componentMappingsCount),
+                              countRow('Dynamic Forms',
+                                  impact!.formDefinitionsCount),
+                              countRow('Vendor Listings',
+                                  impact!.vendorListingsCount),
+                              countRow('Vendor Applications',
+                                  impact!.vendorApplicationsCount),
+                              countRow('Orders & Bookings',
+                                  impact!.ordersCount + impact!.bookingsCount),
+                              countRow('Payment Records',
+                                  impact!.paymentRecordsCount),
                               const SizedBox(height: 14),
                               TextField(
                                 controller: reasonCtrl,
@@ -313,7 +331,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                 onChanged: (_) => setDialogState(() {}),
                                 decoration: const InputDecoration(
                                   labelText: 'Deletion Reason *',
-                                  hintText: 'Explain why this Main Service is being permanently deleted',
+                                  hintText:
+                                      'Explain why this Main Service is being permanently deleted',
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                 ),
@@ -351,13 +370,16 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Permanently deleted "${item.name}"')),
+                              SnackBar(
+                                  content: Text(
+                                      'Permanently deleted "${item.name}"')),
                             );
                           }
                           _invalidateCatalogTopics();
                         } catch (e) {
                           setDialogState(() {
-                            loadError = e.toString().replaceAll('Exception: ', '');
+                            loadError =
+                                e.toString().replaceAll('Exception: ', '');
                             isDeleting = false;
                           });
                         }
@@ -394,6 +416,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         }
       }
     }
+
     setState(() {
       collectAll(_categories);
     });
@@ -408,7 +431,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
   bool _matchesSearch(ServiceCategoryItem item, String query) {
     if (query.isEmpty) return true;
     final q = query.toLowerCase();
-    if (item.name.toLowerCase().contains(q) || item.slug.toLowerCase().contains(q)) {
+    if (item.name.toLowerCase().contains(q) ||
+        item.slug.toLowerCase().contains(q)) {
       return true;
     }
     for (final child in item.children) {
@@ -425,7 +449,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     return _isAncestorInactive(parent.parentId);
   }
 
-  ServiceCategoryItem? _findCategory(String id, List<ServiceCategoryItem> items) {
+  ServiceCategoryItem? _findCategory(
+      String id, List<ServiceCategoryItem> items) {
     for (final item in items) {
       if (item.id == id) return item;
       final found = _findCategory(id, item.children);
@@ -438,7 +463,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     if (categoryId == null || categoryId.isEmpty) return null;
     ServiceCategoryItem? current = _findCategory(categoryId, _categories);
     if (current == null) return categoryId;
-    while (current != null && current.parentId != null && current.parentId!.isNotEmpty) {
+    while (current != null &&
+        current.parentId != null &&
+        current.parentId!.isNotEmpty) {
       final parent = _findCategory(current.parentId!, _categories);
       if (parent == null) break;
       current = parent;
@@ -549,7 +576,11 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         case 'product_installation':
           return ['product_installation'];
         case 'hybrid':
-          return ['product_installation', 'direct_order', 'appointment_booking'];
+          return [
+            'product_installation',
+            'direct_order',
+            'appointment_booking'
+          ];
         case 'direct_order':
         case 'product_category':
           return ['direct_order'];
@@ -557,7 +588,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
           return [];
       }
     }
-    if (permittedListingTypes.isEmpty && categoryType != 'container' && categoryType != 'category_only') {
+
+    if (permittedListingTypes.isEmpty &&
+        categoryType != 'container' &&
+        categoryType != 'category_only') {
       permittedListingTypes.addAll(defaultPermittedFor(categoryType));
     }
     final effectiveParentId = parentId ?? existing?.parentId;
@@ -566,45 +600,62 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
 
     // Booking rules controllers
     final existingRules = existing?.bookingRules ?? {};
-    final slotDurationCtrl = TextEditingController(text: (existingRules['slot_duration_minutes'] ?? 60).toString());
-    final bufferCtrl = TextEditingController(text: (existingRules['buffer_minutes'] ?? 15).toString());
-    final maxDaysCtrl = TextEditingController(text: (existingRules['max_advance_booking_days'] ?? 90).toString());
-    final minHoursCtrl = TextEditingController(text: (existingRules['min_advance_booking_hours'] ?? 1).toString());
-    final cancelHoursCtrl = TextEditingController(text: (existingRules['cancellation_lead_hours'] ?? 2).toString());
-    final rescheduleLimitCtrl = TextEditingController(text: (existingRules['reschedule_limit'] ?? 3).toString());
+    final slotDurationCtrl = TextEditingController(
+        text: (existingRules['slot_duration_minutes'] ?? 60).toString());
+    final bufferCtrl = TextEditingController(
+        text: (existingRules['buffer_minutes'] ?? 15).toString());
+    final maxDaysCtrl = TextEditingController(
+        text: (existingRules['max_advance_booking_days'] ?? 90).toString());
+    final minHoursCtrl = TextEditingController(
+        text: (existingRules['min_advance_booking_hours'] ?? 1).toString());
+    final cancelHoursCtrl = TextEditingController(
+        text: (existingRules['cancellation_lead_hours'] ?? 2).toString());
+    final rescheduleLimitCtrl = TextEditingController(
+        text: (existingRules['reschedule_limit'] ?? 3).toString());
 
     // Selling Unit & Lot Preset defaults (Vendors set price, stock & MOQ per item)
     String pricingUnit = existingRules['pricing_unit']?.toString() ?? 'piece';
-    final quantityPresetsCtrl = TextEditingController(text: _formatQuantityPresets(existingRules['quantity_presets']));
-    final imageUrlCtrl = TextEditingController(text: existing?.effectiveImageUrl ?? '');
+    final quantityPresetsCtrl = TextEditingController(
+        text: _formatQuantityPresets(existingRules['quantity_presets']));
+    final imageUrlCtrl =
+        TextEditingController(text: existing?.effectiveImageUrl ?? '');
     bool isUploadingImage = false;
     String? imageUploadError;
     bool showSlugField = false;
     bool showPermittedOverrides = false;
     bool showPricingSection = existingRules['quantity_presets'] is List &&
         (existingRules['quantity_presets'] as List).isNotEmpty;
-    bool showImageSection =
-        isMainServiceDialog || (existing?.effectiveImageUrl?.isNotEmpty == true);
+    bool showImageSection = isMainServiceDialog ||
+        (existing?.effectiveImageUrl?.isNotEmpty == true);
 
     // Fetch mapped service components from the root Main Service
     List<Map<String, dynamic>> mappedComponents = [];
-    final rootMainServiceId = _findRootMainServiceId(parentId ?? existing?.parentId ?? existing?.id);
-    final rootMainService = rootMainServiceId != null ? _findCategory(rootMainServiceId, _categories) : null;
-    final rootName = rootMainService?.name ?? (existing?.name ?? parentName ?? 'Main Service');
+    final rootMainServiceId =
+        _findRootMainServiceId(parentId ?? existing?.parentId ?? existing?.id);
+    final rootMainService = rootMainServiceId != null
+        ? _findCategory(rootMainServiceId, _categories)
+        : null;
+    final rootName = rootMainService?.name ??
+        (existing?.name ?? parentName ?? 'Main Service');
     if (rootMainServiceId != null) {
       try {
-        mappedComponents = await _client.getComponentsForService(rootMainServiceId);
+        mappedComponents =
+            await _client.getComponentsForService(rootMainServiceId);
       } catch (_) {}
     }
 
     final savedServiceComponents = (existingRules['service_components'] is List)
-        ? List<Map<String, dynamic>>.from((existingRules['service_components'] as List).map((e) => Map<String, dynamic>.from(e as Map)))
+        ? List<Map<String, dynamic>>.from(
+            (existingRules['service_components'] as List)
+                .map((e) => Map<String, dynamic>.from(e as Map)))
         : <Map<String, dynamic>>[];
     final excludedIdSet = <String>{
       if (existingRules['excluded_component_ids'] is List)
-        ...(existingRules['excluded_component_ids'] as List).map((e) => e.toString()),
+        ...(existingRules['excluded_component_ids'] as List)
+            .map((e) => e.toString()),
       for (final s in savedServiceComponents)
-        if (s['is_enabled'] == false && s['component_id'] != null) s['component_id'].toString(),
+        if (s['is_enabled'] == false && s['component_id'] != null)
+          s['component_id'].toString(),
     };
 
     // Component inheritance state: compId -> { 'enabled': bool, 'component_data': Map }
@@ -624,772 +675,1004 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
           return AlertDialog(
-          title: Text(existing == null
-              ? (parentName != null
-                  ? 'Add Inside "$parentName"'
-                  : 'New Main Service')
-              : 'Edit "${existing.name}"'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 580),
-            child: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!isMainServiceDialog) ...[
-                    // Clear 2-mode selector: Folder (can nest N levels) vs Final Service with Cost (no children)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: () {
-                              setDialogState(() {
-                                categoryType = 'container';
-                                allowListings = false;
-                                permittedListingTypes.clear();
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: (categoryType == 'container' || categoryType == 'category_only')
-                                    ? AdminTheme.infoBg
-                                    : AdminTheme.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: (categoryType == 'container' || categoryType == 'category_only')
-                                      ? AdminTheme.info
-                                      : AdminTheme.border,
-                                  width: (categoryType == 'container' || categoryType == 'category_only') ? 1.5 : 1,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.folder_outlined,
-                                        size: 16,
-                                        color: (categoryType == 'container' || categoryType == 'category_only')
-                                            ? AdminTheme.info
-                                            : AdminTheme.textSecondary,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Text(
-                                        'Subcategory',
-                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    'Folder · can have nested subcategories',
-                                    style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () {
-                              setDialogState(() {
-                                if (categoryType == 'container' || categoryType == 'category_only') {
-                                  categoryType = 'bookable_service';
-                                }
-                                allowListings = true;
-                                if (permittedListingTypes.isEmpty) {
-                                  permittedListingTypes.addAll(defaultPermittedFor(categoryType));
-                                }
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: (categoryType != 'container' && categoryType != 'category_only')
-                                    ? AdminTheme.successBg
-                                    : AdminTheme.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: (categoryType != 'container' && categoryType != 'category_only')
-                                      ? AdminTheme.success
-                                      : AdminTheme.border,
-                                  width: (categoryType != 'container' && categoryType != 'category_only') ? 1.5 : 1,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.sell_outlined,
-                                        size: 16,
-                                        color: (categoryType != 'container' && categoryType != 'category_only')
-                                            ? AdminTheme.success
-                                            : AdminTheme.textSecondary,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Text(
-                                        'Service / Product',
-                                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    'Final item with cost · no subcategories',
-                                    style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                  TextField(
-                    controller: nameCtrl,
-                    onChanged: (val) {
-                      if (existing == null) {
-                        slugCtrl.text = val.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
-                        setDialogState(() {});
-                      }
-                    },
-                    decoration: InputDecoration(
-                      labelText: isMainServiceDialog
-                          ? 'Main Service Name *'
-                          : (categoryType == 'container' || categoryType == 'category_only')
-                              ? 'Subcategory Name *'
-                              : 'Service / Product Name *',
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: InkWell(
-                      onTap: () => setDialogState(() => showSlugField = !showSlugField),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              showSlugField ? Icons.expand_less : Icons.link_rounded,
-                              size: 14,
-                              color: AdminTheme.info,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              showSlugField
-                                  ? 'Hide URL Slug'
-                                  : 'Slug: ${slugCtrl.text.trim().isEmpty ? '(auto-generated)' : slugCtrl.text.trim()} · Edit',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AdminTheme.info,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (showSlugField) ...[
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: slugCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'URL Slug *',
-                        helperText: 'Auto-generated from name unless customized',
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: descCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: 'Description (optional)'),
-                  ),
-                  if (!isMainServiceDialog && categoryType != 'container' && categoryType != 'category_only') ...[
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      initialValue: const ['product_category', 'bookable_service', 'hybrid'].contains(categoryType)
-                          ? categoryType
-                          : 'bookable_service',
-                      decoration: const InputDecoration(labelText: 'Service / Product Type'),
-                      items: const [
-                        DropdownMenuItem(value: 'bookable_service', child: Text('Bookable Service (Time slots)')),
-                        DropdownMenuItem(value: 'product_category', child: Text('Product (Goods, MOQ)')),
-                        DropdownMenuItem(value: 'hybrid', child: Text('Hybrid (Goods & Onsite Service)')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setDialogState(() {
-                            categoryType = val;
-                            allowListings = true;
-                            permittedListingTypes
-                              ..clear()
-                              ..addAll(defaultPermittedFor(categoryType));
-                          });
-                        }
-                      },
-                    ),
-                  ],
-
-                  if (categoryType != 'container' && categoryType != 'category_only') ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AdminTheme.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: () => setDialogState(() => showPermittedOverrides = !showPermittedOverrides),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.storefront_outlined, size: 15, color: AdminTheme.textSecondary),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Vendor Selling Modes (${permittedListingTypes.length} selected)',
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                                Text(
-                                  showPermittedOverrides ? 'Done' : 'Customize',
-                                  style: const TextStyle(fontSize: 11.5, color: AdminTheme.info, fontWeight: FontWeight.w600),
-                                ),
-                                Icon(
-                                  showPermittedOverrides ? Icons.expand_less : Icons.expand_more,
-                                  size: 18,
-                                  color: AdminTheme.textSecondary,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (showPermittedOverrides) ...[
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Choose which listing modes vendors may use here:',
-                              style: TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                for (final opt in const [
-                                  {'key': 'direct_order', 'label': 'Product'},
-                                  {'key': 'appointment_booking', 'label': 'Bookable Service'},
-                                  {'key': 'direct_enquiry', 'label': 'Enquiry'},
-                                  {'key': 'rental', 'label': 'Rental'},
-                                  {'key': 'product_installation', 'label': 'Product + Setup'},
-                                ])
-                                  FilterChip(
-                                    label: Text(
-                                      opt['label']!,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: permittedListingTypes.contains(opt['key'])
-                                            ? AdminTheme.white
-                                            : AdminTheme.textPrimary,
-                                      ),
-                                    ),
-                                    selected: permittedListingTypes.contains(opt['key']),
-                                    selectedColor: AdminTheme.black,
-                                    checkmarkColor: AdminTheme.white,
-                                    onSelected: (selected) {
-                                      setDialogState(() {
-                                        if (selected) {
-                                          permittedListingTypes.add(opt['key']!);
-                                        } else {
-                                          permittedListingTypes.remove(opt['key']!);
-                                        }
-                                      });
-                                    },
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  // Pricing & Ordering Configuration Card (Collapsible so simple services stay clean)
-                  if (categoryType != 'container') ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AdminTheme.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AdminTheme.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          InkWell(
-                            onTap: () => setDialogState(() => showPricingSection = !showPricingSection),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.payments_outlined, size: 16, color: AdminTheme.pine700),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Selling Unit & Lot Presets (Optional)',
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                      ),
-                                      Text(
-                                        quantityPresetsCtrl.text.trim().isNotEmpty
-                                            ? 'Unit: $pricingUnit · Lots: ${quantityPresetsCtrl.text.trim()}'
-                                            : 'Unit: $pricingUnit',
-                                        style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  showPricingSection ? Icons.expand_less : Icons.expand_more,
-                                  size: 18,
-                                  color: AdminTheme.textSecondary,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (showPricingSection) ...[
-                            const SizedBox(height: 12),
-                            _buildUnitAndLotFields(
-                              pricingUnit: pricingUnit,
-                              onUnitChanged: (val) => setDialogState(() => pricingUnit = val),
-                              quantityPresetsCtrl: quantityPresetsCtrl,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  // Universal Category / Subcategory / Service Image Upload & Preview (Admin-only)
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AdminTheme.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkWell(
-                          onTap: () => setDialogState(() => showImageSection = !showImageSection),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.image_outlined, size: 16, color: AdminTheme.textSecondary),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  imageUrlCtrl.text.trim().isNotEmpty
-                                      ? 'Category Image (Added)'
-                                      : 'Category / Service Image (Optional)',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                ),
-                              ),
-                              Icon(
-                                showImageSection ? Icons.expand_less : Icons.expand_more,
-                                size: 18,
-                                color: AdminTheme.textSecondary,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (showImageSection) ...[
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Shown on Customer Home, Explore, and Vendor Catalog. Supports JPG, PNG, WebP (max 5 MB).',
-                          style: TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
-                        ),
-                        if (imageUploadError != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            imageUploadError!,
-                            style: const TextStyle(color: AdminTheme.error, fontSize: 12),
-                          ),
-                        ],
-                        const SizedBox(height: 12),
+            title: Text(existing == null
+                ? (parentName != null
+                    ? 'Add Inside "$parentName"'
+                    : 'New Main Service')
+                : 'Edit "${existing.name}"'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!isMainServiceDialog) ...[
+                        // Clear 2-mode selector: Folder (can nest N levels) vs Final Service with Cost (no children)
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                              width: 92,
-                              height: 92,
-                              decoration: BoxDecoration(
-                                color: AdminTheme.white,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AdminTheme.black),
-                              ),
-                              child: imageUrlCtrl.text.trim().isNotEmpty
-                                  ? ClipRRect(
-                                      borderRadius: BorderRadius.circular(9),
-                                      child: Image.network(
-                                        imageUrlCtrl.text.trim(),
-                                        width: 92,
-                                        height: 92,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const Center(
-                                          child: Icon(Icons.broken_image_outlined, color: AdminTheme.black),
-                                        ),
-                                      ),
-                                    )
-                                  : const Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(Icons.image_not_supported_outlined, color: AdminTheme.black, size: 24),
-                                        SizedBox(height: 4),
-                                        Text('No Image', style: TextStyle(fontSize: 10, color: AdminTheme.black)),
-                                      ],
-                                    ),
-                            ),
-                            const SizedBox(width: 14),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
+                              child: InkWell(
+                                onTap: () {
+                                  setDialogState(() {
+                                    categoryType = 'container';
+                                    allowListings = false;
+                                    permittedListingTypes.clear();
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: (categoryType == 'container' ||
+                                            categoryType == 'category_only')
+                                        ? AdminTheme.infoBg
+                                        : AdminTheme.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: (categoryType == 'container' ||
+                                              categoryType == 'category_only')
+                                          ? AdminTheme.info
+                                          : AdminTheme.border,
+                                      width: (categoryType == 'container' ||
+                                              categoryType == 'category_only')
+                                          ? 1.5
+                                          : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      ElevatedButton.icon(
-                                        icon: Icon(
-                                          isUploadingImage
-                                              ? Icons.hourglass_top_rounded
-                                              : (imageUrlCtrl.text.trim().isNotEmpty
-                                                  ? Icons.swap_horiz_rounded
-                                                  : Icons.upload_file_outlined),
-                                          size: 16,
-                                        ),
-                                        label: Text(
-                                          isUploadingImage
-                                              ? 'Uploading...'
-                                              : (imageUrlCtrl.text.trim().isNotEmpty
-                                                  ? 'Replace Image'
-                                                  : 'Upload Image'),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AdminTheme.pine700,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                        onPressed: isUploadingImage
-                                            ? null
-                                            : () async {
-                                                final picked = await FilePicker.pickFile(
-                                                  type: FileType.custom,
-                                                  allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
-                                                );
-                                                if (picked == null) return;
-                                                final bytes = await picked.readAsBytes();
-                                                if (bytes.isEmpty) {
-                                                  setDialogState(() {
-                                                    imageUploadError = 'Could not read selected image file.';
-                                                  });
-                                                  return;
-                                                }
-                                                setDialogState(() {
-                                                  isUploadingImage = true;
-                                                  imageUploadError = null;
-                                                });
-                                                try {
-                                                  final uploadedUrl = await _client.uploadAdminImage(
-                                                    filename: picked.name,
-                                                    bytes: bytes,
-                                                    folder: 'categories',
-                                                  );
-                                                  setDialogState(() {
-                                                    imageUrlCtrl.text = uploadedUrl;
-                                                    isUploadingImage = false;
-                                                  });
-                                                } catch (e) {
-                                                  setDialogState(() {
-                                                    isUploadingImage = false;
-                                                    imageUploadError = e.toString().replaceAll('Exception: ', '');
-                                                  });
-                                                }
-                                              },
-                                      ),
-                                      if (imageUrlCtrl.text.trim().isNotEmpty)
-                                        OutlinedButton.icon(
-                                          icon: const Icon(Icons.delete_outline, size: 16),
-                                          label: const Text('Remove'),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: AdminTheme.error,
-                                            side: const BorderSide(color: AdminTheme.error),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.folder_outlined,
+                                            size: 16,
+                                            color:
+                                                (categoryType == 'container' ||
+                                                        categoryType ==
+                                                            'category_only')
+                                                    ? AdminTheme.info
+                                                    : AdminTheme.textSecondary,
                                           ),
-                                          onPressed: isUploadingImage
-                                              ? null
-                                              : () => setDialogState(() {
-                                                    imageUrlCtrl.clear();
-                                                    imageUploadError = null;
-                                                  }),
-                                        ),
+                                          const SizedBox(width: 6),
+                                          const Text(
+                                            'Subcategory',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Folder · can have nested subcategories',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: AdminTheme.textSecondary),
+                                      ),
                                     ],
                                   ),
-                                  const SizedBox(height: 10),
-                                  TextField(
-                                    controller: imageUrlCtrl,
-                                    onChanged: (_) => setDialogState(() {}),
-                                    decoration: const InputDecoration(
-                                      labelText: 'Image URL (auto-filled on upload, or paste URL)',
-                                      hintText: 'https://...',
-                                      border: OutlineInputBorder(),
-                                      isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: InkWell(
+                                onTap: () {
+                                  setDialogState(() {
+                                    if (categoryType == 'container' ||
+                                        categoryType == 'category_only') {
+                                      categoryType = 'bookable_service';
+                                    }
+                                    allowListings = true;
+                                    if (permittedListingTypes.isEmpty) {
+                                      permittedListingTypes.addAll(
+                                          defaultPermittedFor(categoryType));
+                                    }
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: (categoryType != 'container' &&
+                                            categoryType != 'category_only')
+                                        ? AdminTheme.successBg
+                                        : AdminTheme.white,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: (categoryType != 'container' &&
+                                              categoryType != 'category_only')
+                                          ? AdminTheme.success
+                                          : AdminTheme.border,
+                                      width: (categoryType != 'container' &&
+                                              categoryType != 'category_only')
+                                          ? 1.5
+                                          : 1,
                                     ),
                                   ),
-                                ],
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.sell_outlined,
+                                            size: 16,
+                                            color:
+                                                (categoryType != 'container' &&
+                                                        categoryType !=
+                                                            'category_only')
+                                                    ? AdminTheme.success
+                                                    : AdminTheme.textSecondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          const Text(
+                                            'Service / Product',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Final item with cost · no subcategories',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: AdminTheme.textSecondary),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        ],
+                        const SizedBox(height: 14),
                       ],
-                    ),
-                  ),
-
-                  if (categoryType != 'container') ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AdminTheme.pine50,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AdminTheme.pine100),
+                      TextField(
+                        controller: nameCtrl,
+                        onChanged: (val) {
+                          if (existing == null) {
+                            slugCtrl.text = val
+                                .toLowerCase()
+                                .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+                                .replaceAll(RegExp(r'^-|-$'), '');
+                            setDialogState(() {});
+                          }
+                        },
+                        decoration: InputDecoration(
+                          labelText: isMainServiceDialog
+                              ? 'Main Service Name *'
+                              : (categoryType == 'container' ||
+                                      categoryType == 'category_only')
+                                  ? 'Subcategory Name *'
+                                  : 'Service / Product Name *',
+                        ),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.hub_outlined, size: 18, color: AdminTheme.pine700),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Service Components (${mappedComponents.length})',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800),
-                                    ),
-                                    Text(
-                                      'Inherited from Main Service: "$rootName"',
-                                      style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary),
-                                    ),
-                                  ],
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          onTap: () => setDialogState(
+                              () => showSlugField = !showSlugField),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  showSlugField
+                                      ? Icons.expand_less
+                                      : Icons.link_rounded,
+                                  size: 14,
+                                  color: AdminTheme.info,
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          if (mappedComponents.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: AdminTheme.black),
-                              ),
-                              child: Text(
-                                'No service components (Transport, Loading, etc.) are mapped to "$rootName" yet.\nTo map components to "$rootName", use the modular components option on "$rootName" in the catalog.',
-                                style: const TextStyle(fontSize: 11, color: AdminTheme.textSecondary, fontStyle: FontStyle.italic),
-                              ),
-                            )
-                          else ...[
-                            const Text(
-                              'Inherited automatically from Main Service. Uncheck any component that does not apply to this item (vendors set their own rates when creating listings):',
-                              style: TextStyle(fontSize: 11.5, color: AdminTheme.textSecondary),
-                            ),
-                            const SizedBox(height: 10),
-                            ...mappedComponents.map((c) {
-                              final compId = c['component_id']?.toString() ?? c['id']?.toString() ?? '';
-                              final cfg = componentConfigs[compId] ?? {
-                                'enabled': true,
-                              };
-                              final isEnabled = cfg['enabled'] == true;
-                              final compMap = (c['component'] is Map) ? (c['component'] as Map) : null;
-                              final name = compMap?['display_name'] ??
-                                  compMap?['component_key'] ??
-                                  c['component_name'] ??
-                                  c['display_name'] ??
-                                  c['name'] ??
-                                  'Component';
-                              final pType = (compMap?['pricing_type'] ?? c['pricing_type'] ?? '').toString();
-                              final pTypeLabel = switch (pType) {
-                                'distance_matrix' => 'Per KM',
-                                'unit_multiplier' => 'Per Unit',
-                                'tiered_slab' => 'Tiered',
-                                'custom_quote' => 'Quote',
-                                'fixed_flat' => 'Flat Fee',
-                                _ => '',
-                              };
-
-                              IconData getComponentIcon(String compTitle) {
-                                final lower = compTitle.toLowerCase();
-                                if (lower.contains('transport') || lower.contains('vehicle') || lower.contains('deliver')) {
-                                  return Icons.local_shipping_outlined;
-                                } else if (lower.contains('driver') || lower.contains('chauffeur')) {
-                                  return Icons.person_pin_outlined;
-                                } else if (lower.contains('load') || lower.contains('pack')) {
-                                  return Icons.inventory_2_outlined;
-                                } else if (lower.contains('labor') || lower.contains('mechanic') || lower.contains('install')) {
-                                  return Icons.build_outlined;
-                                }
-                                return Icons.extension_outlined;
-                              }
-
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: isEnabled ? Colors.white : Colors.grey.shade100,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: isEnabled ? AdminTheme.pine700 : AdminTheme.border,
-                                    width: isEnabled ? 1.3 : 1,
+                                const SizedBox(width: 4),
+                                Text(
+                                  showSlugField
+                                      ? 'Hide URL Slug'
+                                      : 'Slug: ${slugCtrl.text.trim().isEmpty ? '(auto-generated)' : slugCtrl.text.trim()} · Edit',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AdminTheme.info,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (showSlugField) ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: slugCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'URL Slug *',
+                            helperText:
+                                'Auto-generated from name unless customized',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: descCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                            labelText: 'Description (optional)'),
+                      ),
+                      if (!isMainServiceDialog &&
+                          categoryType != 'container' &&
+                          categoryType != 'category_only') ...[
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String>(
+                          initialValue: const [
+                            'product_category',
+                            'bookable_service',
+                            'hybrid'
+                          ].contains(categoryType)
+                              ? categoryType
+                              : 'bookable_service',
+                          decoration: const InputDecoration(
+                              labelText: 'Service / Product Type'),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'bookable_service',
+                                child: Text('Bookable Service (Time slots)')),
+                            DropdownMenuItem(
+                                value: 'product_category',
+                                child: Text('Product (Goods, MOQ)')),
+                            DropdownMenuItem(
+                                value: 'hybrid',
+                                child: Text('Hybrid (Goods & Onsite Service)')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                categoryType = val;
+                                allowListings = true;
+                                permittedListingTypes
+                                  ..clear()
+                                  ..addAll(defaultPermittedFor(categoryType));
+                              });
+                            }
+                          },
+                        ),
+                      ],
+
+                      if (categoryType != 'container' &&
+                          categoryType != 'category_only') ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AdminTheme.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkWell(
+                                onTap: () => setDialogState(() =>
+                                    showPermittedOverrides =
+                                        !showPermittedOverrides),
                                 child: Row(
                                   children: [
-                                    Checkbox(
-                                      value: isEnabled,
-                                      activeColor: AdminTheme.pine700,
-                                      onChanged: (val) {
-                                        setDialogState(() {
-                                          cfg['enabled'] = val ?? false;
-                                        });
-                                      },
-                                    ),
-                                    Icon(getComponentIcon(name.toString()), size: 16, color: isEnabled ? AdminTheme.pine700 : AdminTheme.textSecondary),
+                                    const Icon(Icons.storefront_outlined,
+                                        size: 15,
+                                        color: AdminTheme.textSecondary),
                                     const SizedBox(width: 8),
                                     Expanded(
                                       child: Text(
-                                        name.toString(),
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 12.5,
-                                          color: isEnabled ? AdminTheme.textPrimary : AdminTheme.textSecondary,
-                                          decoration: isEnabled ? null : TextDecoration.lineThrough,
-                                        ),
+                                        'Vendor Selling Modes (${permittedListingTypes.length} selected)',
+                                        style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600),
                                       ),
                                     ),
-                                    if (pTypeLabel.isNotEmpty)
-                                      Container(
-                                        margin: const EdgeInsets.only(right: 6),
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AdminTheme.infoBg,
-                                          borderRadius: BorderRadius.circular(4),
+                                    Text(
+                                      showPermittedOverrides
+                                          ? 'Done'
+                                          : 'Customize',
+                                      style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AdminTheme.info,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                    Icon(
+                                      showPermittedOverrides
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 18,
+                                      color: AdminTheme.textSecondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (showPermittedOverrides) ...[
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Choose which listing modes vendors may use here:',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: AdminTheme.textSecondary),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final opt in const [
+                                      {
+                                        'key': 'direct_order',
+                                        'label': 'Product'
+                                      },
+                                      {
+                                        'key': 'appointment_booking',
+                                        'label': 'Bookable Service'
+                                      },
+                                      {
+                                        'key': 'direct_enquiry',
+                                        'label': 'Enquiry'
+                                      },
+                                      {'key': 'rental', 'label': 'Rental'},
+                                      {
+                                        'key': 'product_installation',
+                                        'label': 'Product + Setup'
+                                      },
+                                    ])
+                                      FilterChip(
+                                        label: Text(
+                                          opt['label']!,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: permittedListingTypes
+                                                    .contains(opt['key'])
+                                                ? AdminTheme.white
+                                                : AdminTheme.textPrimary,
+                                          ),
                                         ),
-                                        child: Text(
-                                          pTypeLabel,
-                                          style: const TextStyle(fontSize: 10, color: AdminTheme.info, fontWeight: FontWeight.w600),
-                                        ),
-                                      ),
-                                    if (c['is_mandatory'] == true)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AdminTheme.warningBg,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: const Text('Mandatory', style: TextStyle(fontSize: 10, color: AdminTheme.warning, fontWeight: FontWeight.bold)),
+                                        selected: permittedListingTypes
+                                            .contains(opt['key']),
+                                        selectedColor: AdminTheme.black,
+                                        checkmarkColor: AdminTheme.white,
+                                        onSelected: (selected) {
+                                          setDialogState(() {
+                                            if (selected) {
+                                              permittedListingTypes
+                                                  .add(opt['key']!);
+                                            } else {
+                                              permittedListingTypes
+                                                  .remove(opt['key']!);
+                                            }
+                                          });
+                                        },
                                       ),
                                   ],
                                 ),
-                              );
-                            }),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      title: const Text('Allow Vendor Listings & Component Fulfillment', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      subtitle: const Text('Permits vendors to create listings and set pricing for this service and its mapped components', style: TextStyle(fontSize: 11)),
-                      value: allowListings,
-                      onChanged: (val) => setDialogState(() => allowListings = val),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ],
-                  if (parentIsInactive) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      margin: const EdgeInsets.only(top: 8, bottom: 8),
-                      decoration: BoxDecoration(
-                        color: AdminTheme.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AdminTheme.black),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.info_outline, size: 18, color: AdminTheme.black),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Parent Category is Inactive. This subcategory is locked to Inactive until the parent is activated.',
-                              style: TextStyle(fontSize: 12, color: AdminTheme.black, fontWeight: FontWeight.w500),
-                            ),
+                              ],
+                            ],
                           ),
-                        ],
+                        ),
+                      ],
+
+                      // Pricing & Ordering Configuration Card (Collapsible so simple services stay clean)
+                      if (categoryType != 'container') ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AdminTheme.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AdminTheme.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              InkWell(
+                                onTap: () => setDialogState(() =>
+                                    showPricingSection = !showPricingSection),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.payments_outlined,
+                                        size: 16, color: AdminTheme.pine700),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'Selling Unit & Lot Presets (Optional)',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13),
+                                          ),
+                                          Text(
+                                            quantityPresetsCtrl.text
+                                                    .trim()
+                                                    .isNotEmpty
+                                                ? 'Unit: $pricingUnit · Lots: ${quantityPresetsCtrl.text.trim()}'
+                                                : 'Unit: $pricingUnit',
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    AdminTheme.textSecondary),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      showPricingSection
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 18,
+                                      color: AdminTheme.textSecondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (showPricingSection) ...[
+                                const SizedBox(height: 12),
+                                _buildUnitAndLotFields(
+                                  pricingUnit: pricingUnit,
+                                  onUnitChanged: (val) =>
+                                      setDialogState(() => pricingUnit = val),
+                                  quantityPresetsCtrl: quantityPresetsCtrl,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // Universal Category / Subcategory / Service Image Upload & Preview (Admin-only)
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AdminTheme.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkWell(
+                              onTap: () => setDialogState(
+                                  () => showImageSection = !showImageSection),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.image_outlined,
+                                      size: 16,
+                                      color: AdminTheme.textSecondary),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      imageUrlCtrl.text.trim().isNotEmpty
+                                          ? 'Category Image (Added)'
+                                          : 'Category / Service Image (Optional)',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13),
+                                    ),
+                                  ),
+                                  Icon(
+                                    showImageSection
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                    size: 18,
+                                    color: AdminTheme.textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (showImageSection) ...[
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Shown on Customer Home, Explore, and Vendor Catalog. Supports JPG, PNG, WebP (max 5 MB).',
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AdminTheme.textSecondary),
+                              ),
+                              if (imageUploadError != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  imageUploadError!,
+                                  style: const TextStyle(
+                                      color: AdminTheme.error, fontSize: 12),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    width: 92,
+                                    height: 92,
+                                    decoration: BoxDecoration(
+                                      color: AdminTheme.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border:
+                                          Border.all(color: AdminTheme.black),
+                                    ),
+                                    child: imageUrlCtrl.text.trim().isNotEmpty
+                                        ? ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            child: Image.network(
+                                              imageUrlCtrl.text.trim(),
+                                              width: 92,
+                                              height: 92,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const Center(
+                                                child: Icon(
+                                                    Icons.broken_image_outlined,
+                                                    color: AdminTheme.black),
+                                              ),
+                                            ),
+                                          )
+                                        : const Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                  Icons
+                                                      .image_not_supported_outlined,
+                                                  color: AdminTheme.black,
+                                                  size: 24),
+                                              SizedBox(height: 4),
+                                              Text('No Image',
+                                                  style: TextStyle(
+                                                      fontSize: 10,
+                                                      color: AdminTheme.black)),
+                                            ],
+                                          ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            ElevatedButton.icon(
+                                              icon: Icon(
+                                                isUploadingImage
+                                                    ? Icons
+                                                        .hourglass_top_rounded
+                                                    : (imageUrlCtrl.text
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? Icons
+                                                            .swap_horiz_rounded
+                                                        : Icons
+                                                            .upload_file_outlined),
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                isUploadingImage
+                                                    ? 'Uploading...'
+                                                    : (imageUrlCtrl.text
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? 'Replace Image'
+                                                        : 'Upload Image'),
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    AdminTheme.pine700,
+                                                foregroundColor: Colors.white,
+                                              ),
+                                              onPressed: isUploadingImage
+                                                  ? null
+                                                  : () async {
+                                                      final picked =
+                                                          await FilePicker
+                                                              .pickFile(
+                                                        type: FileType.custom,
+                                                        allowedExtensions: const [
+                                                          'jpg',
+                                                          'jpeg',
+                                                          'png',
+                                                          'webp'
+                                                        ],
+                                                      );
+                                                      if (picked == null)
+                                                        return;
+                                                      final bytes = await picked
+                                                          .readAsBytes();
+                                                      if (bytes.isEmpty) {
+                                                        setDialogState(() {
+                                                          imageUploadError =
+                                                              'Could not read selected image file.';
+                                                        });
+                                                        return;
+                                                      }
+                                                      setDialogState(() {
+                                                        isUploadingImage = true;
+                                                        imageUploadError = null;
+                                                      });
+                                                      try {
+                                                        final uploadedUrl =
+                                                            await _client
+                                                                .uploadAdminImage(
+                                                          filename: picked.name,
+                                                          bytes: bytes,
+                                                          folder: 'categories',
+                                                        );
+                                                        setDialogState(() {
+                                                          imageUrlCtrl.text =
+                                                              uploadedUrl;
+                                                          isUploadingImage =
+                                                              false;
+                                                        });
+                                                      } catch (e) {
+                                                        setDialogState(() {
+                                                          isUploadingImage =
+                                                              false;
+                                                          imageUploadError = e
+                                                              .toString()
+                                                              .replaceAll(
+                                                                  'Exception: ',
+                                                                  '');
+                                                        });
+                                                      }
+                                                    },
+                                            ),
+                                            if (imageUrlCtrl.text
+                                                .trim()
+                                                .isNotEmpty)
+                                              OutlinedButton.icon(
+                                                icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 16),
+                                                label: const Text('Remove'),
+                                                style: OutlinedButton.styleFrom(
+                                                  foregroundColor:
+                                                      AdminTheme.error,
+                                                  side: const BorderSide(
+                                                      color: AdminTheme.error),
+                                                ),
+                                                onPressed: isUploadingImage
+                                                    ? null
+                                                    : () => setDialogState(() {
+                                                          imageUrlCtrl.clear();
+                                                          imageUploadError =
+                                                              null;
+                                                        }),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextField(
+                                          controller: imageUrlCtrl,
+                                          onChanged: (_) =>
+                                              setDialogState(() {}),
+                                          decoration: const InputDecoration(
+                                            labelText:
+                                                'Image URL (auto-filled on upload, or paste URL)',
+                                            hintText: 'https://...',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                  SwitchListTile(
-                    title: const Text('Active Status', style: TextStyle(fontSize: 13)),
-                    subtitle: parentIsInactive
-                        ? const Text('Disabled: Parent category is inactive', style: TextStyle(fontSize: 11, color: AdminTheme.black))
-                        : null,
-                    value: isActive,
-                    onChanged: parentIsInactive ? null : (val) => setDialogState(() => isActive = val),
-                    contentPadding: EdgeInsets.zero,
+
+                      if (categoryType != 'container') ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AdminTheme.pine50,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AdminTheme.pine100),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.hub_outlined,
+                                      size: 18, color: AdminTheme.pine700),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Service Components (${mappedComponents.length})',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              color: AdminTheme.pine800),
+                                        ),
+                                        Text(
+                                          'Inherited from Main Service: "$rootName"',
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AdminTheme.textSecondary),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              if (mappedComponents.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AdminTheme.black),
+                                  ),
+                                  child: Text(
+                                    'No service components (Transport, Loading, etc.) are mapped to "$rootName" yet.\nTo map components to "$rootName", use the modular components option on "$rootName" in the catalog.',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AdminTheme.textSecondary,
+                                        fontStyle: FontStyle.italic),
+                                  ),
+                                )
+                              else ...[
+                                const Text(
+                                  'Inherited automatically from Main Service. Uncheck any component that does not apply to this item (vendors set their own rates when creating listings):',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AdminTheme.textSecondary),
+                                ),
+                                const SizedBox(height: 10),
+                                ...mappedComponents.map((c) {
+                                  final compId =
+                                      c['component_id']?.toString() ??
+                                          c['id']?.toString() ??
+                                          '';
+                                  final cfg = componentConfigs[compId] ??
+                                      {
+                                        'enabled': true,
+                                      };
+                                  final isEnabled = cfg['enabled'] == true;
+                                  final compMap = (c['component'] is Map)
+                                      ? (c['component'] as Map)
+                                      : null;
+                                  final name = compMap?['display_name'] ??
+                                      compMap?['component_key'] ??
+                                      c['component_name'] ??
+                                      c['display_name'] ??
+                                      c['name'] ??
+                                      'Component';
+                                  final pType = (compMap?['pricing_type'] ??
+                                          c['pricing_type'] ??
+                                          '')
+                                      .toString();
+                                  final pTypeLabel = switch (pType) {
+                                    'distance_matrix' => 'Per KM',
+                                    'unit_multiplier' => 'Per Unit',
+                                    'tiered_slab' => 'Tiered',
+                                    'custom_quote' => 'Quote',
+                                    'fixed_flat' => 'Flat Fee',
+                                    _ => '',
+                                  };
+
+                                  IconData getComponentIcon(String compTitle) {
+                                    final lower = compTitle.toLowerCase();
+                                    if (lower.contains('transport') ||
+                                        lower.contains('vehicle') ||
+                                        lower.contains('deliver')) {
+                                      return Icons.local_shipping_outlined;
+                                    } else if (lower.contains('driver') ||
+                                        lower.contains('chauffeur')) {
+                                      return Icons.person_pin_outlined;
+                                    } else if (lower.contains('load') ||
+                                        lower.contains('pack')) {
+                                      return Icons.inventory_2_outlined;
+                                    } else if (lower.contains('labor') ||
+                                        lower.contains('mechanic') ||
+                                        lower.contains('install')) {
+                                      return Icons.build_outlined;
+                                    }
+                                    return Icons.extension_outlined;
+                                  }
+
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: isEnabled
+                                          ? Colors.white
+                                          : Colors.grey.shade100,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: isEnabled
+                                            ? AdminTheme.pine700
+                                            : AdminTheme.border,
+                                        width: isEnabled ? 1.3 : 1,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          value: isEnabled,
+                                          activeColor: AdminTheme.pine700,
+                                          onChanged: (val) {
+                                            setDialogState(() {
+                                              cfg['enabled'] = val ?? false;
+                                            });
+                                          },
+                                        ),
+                                        Icon(getComponentIcon(name.toString()),
+                                            size: 16,
+                                            color: isEnabled
+                                                ? AdminTheme.pine700
+                                                : AdminTheme.textSecondary),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            name.toString(),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12.5,
+                                              color: isEnabled
+                                                  ? AdminTheme.textPrimary
+                                                  : AdminTheme.textSecondary,
+                                              decoration: isEnabled
+                                                  ? null
+                                                  : TextDecoration.lineThrough,
+                                            ),
+                                          ),
+                                        ),
+                                        if (pTypeLabel.isNotEmpty)
+                                          Container(
+                                            margin:
+                                                const EdgeInsets.only(right: 6),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AdminTheme.infoBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              pTypeLabel,
+                                              style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: AdminTheme.info,
+                                                  fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                        if (c['is_mandatory'] == true)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AdminTheme.warningBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: const Text('Mandatory',
+                                                style: TextStyle(
+                                                    fontSize: 10,
+                                                    color: AdminTheme.warning,
+                                                    fontWeight:
+                                                        FontWeight.bold)),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          title: const Text(
+                              'Allow Vendor Listings & Component Fulfillment',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600)),
+                          subtitle: const Text(
+                              'Permits vendors to create listings and set pricing for this service and its mapped components',
+                              style: TextStyle(fontSize: 11)),
+                          value: allowListings,
+                          onChanged: (val) =>
+                              setDialogState(() => allowListings = val),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ],
+                      if (parentIsInactive) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(top: 8, bottom: 8),
+                          decoration: BoxDecoration(
+                            color: AdminTheme.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AdminTheme.black),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.info_outline,
+                                  size: 18, color: AdminTheme.black),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Parent Category is Inactive. This subcategory is locked to Inactive until the parent is activated.',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AdminTheme.black,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      SwitchListTile(
+                        title: const Text('Active Status',
+                            style: TextStyle(fontSize: 13)),
+                        subtitle: parentIsInactive
+                            ? const Text(
+                                'Disabled: Parent category is inactive',
+                                style: TextStyle(
+                                    fontSize: 11, color: AdminTheme.black))
+                            : null,
+                        value: isActive,
+                        onChanged: parentIsInactive
+                            ? null
+                            : (val) => setDialogState(() => isActive = val),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700),
-              child: const Text('Save Category', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.pine700),
+                child: const Text('Save Category',
+                    style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
 
     if (result == true && nameCtrl.text.trim().isNotEmpty) {
       if (slugCtrl.text.trim().isEmpty) {
@@ -1399,17 +1682,23 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
             .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
             .replaceAll(RegExp(r'^-|-$'), '');
       }
-      final bookingRules = Map<String, dynamic>.from(existing?.bookingRules ?? {});
+      final bookingRules =
+          Map<String, dynamic>.from(existing?.bookingRules ?? {});
       if (categoryType == 'bookable_service' ||
           categoryType == 'hybrid' ||
           permittedListingTypes.contains('appointment_booking') ||
           permittedListingTypes.contains('product_installation')) {
-        bookingRules['slot_duration_minutes'] = int.tryParse(slotDurationCtrl.text) ?? 60;
+        bookingRules['slot_duration_minutes'] =
+            int.tryParse(slotDurationCtrl.text) ?? 60;
         bookingRules['buffer_minutes'] = int.tryParse(bufferCtrl.text) ?? 15;
-        bookingRules['max_advance_booking_days'] = int.tryParse(maxDaysCtrl.text) ?? 90;
-        bookingRules['min_advance_booking_hours'] = int.tryParse(minHoursCtrl.text) ?? 1;
-        bookingRules['cancellation_lead_hours'] = int.tryParse(cancelHoursCtrl.text) ?? 2;
-        bookingRules['reschedule_limit'] = int.tryParse(rescheduleLimitCtrl.text) ?? 3;
+        bookingRules['max_advance_booking_days'] =
+            int.tryParse(maxDaysCtrl.text) ?? 90;
+        bookingRules['min_advance_booking_hours'] =
+            int.tryParse(minHoursCtrl.text) ?? 1;
+        bookingRules['cancellation_lead_hours'] =
+            int.tryParse(cancelHoursCtrl.text) ?? 2;
+        bookingRules['reschedule_limit'] =
+            int.tryParse(rescheduleLimitCtrl.text) ?? 3;
       }
       if (categoryType != 'container') {
         bookingRules['pricing_unit'] = pricingUnit;
@@ -1446,11 +1735,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       final payload = {
         'name': nameCtrl.text.trim(),
         'slug': slugCtrl.text.trim(),
-        'description': descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
+        'description':
+            descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
         'category_type': categoryType,
-        'permitted_listing_types': (categoryType == 'container' || categoryType == 'category_only')
-            ? <String>[]
-            : permittedListingTypes.toList(),
+        'permitted_listing_types':
+            (categoryType == 'container' || categoryType == 'category_only')
+                ? <String>[]
+                : permittedListingTypes.toList(),
         'allow_listings': allowListings,
         'is_active': isActive,
         'sort_order': existing?.sortOrder ?? 0,
@@ -1467,7 +1758,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Category "${nameCtrl.text.trim()}" saved.')),
+            SnackBar(
+                content: Text('Category "${nameCtrl.text.trim()}" saved.')),
           );
         }
         _invalidateCatalogTopics();
@@ -1492,7 +1784,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Cannot activate subcategory: The parent category is inactive. Please activate the parent category first.'),
+            content: Text(
+                'Cannot activate subcategory: The parent category is inactive. Please activate the parent category first.'),
             backgroundColor: AdminTheme.black,
             duration: Duration(seconds: 3),
           ),
@@ -1506,10 +1799,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: AdminTheme.black, size: 24),
+              Icon(Icons.warning_amber_rounded,
+                  color: AdminTheme.black, size: 24),
               SizedBox(width: 8),
               Text('Deactivate All Subcategories?'),
             ],
@@ -1523,7 +1818,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.black, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AdminTheme.black,
+                  foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Deactivate All'),
             ),
@@ -1542,14 +1839,16 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         'allow_listings': cat.allowListings,
         'is_active': newStatus,
         'sort_order': cat.sortOrder,
-        if (cat.bookingRules != null && cat.bookingRules!.isNotEmpty) 'booking_rules': cat.bookingRules,
+        if (cat.bookingRules != null && cat.bookingRules!.isNotEmpty)
+          'booking_rules': cat.bookingRules,
         if (cat.parentId != null) 'parent_id': cat.parentId,
       };
       await _client.updateCategory(cat.id, payload);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Category "${cat.name}" and its tree is now ${newStatus ? "Active" : "Inactive"}.'),
+            content: Text(
+                'Category "${cat.name}" and its tree is now ${newStatus ? "Active" : "Inactive"}.'),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -1594,7 +1893,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       );
     }
 
-    final isServiceNode = cat.categoryType != 'container' && cat.categoryType != 'category_only';
+    final isServiceNode =
+        cat.categoryType != 'container' && cat.categoryType != 'category_only';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1602,7 +1902,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
           children: [
             const Icon(Icons.delete_forever, color: AdminTheme.error, size: 22),
             const SizedBox(width: 8),
-            Expanded(child: Text('Delete ${isServiceNode ? "Predefined Service" : "Category"} "${cat.name}"?')),
+            Expanded(
+                child: Text(
+                    'Delete ${isServiceNode ? "Predefined Service" : "Category"} "${cat.name}"?')),
           ],
         ),
         content: ConstrainedBox(
@@ -1620,10 +1922,14 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: impact!.hasBusinessRecords ? AdminTheme.white : AdminTheme.white,
+                          color: impact!.hasBusinessRecords
+                              ? AdminTheme.white
+                              : AdminTheme.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: impact.hasBusinessRecords ? AdminTheme.black : AdminTheme.black,
+                            color: impact.hasBusinessRecords
+                                ? AdminTheme.black
+                                : AdminTheme.black,
                           ),
                         ),
                         child: Text(
@@ -1632,32 +1938,49 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                               : 'No vendor listings or historical records reference this branch. It and its unused child categories will be permanently removed.',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: impact.hasBusinessRecords ? AdminTheme.black : AdminTheme.black,
+                            color: impact.hasBusinessRecords
+                                ? AdminTheme.black
+                                : AdminTheme.black,
                           ),
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text('Dependency Impact Summary', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      const Text('Dependency Impact Summary',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13)),
                       const SizedBox(height: 6),
-                      countRow('Child Subcategories', impact.subcategoriesCount),
-                      countRow('Child Predefined Services', impact.predefinedServicesCount),
-                      countRow('Component Mappings', impact.componentMappingsCount),
+                      countRow(
+                          'Child Subcategories', impact.subcategoriesCount),
+                      countRow('Child Predefined Services',
+                          impact.predefinedServicesCount),
+                      countRow(
+                          'Component Mappings', impact.componentMappingsCount),
                       countRow('Vendor Listings', impact.vendorListingsCount),
-                      countRow('Vendor Applications', impact.vendorApplicationsCount),
-                      countRow('Orders & Bookings', impact.ordersCount + impact.bookingsCount),
+                      countRow('Vendor Applications',
+                          impact.vendorApplicationsCount),
+                      countRow('Orders & Bookings',
+                          impact.ordersCount + impact.bookingsCount),
                       countRow('Payment Records', impact.paymentRecordsCount),
-                      countRow('Quotations & Disputes', impact.quotationRequestsCount + impact.disputeTicketsCount),
+                      countRow(
+                          'Quotations & Disputes',
+                          impact.quotationRequestsCount +
+                              impact.disputeTicketsCount),
                     ],
                   ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: loadError != null ? null : () => Navigator.of(ctx).pop(true),
+            onPressed:
+                loadError != null ? null : () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.error),
             child: Text(
-              impact?.hasBusinessRecords == true ? 'Deactivate Safely' : 'Delete Permanently',
+              impact?.hasBusinessRecords == true
+                  ? 'Deactivate Safely'
+                  : 'Delete Permanently',
               style: const TextStyle(color: Colors.white),
             ),
           ),
@@ -1670,9 +1993,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         await _client.deleteCategory(cat.id);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(impact?.hasBusinessRecords == true
-                ? '"${cat.name}" deactivated safely (records preserved).'
-                : '"${cat.name}" deleted.')),
+            SnackBar(
+                content: Text(impact?.hasBusinessRecords == true
+                    ? '"${cat.name}" deactivated safely (records preserved).'
+                    : '"${cat.name}" deleted.')),
           );
         }
         _invalidateCatalogTopics();
@@ -1703,7 +2027,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         'allow_listings': item.allowListings,
         'is_active': item.isActive,
         'sort_order': newOrder,
-        if (item.bookingRules != null && item.bookingRules!.isNotEmpty) 'booking_rules': item.bookingRules,
+        if (item.bookingRules != null && item.bookingRules!.isNotEmpty)
+          'booking_rules': item.bookingRules,
         if (item.parentId != null) 'parent_id': item.parentId,
       });
       _invalidateCatalogTopics();
@@ -1764,32 +2089,43 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
 
   Future<void> _showRulesAndPricingDialog(ServiceCategoryItem item) async {
     final rules = Map<String, dynamic>.from(item.bookingRules ?? {});
-    final slotDurationCtrl = TextEditingController(text: (rules['slot_duration_minutes'] ?? 60).toString());
-    final bufferCtrl = TextEditingController(text: (rules['buffer_minutes'] ?? 15).toString());
-    final maxDaysCtrl = TextEditingController(text: (rules['max_advance_booking_days'] ?? 90).toString());
-    final minHoursCtrl = TextEditingController(text: (rules['min_advance_booking_hours'] ?? 1).toString());
-    final cancelHoursCtrl = TextEditingController(text: (rules['cancellation_lead_hours'] ?? 2).toString());
-    final rescheduleLimitCtrl = TextEditingController(text: (rules['reschedule_limit'] ?? 3).toString());
+    final slotDurationCtrl = TextEditingController(
+        text: (rules['slot_duration_minutes'] ?? 60).toString());
+    final bufferCtrl =
+        TextEditingController(text: (rules['buffer_minutes'] ?? 15).toString());
+    final maxDaysCtrl = TextEditingController(
+        text: (rules['max_advance_booking_days'] ?? 90).toString());
+    final minHoursCtrl = TextEditingController(
+        text: (rules['min_advance_booking_hours'] ?? 1).toString());
+    final cancelHoursCtrl = TextEditingController(
+        text: (rules['cancellation_lead_hours'] ?? 2).toString());
+    final rescheduleLimitCtrl = TextEditingController(
+        text: (rules['reschedule_limit'] ?? 3).toString());
 
     String pricingUnit = rules['pricing_unit']?.toString() ?? 'piece';
-    final quantityPresetsCtrl = TextEditingController(text: _formatQuantityPresets(rules['quantity_presets']));
+    final quantityPresetsCtrl = TextEditingController(
+        text: _formatQuantityPresets(rules['quantity_presets']));
     bool allowListings = item.allowListings;
     bool isSaving = false;
     String? dialogErr;
-    final supportsBookingSlots =
-        item.categoryType == 'bookable_service' || item.categoryType == 'hybrid';
+    final supportsBookingSlots = item.categoryType == 'bookable_service' ||
+        item.categoryType == 'hybrid';
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 const Icon(Icons.tune, color: AdminTheme.pine700, size: 22),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Selling Unit & Lot Rules: "${item.name}"', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+                Expanded(
+                    child: Text('Selling Unit & Lot Rules: "${item.name}"',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 17))),
               ],
             ),
             content: ConstrainedBox(
@@ -1803,8 +2139,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       Container(
                         padding: const EdgeInsets.all(8),
                         margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(color: AdminTheme.white, borderRadius: BorderRadius.circular(6)),
-                        child: Text(dialogErr!, style: const TextStyle(color: AdminTheme.black, fontSize: 12)),
+                        decoration: BoxDecoration(
+                            color: AdminTheme.white,
+                            borderRadius: BorderRadius.circular(6)),
+                        child: Text(dialogErr!,
+                            style: const TextStyle(
+                                color: AdminTheme.black, fontSize: 12)),
                       ),
 
                     // Selling Unit & Lot Presets Section
@@ -1820,92 +2160,114 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                         children: [
                           const Row(
                             children: [
-                              Icon(Icons.payments_outlined, size: 16, color: AdminTheme.pine700),
+                              Icon(Icons.payments_outlined,
+                                  size: 16, color: AdminTheme.pine700),
                               SizedBox(width: 6),
-                              Text('Selling Unit & Lot Presets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                              Text('Selling Unit & Lot Presets',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13)),
                             ],
                           ),
                           const SizedBox(height: 10),
                           _buildUnitAndLotFields(
                             pricingUnit: pricingUnit,
-                            onUnitChanged: (val) => setDialogState(() => pricingUnit = val),
+                            onUnitChanged: (val) =>
+                                setDialogState(() => pricingUnit = val),
                             quantityPresetsCtrl: quantityPresetsCtrl,
                           ),
                         ],
                       ),
                     ),
                     if (supportsBookingSlots) ...[
-                    const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-                    // Booking Rules Section
-                    const Text('Service Booking Rules & Constraints:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine700)),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: slotDurationCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Slot Duration (mins)', isDense: true),
+                      // Booking Rules Section
+                      const Text('Service Booking Rules & Constraints:',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: AdminTheme.pine700)),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: slotDurationCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Slot Duration (mins)',
+                                  isDense: true),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: bufferCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Buffer (mins)', isDense: true),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: bufferCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Buffer (mins)', isDense: true),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: maxDaysCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Max Advance (days)', isDense: true),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: maxDaysCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Max Advance (days)',
+                                  isDense: true),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: minHoursCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Min Notice (hrs)', isDense: true),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: minHoursCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Min Notice (hrs)', isDense: true),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: cancelHoursCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Cancel Window (hrs)', isDense: true),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: cancelHoursCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Cancel Window (hrs)',
+                                  isDense: true),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: rescheduleLimitCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Reschedule Limit', isDense: true),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: rescheduleLimitCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'Reschedule Limit', isDense: true),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     ],
                     const SizedBox(height: 12),
                     SwitchListTile(
-                      title: const Text('Allow Vendor Listings & Quotes', style: TextStyle(fontSize: 13)),
-                      subtitle: const Text('Permits qualified vendors to offer this service', style: TextStyle(fontSize: 11)),
+                      title: const Text('Allow Vendor Listings & Quotes',
+                          style: TextStyle(fontSize: 13)),
+                      subtitle: const Text(
+                          'Permits qualified vendors to offer this service',
+                          style: TextStyle(fontSize: 11)),
                       value: allowListings,
-                      onChanged: (val) => setDialogState(() => allowListings = val),
+                      onChanged: (val) =>
+                          setDialogState(() => allowListings = val),
                       contentPadding: EdgeInsets.zero,
                     ),
                   ],
@@ -1913,25 +2275,39 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               ),
             ),
             actions: [
-              TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700, foregroundColor: Colors.white),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.pine700,
+                    foregroundColor: Colors.white),
                 onPressed: isSaving
                     ? null
                     : () async {
                         setDialogState(() => isSaving = true);
                         try {
-                          final updatedRules = Map<String, dynamic>.from(item.bookingRules ?? {});
+                          final updatedRules = Map<String, dynamic>.from(
+                              item.bookingRules ?? {});
                           if (supportsBookingSlots) {
-                            updatedRules['slot_duration_minutes'] = int.tryParse(slotDurationCtrl.text.trim()) ?? 60;
-                            updatedRules['buffer_minutes'] = int.tryParse(bufferCtrl.text.trim()) ?? 15;
-                            updatedRules['max_advance_booking_days'] = int.tryParse(maxDaysCtrl.text.trim()) ?? 90;
-                            updatedRules['min_advance_booking_hours'] = int.tryParse(minHoursCtrl.text.trim()) ?? 1;
-                            updatedRules['cancellation_lead_hours'] = int.tryParse(cancelHoursCtrl.text.trim()) ?? 2;
-                            updatedRules['reschedule_limit'] = int.tryParse(rescheduleLimitCtrl.text.trim()) ?? 3;
+                            updatedRules['slot_duration_minutes'] =
+                                int.tryParse(slotDurationCtrl.text.trim()) ??
+                                    60;
+                            updatedRules['buffer_minutes'] =
+                                int.tryParse(bufferCtrl.text.trim()) ?? 15;
+                            updatedRules['max_advance_booking_days'] =
+                                int.tryParse(maxDaysCtrl.text.trim()) ?? 90;
+                            updatedRules['min_advance_booking_hours'] =
+                                int.tryParse(minHoursCtrl.text.trim()) ?? 1;
+                            updatedRules['cancellation_lead_hours'] =
+                                int.tryParse(cancelHoursCtrl.text.trim()) ?? 2;
+                            updatedRules['reschedule_limit'] =
+                                int.tryParse(rescheduleLimitCtrl.text.trim()) ??
+                                    3;
                           }
                           updatedRules['pricing_unit'] = pricingUnit;
-                          final parsedPresets = _parseQuantityPresets(quantityPresetsCtrl.text);
+                          final parsedPresets =
+                              _parseQuantityPresets(quantityPresetsCtrl.text);
                           if (parsedPresets.isNotEmpty) {
                             updatedRules['quantity_presets'] = parsedPresets;
                           } else {
@@ -1947,13 +2323,17 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                             'is_active': item.isActive,
                             'sort_order': item.sortOrder,
                             'booking_rules': updatedRules,
-                            if (item.parentId != null) 'parent_id': item.parentId,
+                            if (item.parentId != null)
+                              'parent_id': item.parentId,
                           });
 
                           Navigator.pop(ctx);
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Updated rules for "${item.name}"!'), backgroundColor: AdminTheme.black),
+                              SnackBar(
+                                  content:
+                                      Text('Updated rules for "${item.name}"!'),
+                                  backgroundColor: AdminTheme.black),
                             );
                           }
                           _invalidateCatalogTopics();
@@ -1964,7 +2344,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                           });
                         }
                       },
-                child: isSaving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save Rules'),
+                child: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Text('Save Rules'),
               ),
             ],
           );
@@ -2021,18 +2407,26 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               .toList();
 
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 const Icon(Icons.link, color: AdminTheme.pine700, size: 22),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Modular Components: "${item.name}"', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+                Expanded(
+                    child: Text('Modular Components: "${item.name}"',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 17))),
               ],
             ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 550, maxHeight: 520),
               child: isLoading
-                  ? const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator(color: AdminTheme.pine700)))
+                  ? const Center(
+                      child: Padding(
+                          padding: EdgeInsets.all(32),
+                          child: CircularProgressIndicator(
+                              color: AdminTheme.pine700)))
                   : SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -2042,31 +2436,45 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                             Container(
                               padding: const EdgeInsets.all(8),
                               margin: const EdgeInsets.only(bottom: 12),
-                              decoration: BoxDecoration(color: AdminTheme.white, borderRadius: BorderRadius.circular(6)),
-                              child: Text(dialogErr!, style: const TextStyle(color: AdminTheme.black, fontSize: 12)),
+                              decoration: BoxDecoration(
+                                  color: AdminTheme.white,
+                                  borderRadius: BorderRadius.circular(6)),
+                              child: Text(dialogErr!,
+                                  style: const TextStyle(
+                                      color: AdminTheme.black, fontSize: 12)),
                             ),
                           const Text(
                             'Attach modular components (Transport, Driver, Loading/Unloading, Site Inspection) that accompany this service.',
-                            style: TextStyle(fontSize: 12, color: AdminTheme.black),
+                            style: TextStyle(
+                                fontSize: 12, color: AdminTheme.black),
                           ),
                           const SizedBox(height: 14),
 
                           // Currently Mapped List
-                          const Text('Currently Mapped Components:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Text('Currently Mapped Components:',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
                           const SizedBox(height: 8),
                           if (mapped.isEmpty)
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(color: AdminTheme.white, borderRadius: BorderRadius.circular(8)),
-                              child: const Text('No modular components mapped yet to this service.', style: TextStyle(fontSize: 12, color: AdminTheme.black)),
+                              decoration: BoxDecoration(
+                                  color: AdminTheme.white,
+                                  borderRadius: BorderRadius.circular(8)),
+                              child: const Text(
+                                  'No modular components mapped yet to this service.',
+                                  style: TextStyle(
+                                      fontSize: 12, color: AdminTheme.black)),
                             )
                           else
                             Wrap(
                               spacing: 8,
                               runSpacing: 6,
                               children: mapped.map<Widget>((m) {
-                                final compMap = (m['component'] is Map) ? (m['component'] as Map) : null;
+                                final compMap = (m['component'] is Map)
+                                    ? (m['component'] as Map)
+                                    : null;
                                 final compName = compMap?['display_name'] ??
                                     compMap?['component_key'] ??
                                     m['component_name'] ??
@@ -2074,31 +2482,46 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                     m['component_key'] ??
                                     'Component';
                                 final isMand = m['is_mandatory'] == true;
-                                final compId = m['component_id']?.toString() ?? m['id']?.toString() ?? '';
-                                final isDirectOverride = m['main_service_id']?.toString() == item.id;
+                                final compId = m['component_id']?.toString() ??
+                                    m['id']?.toString() ??
+                                    '';
+                                final isDirectOverride =
+                                    m['main_service_id']?.toString() == item.id;
                                 return Chip(
                                   avatar: Icon(
-                                    isDirectOverride ? Icons.tune : Icons.extension_outlined,
+                                    isDirectOverride
+                                        ? Icons.tune
+                                        : Icons.extension_outlined,
                                     size: 14,
-                                    color: isDirectOverride ? AdminTheme.black : AdminTheme.pine700,
+                                    color: isDirectOverride
+                                        ? AdminTheme.black
+                                        : AdminTheme.pine700,
                                   ),
                                   label: Text(
                                     '$compName ${isMand ? "(Mandatory)" : "(Optional)"} · ${isDirectOverride ? "Service Override" : "Inherited Default"}',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   backgroundColor: Colors.white,
                                   deleteIcon: isDirectOverride
-                                      ? const Icon(Icons.close, size: 14, color: AdminTheme.black)
+                                      ? const Icon(Icons.close,
+                                          size: 14, color: AdminTheme.black)
                                       : null,
-                                  deleteButtonTooltipMessage:
-                                      isDirectOverride ? 'Remove override for $compName' : null,
+                                  deleteButtonTooltipMessage: isDirectOverride
+                                      ? 'Remove override for $compName'
+                                      : null,
                                   onDeleted: isDirectOverride
                                       ? () async {
                                           try {
-                                            await _client.removeComponentFromService(item.id, compId);
-                                            setDialogState(() => isLoading = true);
+                                            await _client
+                                                .removeComponentFromService(
+                                                    item.id, compId);
+                                            setDialogState(
+                                                () => isLoading = true);
                                           } catch (e) {
-                                            setDialogState(() => dialogErr = 'Failed to unlink: $e');
+                                            setDialogState(() => dialogErr =
+                                                'Failed to unlink: $e');
                                           }
                                         }
                                       : null,
@@ -2108,10 +2531,15 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                           const Divider(height: 28),
 
                           // Add New Mapping
-                          const Text('Add / Link a Component:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Text('Add / Link a Component:',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
                           const SizedBox(height: 8),
                           if (availableToAdd.isEmpty)
-                            const Text('All available platform components are already mapped.', style: TextStyle(fontSize: 12, color: AdminTheme.black))
+                            const Text(
+                                'All available platform components are already mapped.',
+                                style: TextStyle(
+                                    fontSize: 12, color: AdminTheme.black))
                           else ...[
                             DropdownButtonFormField<String>(
                               value: selectedCompId,
@@ -2120,16 +2548,21 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                               items: availableToAdd.map((c) {
                                 return DropdownMenuItem<String>(
                                   value: c['id'].toString(),
-                                  child: Text('${c['display_name'] ?? c['component_key']} (${c['pricing_type'] ?? "unit"})'),
+                                  child: Text(
+                                      '${c['display_name'] ?? c['component_key']} (${c['pricing_type'] ?? "unit"})'),
                                 );
                               }).toList(),
-                              onChanged: (val) => setDialogState(() => selectedCompId = val),
+                              onChanged: (val) =>
+                                  setDialogState(() => selectedCompId = val),
                             ),
                             const SizedBox(height: 10),
                             CheckboxListTile(
-                              title: const Text('Mandatory Component (Fulfillment cannot proceed without it)', style: TextStyle(fontSize: 12)),
+                              title: const Text(
+                                  'Mandatory Component (Fulfillment cannot proceed without it)',
+                                  style: TextStyle(fontSize: 12)),
                               value: isMandatory,
-                              onChanged: (val) => setDialogState(() => isMandatory = val ?? true),
+                              onChanged: (val) => setDialogState(
+                                  () => isMandatory = val ?? true),
                               contentPadding: EdgeInsets.zero,
                               controlAffinity: ListTileControlAffinity.leading,
                             ),
@@ -2137,20 +2570,28 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                             Align(
                               alignment: Alignment.centerRight,
                               child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.pine700, foregroundColor: Colors.white),
+                                style: ElevatedButton.styleFrom(
+                                    backgroundColor: AdminTheme.pine700,
+                                    foregroundColor: Colors.white),
                                 icon: const Icon(Icons.add, size: 16),
                                 label: const Text('Link to Service'),
                                 onPressed: selectedCompId == null
                                     ? null
                                     : () async {
                                         try {
-                                          await _client.mapComponentToService(item.id, {
+                                          await _client
+                                              .mapComponentToService(item.id, {
                                             'component_id': selectedCompId,
                                             'is_mandatory': isMandatory,
                                             'is_default_selected': true,
                                             'is_chargeable': true,
-                                            'price_control': 'VENDOR_CONFIGURED',
-                                            'permitted_pricing_types': ['unit_multiplier', 'distance_matrix', 'fixed_flat'],
+                                            'price_control':
+                                                'VENDOR_CONFIGURED',
+                                            'permitted_pricing_types': [
+                                              'unit_multiplier',
+                                              'distance_matrix',
+                                              'fixed_flat'
+                                            ],
                                             'allow_vendor_inclusion': true,
                                             'allow_vendor_optional': true,
                                             'allow_customer_arranged': true,
@@ -2158,9 +2599,11 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                             'dependency_rules': {},
                                           });
                                           selectedCompId = null;
-                                          setDialogState(() => isLoading = true);
+                                          setDialogState(
+                                              () => isLoading = true);
                                         } catch (e) {
-                                          setDialogState(() => dialogErr = 'Failed to link: $e');
+                                          setDialogState(() =>
+                                              dialogErr = 'Failed to link: $e');
                                         }
                                       },
                               ),
@@ -2171,7 +2614,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                     ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close')),
             ],
           );
         },
@@ -2182,11 +2627,13 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
   @override
   Widget build(BuildContext context) {
     final isMainOnly = widget.mode == CatalogSectionMode.mainServices;
-    final isPredefinedOnly = widget.mode == CatalogSectionMode.predefinedServices;
+    final isPredefinedOnly =
+        widget.mode == CatalogSectionMode.predefinedServices;
     final isUnified = widget.mode == CatalogSectionMode.all;
 
     final activeMainServices = _categories.where((c) => !c.isArchived).toList();
-    final archivedMainServices = _categories.where((c) => c.isArchived).toList();
+    final archivedMainServices =
+        _categories.where((c) => c.isArchived).toList();
 
     ServiceCategoryItem? selectedMain;
     if (isPredefinedOnly && activeMainServices.isNotEmpty) {
@@ -2198,12 +2645,15 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         !_showArchivedMainServices &&
         _selectedMainServiceId != null &&
         _selectedMainServiceId!.isNotEmpty) {
-      final match = activeMainServices.where((c) => c.id == _selectedMainServiceId);
+      final match =
+          activeMainServices.where((c) => c.id == _selectedMainServiceId);
       if (match.isNotEmpty) selectedMain = match.first;
     }
 
     final List<ServiceCategoryItem> baseNodes = isMainOnly
-        ? (_showArchivedMainServices ? archivedMainServices : activeMainServices)
+        ? (_showArchivedMainServices
+            ? archivedMainServices
+            : activeMainServices)
         : isPredefinedOnly
             ? (selectedMain?.children ?? const [])
             : (_showArchivedMainServices
@@ -2216,7 +2666,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
 
     int totalCategories = 0;
     int activeCategories = 0;
-    void countAll(List<ServiceCategoryItem> items, {bool parentInactive = false}) {
+    void countAll(List<ServiceCategoryItem> items,
+        {bool parentInactive = false}) {
       for (final item in items) {
         totalCategories++;
         final effInactive = !item.isActive || parentInactive;
@@ -2226,9 +2677,11 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         }
       }
     }
+
     countAll(
       baseNodes,
-      parentInactive: isPredefinedOnly && selectedMain != null && !selectedMain.isActive,
+      parentInactive:
+          isPredefinedOnly && selectedMain != null && !selectedMain.isActive,
     );
 
     final headerTitle = isMainOnly
@@ -2257,15 +2710,17 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                   children: [
                     Text(
                       headerTitle,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: AdminTheme.textPrimary,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: AdminTheme.textPrimary,
+                              ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       headerSubtitle,
-                      style: const TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                      style: const TextStyle(
+                          color: AdminTheme.textSecondary, fontSize: 13),
                     ),
                   ],
                 ),
@@ -2294,7 +2749,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                 parentName: selectedMain.name,
                                 creationIntent: _NodeCreationIntent.subcategory,
                               ),
-                      icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+                      icon: const Icon(Icons.create_new_folder_outlined,
+                          size: 16),
                       label: const Text('Add Subcategory'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AdminTheme.pine700,
@@ -2307,7 +2763,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                           : () => _showCategoryDialog(
                                 parentId: selectedMain!.id,
                                 parentName: selectedMain.name,
-                                creationIntent: _NodeCreationIntent.predefinedService,
+                                creationIntent:
+                                    _NodeCreationIntent.predefinedService,
                               ),
                       icon: const Icon(Icons.add_business_outlined, size: 16),
                       label: const Text('Add Predefined Service'),
@@ -2329,28 +2786,38 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ChoiceChip(
-                  label: Text('Active Main Services (${activeMainServices.length})'),
+                  label: Text(
+                      'Active Main Services (${activeMainServices.length})'),
                   selected: !_showArchivedMainServices,
                   selectedColor: AdminTheme.black,
                   checkmarkColor: AdminTheme.white,
                   labelStyle: TextStyle(
-                    color: !_showArchivedMainServices ? AdminTheme.white : AdminTheme.black,
+                    color: !_showArchivedMainServices
+                        ? AdminTheme.white
+                        : AdminTheme.black,
                     fontWeight: FontWeight.w600,
                   ),
-                  onSelected: (_) => setState(() => _showArchivedMainServices = false),
+                  onSelected: (_) =>
+                      setState(() => _showArchivedMainServices = false),
                 ),
                 ChoiceChip(
-                  label: Text('Archived Main Services (${archivedMainServices.length})'),
+                  label: Text(
+                      'Archived Main Services (${archivedMainServices.length})'),
                   selected: _showArchivedMainServices,
                   selectedColor: AdminTheme.black,
                   checkmarkColor: AdminTheme.white,
                   labelStyle: TextStyle(
-                    color: _showArchivedMainServices ? AdminTheme.white : AdminTheme.black,
+                    color: _showArchivedMainServices
+                        ? AdminTheme.white
+                        : AdminTheme.black,
                     fontWeight: FontWeight.w600,
                   ),
-                  onSelected: (_) => setState(() => _showArchivedMainServices = true),
+                  onSelected: (_) =>
+                      setState(() => _showArchivedMainServices = true),
                 ),
-                if (isUnified && !_showArchivedMainServices && activeMainServices.isNotEmpty)
+                if (isUnified &&
+                    !_showArchivedMainServices &&
+                    activeMainServices.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 260),
                     child: DropdownButtonFormField<String>(
@@ -2359,16 +2826,20 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: AdminTheme.white,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: AdminTheme.border),
+                          borderSide:
+                              const BorderSide(color: AdminTheme.border),
                         ),
                       ),
                       items: [
                         const DropdownMenuItem<String>(
                           value: '',
-                          child: Text('All Main Services', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          child: Text('All Main Services',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600)),
                         ),
                         ...activeMainServices.map(
                           (m) => DropdownMenuItem<String>(
@@ -2376,14 +2847,16 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                             child: Text(
                               m.isActive ? m.name : '${m.name} (Inactive)',
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600),
                             ),
                           ),
                         ),
                       ],
                       onChanged: (val) {
                         setState(() {
-                          _selectedMainServiceId = (val == null || val.isEmpty) ? null : val;
+                          _selectedMainServiceId =
+                              (val == null || val.isEmpty) ? null : val;
                           if (_selectedMainServiceId != null) {
                             _expandedNodeIds.add(_selectedMainServiceId!);
                           }
@@ -2405,7 +2878,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.category_outlined, size: 20, color: AdminTheme.pine700),
+                  const Icon(Icons.category_outlined,
+                      size: 20, color: AdminTheme.pine700),
                   const SizedBox(width: 12),
                   const Text(
                     'Selected Main Service:',
@@ -2416,22 +2890,28 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                     child: activeMainServices.isEmpty
                         ? const Text(
                             'No active Main Services found. Create or restore a Main Service first.',
-                            style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                            style: TextStyle(
+                                color: AdminTheme.textSecondary, fontSize: 13),
                           )
                         : DropdownButtonFormField<String>(
                             initialValue: selectedMain?.id,
                             isDense: true,
                             decoration: const InputDecoration(
                               border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
                             ),
                             items: activeMainServices
                                 .map(
                                   (m) => DropdownMenuItem<String>(
                                     value: m.id,
                                     child: Text(
-                                      m.isActive ? m.name : '${m.name} (Inactive)',
-                                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                      m.isActive
+                                          ? m.name
+                                          : '${m.name} (Inactive)',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13),
                                     ),
                                   ),
                                 )
@@ -2461,7 +2941,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
             ),
             child: Row(
               children: [
-                const Icon(Icons.search, size: 20, color: AdminTheme.textSecondary),
+                const Icon(Icons.search,
+                    size: 20, color: AdminTheme.textSecondary),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
@@ -2494,19 +2975,24 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                   TextButton.icon(
                     onPressed: _expandAll,
                     icon: const Icon(Icons.unfold_more, size: 16),
-                    label: const Text('Expand All', style: TextStyle(fontSize: 12)),
-                    style: TextButton.styleFrom(foregroundColor: AdminTheme.pine700),
+                    label: const Text('Expand All',
+                        style: TextStyle(fontSize: 12)),
+                    style: TextButton.styleFrom(
+                        foregroundColor: AdminTheme.pine700),
                   ),
                   TextButton.icon(
                     onPressed: _collapseAll,
                     icon: const Icon(Icons.unfold_less, size: 16),
-                    label: const Text('Collapse All', style: TextStyle(fontSize: 12)),
-                    style: TextButton.styleFrom(foregroundColor: AdminTheme.textSecondary),
+                    label: const Text('Collapse All',
+                        style: TextStyle(fontSize: 12)),
+                    style: TextButton.styleFrom(
+                        foregroundColor: AdminTheme.textSecondary),
                   ),
                 ],
                 const SizedBox(width: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AdminTheme.pine50,
                     borderRadius: BorderRadius.circular(20),
@@ -2514,7 +3000,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                   ),
                   child: Text(
                     '$activeCategories / $totalCategories Active',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AdminTheme.pine700),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AdminTheme.pine700),
                   ),
                 ),
               ],
@@ -2533,18 +3022,25 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : filteredCategories.isEmpty
                         ? Padding(
                             padding: const EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
-                              title: _searchQuery.isNotEmpty ? 'No matches found' : 'No categories created yet',
+                              title: _searchQuery.isNotEmpty
+                                  ? 'No matches found'
+                                  : 'No categories created yet',
                               message: _searchQuery.isNotEmpty
                                   ? 'No category or service matches "$_searchQuery". Try another keyword.'
                                   : 'Create your first root category to start organizing platform services.',
@@ -2555,7 +3051,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: filteredCategories.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1, color: AdminTheme.borderLight),
+                            separatorBuilder: (_, __) => const Divider(
+                                height: 1, color: AdminTheme.borderLight),
                             itemBuilder: (context, index) {
                               return _buildCategoryNode(
                                 filteredCategories[index],
@@ -2563,7 +3060,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                 parentIsInactive: isPredefinedOnly &&
                                     selectedMain != null &&
                                     !selectedMain.isActive,
-                                renderChildren: !isMainOnly && !_showArchivedMainServices,
+                                renderChildren:
+                                    !isMainOnly && !_showArchivedMainServices,
                               );
                             },
                           ),
@@ -2581,7 +3079,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
   }) {
     final hasChildren = renderChildren && item.children.isNotEmpty;
     final isEffectivelyInactive = !item.isActive || parentIsInactive;
-    final isExpanded = _expandedNodeIds.contains(item.id) || _searchQuery.isNotEmpty;
+    final isExpanded =
+        _expandedNodeIds.contains(item.id) || _searchQuery.isNotEmpty;
     final isRootMainService = widget.mode == CatalogSectionMode.mainServices ||
         (widget.mode == CatalogSectionMode.all && depth == 0);
     final isContainerNode = isRootMainService ||
@@ -2593,7 +3092,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     String? leafPriceLabel;
     if (isLeafService && item.bookingRules != null) {
       final rules = item.bookingRules!;
-      final rawPrice = rules['final_price'] ?? rules['regular_price'] ?? rules['price'];
+      final rawPrice =
+          rules['final_price'] ?? rules['regular_price'] ?? rules['price'];
       final parsedPrice = rawPrice is num
           ? rawPrice.toDouble()
           : double.tryParse(rawPrice?.toString() ?? '');
@@ -2611,8 +3111,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         InkWell(
           onTap: hasChildren ? () => _toggleExpanded(item.id) : null,
           child: Container(
-            color: isEffectivelyInactive ? AdminTheme.white : Colors.transparent,
-            padding: EdgeInsets.only(left: 12.0 + (depth * 24.0), right: 16, top: 8, bottom: 8),
+            color:
+                isEffectivelyInactive ? AdminTheme.white : Colors.transparent,
+            padding: EdgeInsets.only(
+                left: 12.0 + (depth * 24.0), right: 16, top: 8, bottom: 8),
             child: Row(
               children: [
                 // Expand / Collapse Caret Arrow
@@ -2623,7 +3125,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Icon(
-                        isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                        isExpanded
+                            ? Icons.keyboard_arrow_down
+                            : Icons.keyboard_arrow_right,
                         size: 20,
                         color: AdminTheme.textSecondary,
                       ),
@@ -2643,24 +3147,36 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Icon(
                         hasChildren
-                            ? (isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined)
-                            : (item.categoryType == 'bookable_service' ? Icons.handyman_outlined : Icons.inventory_2_outlined),
+                            ? (isExpanded
+                                ? Icons.folder_open_outlined
+                                : Icons.folder_outlined)
+                            : (item.categoryType == 'bookable_service'
+                                ? Icons.handyman_outlined
+                                : Icons.inventory_2_outlined),
                         size: 20,
-                        color: isEffectivelyInactive ? AdminTheme.black : AdminTheme.pine700,
+                        color: isEffectivelyInactive
+                            ? AdminTheme.black
+                            : AdminTheme.pine700,
                       ),
                     ),
                   )
                 else
                   Icon(
                     hasChildren
-                        ? (isExpanded ? Icons.folder_open_outlined : Icons.folder_outlined)
+                        ? (isExpanded
+                            ? Icons.folder_open_outlined
+                            : Icons.folder_outlined)
                         : (item.categoryType == 'bookable_service'
                             ? Icons.handyman_outlined
                             : (item.categoryType == 'product_category'
                                 ? Icons.inventory_2_outlined
                                 : Icons.hub_outlined)),
                     size: 20,
-                    color: isEffectivelyInactive ? AdminTheme.black : (depth == 0 ? AdminTheme.pine700 : AdminTheme.textPrimary),
+                    color: isEffectivelyInactive
+                        ? AdminTheme.black
+                        : (depth == 0
+                            ? AdminTheme.pine700
+                            : AdminTheme.textPrimary),
                   ),
                 const SizedBox(width: 10),
 
@@ -2673,9 +3189,12 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                           item.name,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontWeight: depth == 0 ? FontWeight.bold : FontWeight.w600,
+                            fontWeight:
+                                depth == 0 ? FontWeight.bold : FontWeight.w600,
                             fontSize: depth == 0 ? 15 : 13.5,
-                            color: isEffectivelyInactive ? AdminTheme.black : AdminTheme.textPrimary,
+                            color: isEffectivelyInactive
+                                ? AdminTheme.black
+                                : AdminTheme.textPrimary,
                           ),
                         ),
                       ),
@@ -2684,7 +3203,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       // Child Count Pill
                       if (hasChildren)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 1.5),
                           decoration: BoxDecoration(
                             color: AdminTheme.surfaceAlt,
                             borderRadius: BorderRadius.circular(10),
@@ -2702,9 +3222,11 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       const SizedBox(width: 8),
 
                       // Missing Image Indicator
-                      if (item.effectiveImageUrl == null && isRootMainService) ...[
+                      if (item.effectiveImageUrl == null &&
+                          isRootMainService) ...[
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(
                             color: AdminTheme.warningBg,
                             borderRadius: BorderRadius.circular(8),
@@ -2727,7 +3249,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                         label: isRootMainService
                             ? 'Main Service'
                             : isContainerNode
-                                ? (depth <= 1 ? 'Subcategory' : 'Nested Subcategory')
+                                ? (depth <= 1
+                                    ? 'Subcategory'
+                                    : 'Nested Subcategory')
                                 : (item.categoryType == 'bookable_service'
                                     ? 'Bookable'
                                     : (item.categoryType == 'hybrid'
@@ -2742,7 +3266,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       if (leafPriceLabel != null) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
                             color: AdminTheme.successBg,
                             borderRadius: BorderRadius.circular(8),
@@ -2765,7 +3290,8 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                         const AdminBadge(label: 'Archived', status: 'warning'),
                       ] else if (parentIsInactive) ...[
                         const SizedBox(width: 6),
-                        const AdminBadge(label: 'Parent Inactive', status: 'error'),
+                        const AdminBadge(
+                            label: 'Parent Inactive', status: 'error'),
                       ] else if (!item.isActive) ...[
                         const SizedBox(width: 6),
                         const AdminBadge(label: 'Inactive', status: 'error'),
@@ -2782,153 +3308,170 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       TextButton.icon(
                         onPressed: () => _restoreMainService(item),
                         icon: const Icon(Icons.restore_outlined, size: 16),
-                        label: const Text('Restore', style: TextStyle(fontSize: 12)),
-                        style: TextButton.styleFrom(foregroundColor: AdminTheme.success),
+                        label: const Text('Restore',
+                            style: TextStyle(fontSize: 12)),
+                        style: TextButton.styleFrom(
+                            foregroundColor: AdminTheme.success),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete_forever_outlined, size: 20),
+                        icon:
+                            const Icon(Icons.delete_forever_outlined, size: 20),
                         tooltip: 'Permanently Delete Main Service',
                         color: AdminTheme.error,
                         onPressed: () => _showPermanentDeleteDialog(item),
                       ),
                     ] else ...[
-                    // 1. Active / Inactive Toggle Switch
-                    IconButton(
-                      icon: Icon(
-                        parentIsInactive
-                            ? Icons.toggle_off
-                            : (item.isActive ? Icons.toggle_on : Icons.toggle_off),
-                        size: 26,
-                        color: parentIsInactive
-                            ? AdminTheme.textMuted
-                            : (item.isActive ? AdminTheme.success : AdminTheme.textMuted),
-                      ),
-                      tooltip: parentIsInactive
-                          ? 'Parent category is inactive. Activate parent first.'
-                          : (item.isActive ? 'Active (Click to Deactivate)' : 'Inactive (Click to Activate)'),
-                      onPressed: () {
-                        if (parentIsInactive) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Cannot activate: Parent category is inactive. Please activate the parent first.'),
-                              backgroundColor: AdminTheme.warning,
-                              duration: Duration(seconds: 3),
-                            ),
-                          );
-                          return;
-                        }
-                        _toggleCategoryActive(item);
-                      },
-                    ),
-
-                    // 2. Direct 1-click "+ Add Inside" button on Main Services & Subcategories only (never on leaf services with cost)
-                    if (widget.mode != CatalogSectionMode.mainServices && isContainerNode)
+                      // 1. Active / Inactive Toggle Switch
                       IconButton(
-                        tooltip: 'Add Subcategory or Service inside "${item.name}"',
-                        icon: const Icon(
-                          Icons.add_circle_outline_rounded,
-                          size: 19,
-                          color: AdminTheme.info,
+                        icon: Icon(
+                          parentIsInactive
+                              ? Icons.toggle_off
+                              : (item.isActive
+                                  ? Icons.toggle_on
+                                  : Icons.toggle_off),
+                          size: 26,
+                          color: parentIsInactive
+                              ? AdminTheme.textMuted
+                              : (item.isActive
+                                  ? AdminTheme.success
+                                  : AdminTheme.textMuted),
                         ),
-                        onPressed: () => _showCategoryDialog(
-                          parentId: item.id,
-                          parentName: item.name,
-                          creationIntent: depth == 0
-                              ? _NodeCreationIntent.subcategory
-                              : _NodeCreationIntent.nestedSubcategory,
-                        ),
-                      ),
-
-                    // 3. Rules & Pricing Sliders (🎚️) - Subcategories & Predefined Services
-                    if (!isRootMainService)
-                      IconButton(
-                        icon: const Icon(Icons.tune, size: 18),
-                        tooltip: 'Booking & Pricing Rules',
-                        color: AdminTheme.info,
-                        onPressed: () => _showRulesAndPricingDialog(item),
-                      ),
-
-                    // 4. Modular Components Mapping (🔗) - Individual Predefined Services
-                    if (isLeafService)
-                      IconButton(
-                        icon: const Icon(Icons.account_tree_outlined, size: 18),
-                        tooltip: 'Configure Service Components',
-                        color: AdminTheme.purple,
-                        onPressed: () => _showComponentMappingDialog(item),
-                      ),
-
-                    // 5. Edit Details & Image (✏️)
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      tooltip: 'Edit details & image',
-                      color: AdminTheme.textSecondary,
-                      onPressed: () => _showCategoryDialog(existing: item),
-                    ),
-
-                    // 6. Sort Order Controls (Click badge to jump, or ▲ ▼)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Tooltip(
-                          message: 'Click to set sort position',
-                          child: InkWell(
-                            onTap: () => _showJumpToPositionDialog(item),
-                            borderRadius: BorderRadius.circular(4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AdminTheme.surfaceAlt,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: AdminTheme.border),
+                        tooltip: parentIsInactive
+                            ? 'Parent category is inactive. Activate parent first.'
+                            : (item.isActive
+                                ? 'Active (Click to Deactivate)'
+                                : 'Inactive (Click to Activate)'),
+                        onPressed: () {
+                          if (parentIsInactive) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'Cannot activate: Parent category is inactive. Please activate the parent first.'),
+                                backgroundColor: AdminTheme.warning,
+                                duration: Duration(seconds: 3),
                               ),
-                              child: Text(
-                                '${item.sortOrder}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: AdminTheme.textPrimary,
+                            );
+                            return;
+                          }
+                          _toggleCategoryActive(item);
+                        },
+                      ),
+
+                      // 2. Direct 1-click "+ Add Inside" button on Main Services & Subcategories only (never on leaf services with cost)
+                      if (widget.mode != CatalogSectionMode.mainServices &&
+                          isContainerNode)
+                        IconButton(
+                          tooltip:
+                              'Add Subcategory or Service inside "${item.name}"',
+                          icon: const Icon(
+                            Icons.add_circle_outline_rounded,
+                            size: 19,
+                            color: AdminTheme.info,
+                          ),
+                          onPressed: () => _showCategoryDialog(
+                            parentId: item.id,
+                            parentName: item.name,
+                            creationIntent: depth == 0
+                                ? _NodeCreationIntent.subcategory
+                                : _NodeCreationIntent.nestedSubcategory,
+                          ),
+                        ),
+
+                      // 3. Rules & Pricing Sliders (🎚️) - Subcategories & Predefined Services
+                      if (!isRootMainService)
+                        IconButton(
+                          icon: const Icon(Icons.tune, size: 18),
+                          tooltip: 'Booking & Pricing Rules',
+                          color: AdminTheme.info,
+                          onPressed: () => _showRulesAndPricingDialog(item),
+                        ),
+
+                      // 4. Modular Components Mapping (🔗) - Individual Predefined Services
+                      if (isLeafService)
+                        IconButton(
+                          icon:
+                              const Icon(Icons.account_tree_outlined, size: 18),
+                          tooltip: 'Configure Service Components',
+                          color: AdminTheme.purple,
+                          onPressed: () => _showComponentMappingDialog(item),
+                        ),
+
+                      // 5. Edit Details & Image (✏️)
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        tooltip: 'Edit details & image',
+                        color: AdminTheme.textSecondary,
+                        onPressed: () => _showCategoryDialog(existing: item),
+                      ),
+
+                      // 6. Sort Order Controls (Click badge to jump, or ▲ ▼)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Tooltip(
+                            message: 'Click to set sort position',
+                            child: InkWell(
+                              onTap: () => _showJumpToPositionDialog(item),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AdminTheme.surfaceAlt,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: AdminTheme.border),
+                                ),
+                                child: Text(
+                                  '${item.sortOrder}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AdminTheme.textPrimary,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InkWell(
-                              onTap: () => _updateSortOrder(item, 1),
-                              child: const Icon(Icons.arrow_drop_up, size: 16, color: AdminTheme.textSecondary),
-                            ),
-                            InkWell(
-                              onTap: () => _updateSortOrder(item, -1),
-                              child: const Icon(Icons.arrow_drop_down, size: 16, color: AdminTheme.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InkWell(
+                                onTap: () => _updateSortOrder(item, 1),
+                                child: const Icon(Icons.arrow_drop_up,
+                                    size: 16, color: AdminTheme.textSecondary),
+                              ),
+                              InkWell(
+                                onTap: () => _updateSortOrder(item, -1),
+                                child: const Icon(Icons.arrow_drop_down,
+                                    size: 16, color: AdminTheme.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
 
-                    // 7. Archive & Permanent Delete on Main Services; Delete on child nodes
-                    if (isRootMainService) ...[
-                      IconButton(
-                        icon: const Icon(Icons.archive_outlined, size: 18),
-                        tooltip: 'Archive Main Service',
-                        color: AdminTheme.warning,
-                        onPressed: () => _confirmAndArchiveMainService(item),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_forever_outlined, size: 20),
-                        tooltip: 'Permanently Delete Main Service',
-                        color: AdminTheme.error,
-                        onPressed: () => _showPermanentDeleteDialog(item),
-                      ),
-                    ] else
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        tooltip: 'Delete Category',
-                        color: AdminTheme.error,
-                        onPressed: () => _deleteCategory(item),
-                      ),
+                      // 7. Archive & Permanent Delete on Main Services; Delete on child nodes
+                      if (isRootMainService) ...[
+                        IconButton(
+                          icon: const Icon(Icons.archive_outlined, size: 18),
+                          tooltip: 'Archive Main Service',
+                          color: AdminTheme.warning,
+                          onPressed: () => _confirmAndArchiveMainService(item),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_forever_outlined,
+                              size: 20),
+                          tooltip: 'Permanently Delete Main Service',
+                          color: AdminTheme.error,
+                          onPressed: () => _showPermanentDeleteDialog(item),
+                        ),
+                      ] else
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          tooltip: 'Delete Category',
+                          color: AdminTheme.error,
+                          onPressed: () => _deleteCategory(item),
+                        ),
                     ],
                   ],
                 ),

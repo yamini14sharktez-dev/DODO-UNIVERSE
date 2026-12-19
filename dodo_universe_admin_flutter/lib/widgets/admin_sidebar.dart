@@ -12,6 +12,7 @@ enum AdminModule {
   serviceComponents,
   formBuilder,
   listings,
+  inventory,
   orders,
   requestsQuotes,
   paymentsCommission,
@@ -60,19 +61,33 @@ class AdminSidebar extends StatelessWidget {
     final menuItems = [
       _Item(AdminModule.dashboard, 'Dashboard', Icons.dashboard_outlined),
       _Item(AdminModule.people, 'People Management', Icons.people_outline),
-      _Item(AdminModule.vendorApplications, 'Vendor Applications', Icons.verified_user_outlined),
+      _Item(AdminModule.vendorApplications, 'Vendor Applications',
+          Icons.verified_user_outlined),
       _Item(AdminModule.services, 'Services', Icons.layers_outlined),
-      _Item(AdminModule.promotionalBanners, 'Promotional Banners', Icons.view_carousel_outlined),
-      _Item(AdminModule.homeSections, 'Home Service Sections', Icons.dashboard_customize_outlined),
-      _Item(AdminModule.serviceComponents, 'Service Components', Icons.extension_outlined),
-      _Item(AdminModule.formBuilder, 'Dynamic Form Builder', Icons.dynamic_form_outlined),
-      _Item(AdminModule.listings, 'Products & Listings', Icons.inventory_2_outlined),
-      _Item(AdminModule.orders, 'Bookings & Orders', Icons.shopping_bag_outlined),
-      _Item(AdminModule.requestsQuotes, 'Requests & Quotations', Icons.request_quote_outlined),
-      _Item(AdminModule.paymentsCommission, 'Payments & Commission', Icons.payments_outlined),
-      _Item(AdminModule.notifications, 'Notifications', Icons.notifications_none_outlined),
+      _Item(AdminModule.promotionalBanners, 'Promotional Banners',
+          Icons.view_carousel_outlined),
+      _Item(AdminModule.homeSections, 'Home Service Sections',
+          Icons.dashboard_customize_outlined),
+      _Item(AdminModule.serviceComponents, 'Service Components',
+          Icons.extension_outlined),
+      _Item(AdminModule.formBuilder, 'Dynamic Form Builder',
+          Icons.dynamic_form_outlined),
+      _Item(AdminModule.listings, 'Products & Listings',
+          Icons.inventory_2_outlined),
+      _Item(
+          AdminModule.inventory, 'Inventory Monitor', Icons.warehouse_outlined),
+      _Item(
+          AdminModule.orders, 'Bookings & Orders', Icons.shopping_bag_outlined),
+      _Item(AdminModule.requestsQuotes, 'Requests & Quotations',
+          Icons.request_quote_outlined),
+      _Item(AdminModule.paymentsCommission, 'Payments & Commission',
+          Icons.payments_outlined),
+      _Item(AdminModule.notifications, 'Notifications',
+          Icons.notifications_none_outlined),
       _Item(AdminModule.reviewsReports, 'Reviews & Reports', Icons.star_border),
-      _Item(AdminModule.adminManagement, 'Admin Management', Icons.admin_panel_settings_outlined, superOnly: true),
+      _Item(AdminModule.adminManagement, 'Admin Management',
+          Icons.admin_panel_settings_outlined,
+          superOnly: true),
       _Item(AdminModule.auditLogs, 'Audit Logs', Icons.history),
       _Item(AdminModule.settings, 'Settings', Icons.tune),
     ];
@@ -177,7 +192,8 @@ class AdminSidebar extends StatelessWidget {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        tileColor: isSelected ? AdminTheme.black : AdminTheme.white,
+                        tileColor:
+                            isSelected ? AdminTheme.black : AdminTheme.white,
                         leading: Icon(
                           item.icon,
                           size: 18,
@@ -189,7 +205,8 @@ class AdminSidebar extends StatelessWidget {
                           item.label,
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
                             color: isSelected
                                 ? AdminTheme.white
                                 : AdminTheme.textPrimary,
@@ -206,7 +223,8 @@ class AdminSidebar extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   color: isSelected
                                       ? AdminTheme.white
-                                      : (item.module == AdminModule.notifications
+                                      : (item.module ==
+                                              AdminModule.notifications
                                           ? AdminTheme.error
                                           : AdminTheme.warning),
                                   borderRadius: BorderRadius.circular(999),

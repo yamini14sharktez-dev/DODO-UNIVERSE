@@ -19,7 +19,9 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveText = message ?? description ?? 'There is currently no platform data available in this section.';
+    final effectiveText = message ??
+        description ??
+        'There is currently no platform data available in this section.';
 
     return Center(
       child: Padding(
