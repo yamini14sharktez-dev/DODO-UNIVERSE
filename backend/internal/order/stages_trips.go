@@ -131,13 +131,10 @@ func (s *orderService) CompleteOrderStage(ctx context.Context, actorID uuid.UUID
 		if err := s.store.Packages().UpdateOrderStageStatus(ctx, stages[targetIdx+1].ID, models.StageStatusActive, nil, nil); err != nil {
 			return nil, fmt.Errorf("failed to activate next stage %s: %w", stages[targetIdx+1].ID, err)
 		}
-	} else if targetIdx+1 == len(stages) {
-		// All stages completed -> update order to completed
-		order, _, gerr := s.store.Orders().GetOrder(ctx, orderID)
-		if gerr != nil {
-			return nil, fmt.Errorf("failed to load order %s to finalize completion: %w", orderID, gerr)
-		}
-		if order != nil && order.Status != "completed" {
+	}
+
+	if order, _, gerr := s.store.Orders().GetOrder(ctx, orderID); gerr == nil && order != nil {
+		if targetIdx+1 == len(stages) && order.Status != "completed" {
 			normalizedActorType := strings.ToLower(strings.TrimSpace(actorRole))
 			switch normalizedActorType {
 			case "customer", "vendor", "admin", "system", "driver":
@@ -148,9 +145,45 @@ func (s *orderService) CompleteOrderStage(ctx context.Context, actorID uuid.UUID
 				return nil, fmt.Errorf("failed to mark order %s completed: %w", orderID, terr)
 			}
 		}
+		stageName := targetStage.StageName
+		if stageName == "" {
+			stageName = targetStage.StageKey
+		}
+		msg := fmt.Sprintf("Order #%s update: %s completed.", orderID.String()[:8], stageName)
+		if req != nil && len(req.Metadata) > 0 {
+			var parts []string
+			for k, v := range req.Metadata {
+				if val := strings.TrimSpace(fmt.Sprintf("%v", v)); val != "" {
+					parts = append(parts, fmt.Sprintf("%s: %s", strings.ReplaceAll(k, "_", " "), val))
+				}
+			}
+			if len(parts) > 0 {
+				msg = fmt.Sprintf("%s (%s)", msg, strings.Join(parts, " • "))
+			}
+		}
+		s.notifyCustomerOrderEvent(ctx, order, "order_stage_updated", fmt.Sprintf("%s Completed", stageName), msg)
 	}
 
 	return targetStage, nil
+}
+
+func (s *orderService) notifyCustomerOrderEvent(ctx context.Context, order *models.AdminOrder, notifType, title, message string) {
+	if s.store == nil || s.store.Vendor() == nil || order == nil || order.CustomerID == uuid.Nil {
+		return
+	}
+	if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+		ID:               uuid.New(),
+		UserID:           order.CustomerID,
+		NotificationType: notifType,
+		Title:            title,
+		Message:          message,
+		Category:         "customer",
+		ActionType:       "order_tracking",
+		Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "customer"),
+		CreatedAt:        time.Now().UTC(),
+	}); nerr != nil {
+		log.Printf("order: failed to notify customer for order %s: %v", order.ID, nerr)
+	}
 }
 
 // -------------------------------------------------------------
@@ -233,12 +266,19 @@ func (s *orderService) CreateFulfillmentTrip(ctx context.Context, vendorID, orde
 		return nil, fmt.Errorf("trip created but failed to load stages for order %s: %w", orderID, serr)
 	}
 	for _, st := range stages {
-		if strings.EqualFold(st.StageKey, "vehicle_assigned") && st.Status == models.StageStatusActive {
+		if (strings.EqualFold(st.StageKey, "vehicle_assigned") || strings.EqualFold(st.StageKey, "DRIVER_ASSIGNED")) &&
+			(st.Status == models.StageStatusActive || st.Status == models.StageStatusPending) {
 			if uerr := s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &vendorID, nil); uerr != nil {
-				return nil, fmt.Errorf("trip created but failed to update vehicle_assigned stage: %w", uerr)
+				return nil, fmt.Errorf("trip created but failed to update driver/vehicle stage: %w", uerr)
 			}
 			break
 		}
+	}
+
+	if strings.TrimSpace(req.DriverName) != "" || strings.TrimSpace(req.VehicleRegistration) != "" {
+		msg := fmt.Sprintf("Trip #%d assigned for order #%s: Driver %s (%s) • Vehicle %s",
+			tripNum, orderID.String()[:8], strings.TrimSpace(req.DriverName), strings.TrimSpace(req.DriverPhone), strings.TrimSpace(req.VehicleRegistration))
+		s.notifyCustomerOrderEvent(ctx, order, "trip_assigned", "Driver & Vehicle Assigned", msg)
 	}
 
 	return trip, nil
@@ -297,6 +337,10 @@ func (s *orderService) DispatchTrip(ctx context.Context, vendorID, tripID uuid.U
 			break
 		}
 	}
+
+	msg := fmt.Sprintf("Trip #%d is out for delivery (Driver: %s %s • Vehicle: %s)",
+		trip.TripNumber, trip.DriverName, trip.DriverPhone, trip.VehicleRegistration)
+	s.notifyCustomerOrderEvent(ctx, order, "trip_dispatched", "Delivery Vehicle Dispatched", msg)
 
 	return trip, nil
 }

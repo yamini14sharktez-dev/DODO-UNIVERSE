@@ -578,7 +578,9 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 				for _, f := range reqFields {
 					applies := false
 					if isCustomerArranged {
-						applies = f.AppliesTo == models.AppliesToWhenCustomerArranges || f.AppliesTo == models.AppliesToAlways
+						applies = f.AppliesTo == models.AppliesToWhenCustomerArranges ||
+							f.AppliesTo == models.AppliesToAlways ||
+							f.AppliesTo == models.AppliesToResponsibleParty
 					} else {
 						applies = f.AppliesTo == models.AppliesToWhenVendorProvides || f.AppliesTo == models.AppliesToAlways
 					}
@@ -891,23 +893,22 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 
 				vlcList, _ := s.resolveEffectiveListingComponents(ctx, it.ListingID, uuid.Nil)
 				componentIDByKey := make(map[string]uuid.UUID, len(vlcList))
+				modeByKey := make(map[string]string, len(vlcList))
 				for _, vlc := range vlcList {
 					if vlc.Component != nil && vlc.ComponentID != uuid.Nil {
-						componentIDByKey[strings.ToLower(strings.TrimSpace(vlc.Component.ComponentKey))] = vlc.ComponentID
+						k := strings.ToLower(strings.TrimSpace(vlc.Component.ComponentKey))
+						componentIDByKey[k] = vlc.ComponentID
+						if vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged {
+							modeByKey[k] = models.ProvisionModeCustomerArranged
+						} else {
+							modeByKey[k] = models.ProvisionModeVendorProvided
+						}
 					}
 				}
 
+				seenCompIDs := make(map[uuid.UUID]bool)
 				for slug, cost := range q.ComponentCosts {
 					slugLower := strings.ToLower(strings.TrimSpace(slug))
-					if strings.Contains(slugLower, "transport") {
-						hasTransport = true
-					}
-					if strings.Contains(slugLower, "unload") {
-						hasUnloading = true
-					}
-					if strings.Contains(slugLower, "load") && !strings.Contains(slugLower, "unload") {
-						hasLoading = true
-					}
 					compID, hasRealComp := componentIDByKey[slugLower]
 					if !hasRealComp {
 						if comp, cerr := s.store.Packages().GetServiceComponentByKey(ctx, slugLower); cerr == nil && comp != nil {
@@ -915,15 +916,32 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 							hasRealComp = true
 						}
 					}
-					if !hasRealComp || compID == uuid.Nil {
+					if !hasRealComp || compID == uuid.Nil || seenCompIDs[compID] {
 						continue
+					}
+					seenCompIDs[compID] = true
+
+					provMode := modeByKey[slugLower]
+					if provMode == "" {
+						provMode = models.ProvisionModeVendorProvided
+					}
+					if provMode == models.ProvisionModeVendorProvided {
+						if strings.Contains(slugLower, "transport") {
+							hasTransport = true
+						}
+						if strings.Contains(slugLower, "unload") {
+							hasUnloading = true
+						}
+						if strings.Contains(slugLower, "load") && !strings.Contains(slugLower, "unload") {
+							hasLoading = true
+						}
 					}
 					selComps = append(selComps, &models.OrderSelectedComponent{
 						ID:             uuid.New(),
 						OrderID:        subOrderID,
 						ComponentID:    compID,
 						ComponentKey:   slug,
-						ProvisionMode:  models.ProvisionModeVendorProvided,
+						ProvisionMode:  provMode,
 						UnitPrice:      cost,
 						TotalPrice:     cost,
 						CustomerInputs: inputsJSON,
@@ -931,7 +949,9 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 				}
 
 				for _, vlc := range vlcList {
-					if vlc.ProvisionMode == models.ProvisionModeCustomerArranged && vlc.Component != nil && vlc.ComponentID != uuid.Nil {
+					if (vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged) &&
+						vlc.Component != nil && vlc.ComponentID != uuid.Nil && !seenCompIDs[vlc.ComponentID] {
+						seenCompIDs[vlc.ComponentID] = true
 						selComps = append(selComps, &models.OrderSelectedComponent{
 							ID:             uuid.New(),
 							OrderID:        subOrderID,

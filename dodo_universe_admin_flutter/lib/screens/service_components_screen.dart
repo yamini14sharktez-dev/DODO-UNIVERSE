@@ -833,6 +833,17 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                   badgeFg = AdminTheme.warning;
                                   badgeBorder = AdminTheme.warningBorder;
                                   badgeLabel = 'WHEN CUSTOMER ARRANGES';
+                                } else if (appliesTo == 'RESPONSIBLE_PARTY') {
+                                  badgeBg = AdminTheme.pine50;
+                                  badgeFg = AdminTheme.pine700;
+                                  badgeBorder = AdminTheme.pine700;
+                                  badgeLabel =
+                                      'RESPONSIBLE PARTY (CUSTOMER / VENDOR)';
+                                } else if (appliesTo == 'RESPONSIBLE_PARTY') {
+                                  badgeBg = AdminTheme.pine50;
+                                  badgeFg = AdminTheme.pine700;
+                                  badgeBorder = AdminTheme.pine700;
+                                  badgeLabel = 'RESPONSIBLE PARTY (CUSTOMER / VENDOR)';
                                 }
 
                                 return ListTile(
@@ -1019,7 +1030,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
     const validApplies = [
       'ALWAYS',
       'WHEN_VENDOR_PROVIDES',
-      'WHEN_CUSTOMER_ARRANGES'
+      'WHEN_CUSTOMER_ARRANGES',
+      'RESPONSIBLE_PARTY',
     ];
     if (!validApplies.contains(appliesTo)) appliesTo = 'ALWAYS';
 
@@ -1127,9 +1139,17 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       DropdownMenuItem(
                           value: 'WHEN_VENDOR_PROVIDES',
                           child: Text('WHEN_VENDOR_PROVIDES')),
+                  DropdownMenuItem(
+                      value: 'WHEN_CUSTOMER_ARRANGES',
+                      child: Text('WHEN_CUSTOMER_ARRANGES')),
+                  DropdownMenuItem(
+                      value: 'RESPONSIBLE_PARTY',
+                      child: Text(
+                          'RESPONSIBLE_PARTY (Customer or Vendor fills)')),
                       DropdownMenuItem(
-                          value: 'WHEN_CUSTOMER_ARRANGES',
-                          child: Text('WHEN_CUSTOMER_ARRANGES')),
+                          value: 'RESPONSIBLE_PARTY',
+                          child: Text(
+                              'RESPONSIBLE_PARTY (Customer or Vendor fills)')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => appliesTo = val);

@@ -420,6 +420,7 @@ type PackageRepository interface {
 	// Order Selected Components
 	SaveOrderSelectedComponents(ctx context.Context, orderID uuid.UUID, components []*models.OrderSelectedComponent) error
 	ListOrderSelectedComponents(ctx context.Context, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
+	UpdateOrderComponentFulfillment(ctx context.Context, orderID, componentID uuid.UUID, details json.RawMessage, submittedBy uuid.UUID) (*models.OrderSelectedComponent, error)
 
 	// Order Dynamic Stages
 	CreateOrderStageInstances(ctx context.Context, stages []*models.OrderStageInstance) error

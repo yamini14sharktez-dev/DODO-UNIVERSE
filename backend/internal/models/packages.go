@@ -85,6 +85,7 @@ const (
 	AppliesToWhenVendorProvides   = "WHEN_VENDOR_PROVIDES"
 	AppliesToWhenCustomerArranges = "WHEN_CUSTOMER_ARRANGES"
 	AppliesToAlways               = "ALWAYS"
+	AppliesToResponsibleParty     = "RESPONSIBLE_PARTY"
 )
 
 // PriceControl constants for ServiceComponentMapping
@@ -195,15 +196,24 @@ type MasterOrder struct {
 
 // OrderSelectedComponent stores customer component choices and dynamic inputs for an order.
 type OrderSelectedComponent struct {
-	ID             uuid.UUID       `json:"id"`
-	OrderID        uuid.UUID       `json:"order_id"`
-	ComponentID    uuid.UUID       `json:"component_id"`
-	ComponentKey   string          `json:"component_key"`
-	ProvisionMode  string          `json:"provision_mode"` // VENDOR_PROVIDED, CUSTOMER_ARRANGED, NOT_APPLICABLE
-	UnitPrice      float64         `json:"unit_price"`
-	TotalPrice     float64         `json:"total_price"`
-	CustomerInputs json.RawMessage `json:"customer_inputs"`
-	CreatedAt      time.Time       `json:"created_at"`
+	ID                           uuid.UUID                    `json:"id"`
+	OrderID                      uuid.UUID                    `json:"order_id"`
+	ComponentID                  uuid.UUID                    `json:"component_id"`
+	ComponentKey                 string                       `json:"component_key"`
+	DisplayName                  string                       `json:"display_name,omitempty"`
+	ProvisionMode                string                       `json:"provision_mode"` // VENDOR_PROVIDED, CUSTOMER_ARRANGED, NOT_APPLICABLE
+	UnitPrice                    float64                      `json:"unit_price"`
+	TotalPrice                   float64                      `json:"total_price"`
+	CustomerInputs               json.RawMessage              `json:"customer_inputs"`
+	VendorFulfillmentDetails     json.RawMessage              `json:"vendor_fulfillment_details"`
+	VendorFulfillmentSubmittedAt *time.Time                   `json:"vendor_fulfillment_submitted_at,omitempty"`
+	VendorFulfillmentSubmittedBy *uuid.UUID                   `json:"vendor_fulfillment_submitted_by,omitempty"`
+	RequirementFields            []*ComponentRequirementField `json:"requirement_fields,omitempty"`
+	CreatedAt                    time.Time                    `json:"created_at"`
+}
+
+type UpdateOrderComponentFulfillmentRequest struct {
+	Details map[string]interface{} `json:"details"`
 }
 
 // OrderStageInstance represents a dynamic lifecycle stage generated for an order.

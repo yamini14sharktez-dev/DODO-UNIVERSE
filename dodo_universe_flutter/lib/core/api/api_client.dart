@@ -1249,6 +1249,14 @@ class ApiClient {
     return await get('/api/v1/orders/$orderId/components');
   }
 
+  Future<dynamic> updateOrderComponentFulfillment(
+      String orderId, String componentId, Map<String, dynamic> details) async {
+    return await post(
+      '/api/v1/orders/$orderId/components/$componentId/fulfillment',
+      body: {'details': details},
+    );
+  }
+
   Future<dynamic> getOrderHistory(String orderId) async {
     return await get('/api/v1/orders/$orderId/history');
   }

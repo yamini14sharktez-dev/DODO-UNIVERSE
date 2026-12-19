@@ -5,6 +5,7 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
+import 'widgets/order_component_fulfillment_card.dart';
 
 class OrderDynamicTrackingScreen extends StatefulWidget {
   final Map<String, dynamic> order;
@@ -27,6 +28,7 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
 
   List<dynamic> _stages = [];
   List<dynamic> _trips = [];
+  List<dynamic> _components = [];
   List<dynamic> _additionalRequests = [];
   Map<String, dynamic>? _orderDetails;
   bool _isDeciding = false;
@@ -73,6 +75,9 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
         setState(() {
           _stages = results[0] is List ? results[0] as List : [];
           _trips = results[1] is List ? results[1] as List : [];
+          if (results[2] is Map && results[2]['components'] is List) {
+            _components = results[2]['components'] as List;
+          }
           if (results[2] is Map && results[2]['order'] is Map) {
             _orderDetails = results[2]['order'] as Map<String, dynamic>;
           } else if (results[2] is Map) {
@@ -474,6 +479,19 @@ class _OrderDynamicTrackingScreenState extends State<OrderDynamicTrackingScreen>
                         // Dynamic Lifecycle Stages Stepper
                         _buildDynamicStagesTimeline(),
                         const SizedBox(height: 24),
+
+                        // Component Fulfillment Details & Arrangements
+                        if (_components.isNotEmpty) ...[
+                          OrderComponentFulfillmentSection(
+                            orderId: _orderId,
+                            components: _components,
+                            isVendorView: (order['vendor_id']?.toString() ??
+                                    '') ==
+                                (GoAuthService.instance.currentUser?.id ?? ''),
+                            onUpdated: () => _loadTrackingData(),
+                          ),
+                          const SizedBox(height: 24),
+                        ],
 
                         // Multi-Trip Fulfillment Consignments
                         _buildTripsSection(),

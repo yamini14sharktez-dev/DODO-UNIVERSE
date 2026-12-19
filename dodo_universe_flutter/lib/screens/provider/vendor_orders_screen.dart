@@ -9,6 +9,7 @@ import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../orders/order_dynamic_tracking_screen.dart';
 import '../orders/order_view_helpers.dart';
+import '../orders/widgets/order_component_fulfillment_card.dart';
 
 class VendorOrdersScreen extends StatefulWidget {
   final bool isEmbedded;
@@ -1182,73 +1183,13 @@ class _VendorOrderDetailModalState extends State<_VendorOrderDetailModal> {
                           Icons.tune, 'Service Components & Responsibilities'),
                       const SizedBox(height: 8),
                       if (components.isNotEmpty)
-                        ...components.map((c) {
-                          final cMap = c as Map<String, dynamic>;
-                          final name = cMap['component_name'] ??
-                              cMap['component_key'] ??
-                              'Component';
-                          final mode =
-                              cMap['provision_mode'] ?? 'vendor_provided';
-                          final isSelf = mode == 'customer_arranged';
-                          final fee =
-                              (cMap['charge_amount'] as num?)?.toDouble() ??
-                                  0.0;
-
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: isSelf ? AppTheme.white : AppTheme.white,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                  color:
-                                      isSelf ? AppTheme.black : AppTheme.black),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                        isSelf
-                                            ? Icons.person_pin_circle_outlined
-                                            : Icons.check_circle_outline,
-                                        size: 16,
-                                        color: isSelf
-                                            ? AppTheme.black
-                                            : AppTheme.black),
-                                    const SizedBox(width: 8),
-                                    Text(name,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13)),
-                                  ],
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    isSelf
-                                        ? 'Customer Arranged (₹0)'
-                                        : 'Provided by You (₹${fee.toStringAsFixed(2)})',
-                                    style: TextStyle(
-                                      color: isSelf
-                                          ? AppTheme.black
-                                          : AppTheme.black,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        })
+                        OrderComponentFulfillmentSection(
+                          orderId: orderId,
+                          components: components,
+                          isVendorView: true,
+                          apiClient: _api,
+                          onUpdated: () => _loadFullDetails(),
+                        )
                       else
                         const Text('Standard direct fulfillment.',
                             style: TextStyle(

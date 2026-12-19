@@ -720,8 +720,9 @@ func (r *pgPackageRepo) SaveOrderSelectedComponents(ctx context.Context, orderID
 	now := time.Now().UTC()
 	query := `
 		INSERT INTO public.order_selected_components (
-			id, order_id, component_id, component_key, provision_mode, unit_price, total_price, customer_inputs, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			id, order_id, component_id, component_key, provision_mode, unit_price, total_price,
+			customer_inputs, vendor_fulfillment_details, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
 	for _, c := range components {
 		if c.ID == uuid.Nil {
@@ -733,12 +734,16 @@ func (r *pgPackageRepo) SaveOrderSelectedComponents(ctx context.Context, orderID
 		if len(inputs) == 0 {
 			inputs = []byte("{}")
 		}
+		vDetails := c.VendorFulfillmentDetails
+		if len(vDetails) == 0 {
+			vDetails = []byte("{}")
+		}
 		pm := c.ProvisionMode
 		if pm == "" {
 			pm = "VENDOR_PROVIDED"
 		}
 		if _, err := r.q().ExecContext(ctx, query,
-			c.ID, orderID, c.ComponentID, c.ComponentKey, pm, c.UnitPrice, c.TotalPrice, inputs, c.CreatedAt,
+			c.ID, orderID, c.ComponentID, c.ComponentKey, pm, c.UnitPrice, c.TotalPrice, inputs, vDetails, c.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -748,7 +753,10 @@ func (r *pgPackageRepo) SaveOrderSelectedComponents(ctx context.Context, orderID
 
 func (r *pgPackageRepo) ListOrderSelectedComponents(ctx context.Context, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error) {
 	query := `
-		SELECT id, order_id, component_id, component_key, COALESCE(provision_mode, 'VENDOR_PROVIDED'), unit_price, total_price, customer_inputs, created_at
+		SELECT id, order_id, component_id, component_key, COALESCE(provision_mode, 'VENDOR_PROVIDED'),
+		       unit_price, total_price, COALESCE(customer_inputs, '{}'::jsonb),
+		       COALESCE(vendor_fulfillment_details, '{}'::jsonb), vendor_fulfillment_submitted_at,
+		       vendor_fulfillment_submitted_by, created_at
 		FROM public.order_selected_components
 		WHERE order_id = $1
 		ORDER BY created_at ASC
@@ -764,13 +772,47 @@ func (r *pgPackageRepo) ListOrderSelectedComponents(ctx context.Context, orderID
 		c := &models.OrderSelectedComponent{}
 		if err := rows.Scan(
 			&c.ID, &c.OrderID, &c.ComponentID, &c.ComponentKey, &c.ProvisionMode,
-			&c.UnitPrice, &c.TotalPrice, &c.CustomerInputs, &c.CreatedAt,
+			&c.UnitPrice, &c.TotalPrice, &c.CustomerInputs,
+			&c.VendorFulfillmentDetails, &c.VendorFulfillmentSubmittedAt,
+			&c.VendorFulfillmentSubmittedBy, &c.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
 		res = append(res, c)
 	}
 	return res, rows.Err()
+}
+
+func (r *pgPackageRepo) UpdateOrderComponentFulfillment(ctx context.Context, orderID, componentID uuid.UUID, details json.RawMessage, submittedBy uuid.UUID) (*models.OrderSelectedComponent, error) {
+	if len(details) == 0 {
+		details = []byte("{}")
+	}
+	now := time.Now().UTC()
+	query := `
+		UPDATE public.order_selected_components
+		SET vendor_fulfillment_details = $1,
+		    vendor_fulfillment_submitted_at = $2,
+		    vendor_fulfillment_submitted_by = $3
+		WHERE order_id = $4 AND component_id = $5
+		RETURNING id, order_id, component_id, component_key, COALESCE(provision_mode, 'VENDOR_PROVIDED'),
+		          unit_price, total_price, COALESCE(customer_inputs, '{}'::jsonb),
+		          COALESCE(vendor_fulfillment_details, '{}'::jsonb), vendor_fulfillment_submitted_at,
+		          vendor_fulfillment_submitted_by, created_at
+	`
+	c := &models.OrderSelectedComponent{}
+	err := r.q().QueryRowContext(ctx, query, details, now, submittedBy, orderID, componentID).Scan(
+		&c.ID, &c.OrderID, &c.ComponentID, &c.ComponentKey, &c.ProvisionMode,
+		&c.UnitPrice, &c.TotalPrice, &c.CustomerInputs,
+		&c.VendorFulfillmentDetails, &c.VendorFulfillmentSubmittedAt,
+		&c.VendorFulfillmentSubmittedBy, &c.CreatedAt,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return c, nil
 }
 
 // 7. Order Dynamic Stages

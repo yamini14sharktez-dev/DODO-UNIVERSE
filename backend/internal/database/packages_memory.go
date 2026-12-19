@@ -425,6 +425,12 @@ func (r *memoryPackageRepo) SaveOrderSelectedComponents(ctx context.Context, ord
 		}
 		c.OrderID = orderID
 		c.CreatedAt = now
+		if len(c.CustomerInputs) == 0 {
+			c.CustomerInputs = json.RawMessage("{}")
+		}
+		if len(c.VendorFulfillmentDetails) == 0 {
+			c.VendorFulfillmentDetails = json.RawMessage("{}")
+		}
 		cp := *c
 		copied[i] = &cp
 	}
@@ -446,6 +452,31 @@ func (r *memoryPackageRepo) ListOrderSelectedComponents(ctx context.Context, ord
 		res[i] = &cp
 	}
 	return res, nil
+}
+
+func (r *memoryPackageRepo) UpdateOrderComponentFulfillment(ctx context.Context, orderID, componentID uuid.UUID, details json.RawMessage, submittedBy uuid.UUID) (*models.OrderSelectedComponent, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	comps, ok := r.selectedComponents[orderID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	now := time.Now().UTC()
+	for i, c := range comps {
+		if c.ComponentID == componentID {
+			if len(details) == 0 {
+				details = json.RawMessage("{}")
+			}
+			comps[i].VendorFulfillmentDetails = append([]byte(nil), details...)
+			comps[i].VendorFulfillmentSubmittedAt = &now
+			sid := submittedBy
+			comps[i].VendorFulfillmentSubmittedBy = &sid
+			cp := *comps[i]
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 // Dynamic Stages
