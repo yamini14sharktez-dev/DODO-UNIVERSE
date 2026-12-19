@@ -151,8 +151,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fakeClient.savedPayloads['our_services']?.length, 1);
-    expect(
-        fakeClient.savedPayloads['our_services']?.first.categoryId, 'cat-bricks');
+    expect(fakeClient.savedPayloads['our_services']?.first.categoryId,
+        'cat-bricks');
 
     // Switch to Popular Services tab and add the same Bricks Main Service.
     await tester.tap(find.text('Popular Services'));

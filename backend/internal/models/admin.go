@@ -70,14 +70,14 @@ type AuditLog struct {
 
 // ServiceCategory represents a hierarchical service or product category.
 type ServiceCategory struct {
-	ID            uuid.UUID          `json:"id"`
-	ParentID      *uuid.UUID         `json:"parent_id,omitempty"`
-	Name          string             `json:"name"`
-	Slug          string             `json:"slug"`
-	Description   string             `json:"description,omitempty"`
-	IconURL       string             `json:"icon_url,omitempty"`
-	IsActive      bool               `json:"is_active"`
-	SortOrder     int                `json:"sort_order"`
+	ID                    uuid.UUID          `json:"id"`
+	ParentID              *uuid.UUID         `json:"parent_id,omitempty"`
+	Name                  string             `json:"name"`
+	Slug                  string             `json:"slug"`
+	Description           string             `json:"description,omitempty"`
+	IconURL               string             `json:"icon_url,omitempty"`
+	IsActive              bool               `json:"is_active"`
+	SortOrder             int                `json:"sort_order"`
 	CategoryType          string             `json:"category_type"`
 	PermittedListingTypes []string           `json:"permitted_listing_types"`
 	AllowListings         bool               `json:"allow_listings"`
@@ -92,23 +92,23 @@ type ServiceCategory struct {
 }
 
 type CategoryDeleteImpact struct {
-	CategoryID           uuid.UUID `json:"category_id"`
-	CategoryName         string    `json:"category_name"`
-	SubcategoriesCount   int       `json:"subcategories_count"`
-	PredefinedCount      int       `json:"predefined_services_count"`
-	ComponentMappings    int       `json:"component_mappings_count"`
-	FormDefinitions      int       `json:"form_definitions_count"`
-	PricingCommission    int       `json:"pricing_commission_count"`
-	VendorListingsCount  int       `json:"vendor_listings_count"`
-	VendorAppsCount      int       `json:"vendor_applications_count"`
-	SuggestionsCount     int       `json:"suggestions_count"`
-	QuotationReqCount    int       `json:"quotation_requests_count"`
-	DisputeTicketsCount  int       `json:"dispute_tickets_count"`
-	OrdersCount          int       `json:"orders_count"`
-	BookingsCount        int       `json:"bookings_count"`
-	PaymentRecordsCount  int       `json:"payment_records_count"`
-	HasBusinessRecords   bool      `json:"has_business_records"`
-	DeletionMode         string    `json:"deletion_mode"` // "physical" or "soft_delete"
+	CategoryID          uuid.UUID `json:"category_id"`
+	CategoryName        string    `json:"category_name"`
+	SubcategoriesCount  int       `json:"subcategories_count"`
+	PredefinedCount     int       `json:"predefined_services_count"`
+	ComponentMappings   int       `json:"component_mappings_count"`
+	FormDefinitions     int       `json:"form_definitions_count"`
+	PricingCommission   int       `json:"pricing_commission_count"`
+	VendorListingsCount int       `json:"vendor_listings_count"`
+	VendorAppsCount     int       `json:"vendor_applications_count"`
+	SuggestionsCount    int       `json:"suggestions_count"`
+	QuotationReqCount   int       `json:"quotation_requests_count"`
+	DisputeTicketsCount int       `json:"dispute_tickets_count"`
+	OrdersCount         int       `json:"orders_count"`
+	BookingsCount       int       `json:"bookings_count"`
+	PaymentRecordsCount int       `json:"payment_records_count"`
+	HasBusinessRecords  bool      `json:"has_business_records"`
+	DeletionMode        string    `json:"deletion_mode"` // "physical" or "soft_delete"
 }
 
 type PermanentDeleteCategoryRequest struct {
@@ -191,37 +191,37 @@ type VendorApplication struct {
 
 // GlobalVendorRegistration represents Stage 1 verified vendor legal & business identity.
 type GlobalVendorRegistration struct {
-	ID                 uuid.UUID       `json:"id"`
-	UserID             uuid.UUID       `json:"user_id"`
-	UserFullName       string          `json:"user_full_name,omitempty"`
-	UserPhone          string          `json:"user_phone,omitempty"`
-	UserEmail          string          `json:"user_email,omitempty"`
-	LegalName          string          `json:"legal_name"`
-	BusinessName       string          `json:"business_name"`
-	BusinessType       string          `json:"business_type"`
-	BusinessAddress    json.RawMessage `json:"business_address"`
-	OperatingLocations []string        `json:"operating_locations"`
-	ContactPhone       string          `json:"contact_phone"`
-	ContactEmail       string          `json:"contact_email,omitempty"`
-	PANNumber          string          `json:"pan_number,omitempty"`
-	GSTNumber          string          `json:"gst_number,omitempty"`
-	AadhaarLast4       string          `json:"aadhaar_last4,omitempty"`
-	Documents          json.RawMessage `json:"documents"`
-	FormData           json.RawMessage `json:"form_data,omitempty"`
-	FormVersion        int             `json:"form_version,omitempty"`
-	Status             string          `json:"status"` // draft, legacy_pending_review, submitted, under_review, additional_info_required, approved, rejected, suspended, correction_requested, correction_submitted, reverification_required
-	RejectionReason    string          `json:"rejection_reason,omitempty"`
-	ReviewNotes        string          `json:"review_notes,omitempty"`
-	ReviewedBy         *uuid.UUID      `json:"reviewed_by,omitempty"`
-	ReviewedAt         *time.Time      `json:"reviewed_at,omitempty"`
-	SubmittedAt        *time.Time      `json:"submitted_at,omitempty"`
-	SuspendedAt        *time.Time      `json:"suspended_at,omitempty"`
-	UnsuspendedAt      *time.Time      `json:"unsuspended_at,omitempty"`
-	ReverifiedAt       *time.Time      `json:"reverified_at,omitempty"`
-	CorrectionNotes    string          `json:"correction_notes,omitempty"`
-	LastApprovedFormVersion int        `json:"last_approved_form_version,omitempty"`
-	CreatedAt          time.Time       `json:"created_at"`
-	UpdatedAt          time.Time       `json:"updated_at"`
+	ID                      uuid.UUID       `json:"id"`
+	UserID                  uuid.UUID       `json:"user_id"`
+	UserFullName            string          `json:"user_full_name,omitempty"`
+	UserPhone               string          `json:"user_phone,omitempty"`
+	UserEmail               string          `json:"user_email,omitempty"`
+	LegalName               string          `json:"legal_name"`
+	BusinessName            string          `json:"business_name"`
+	BusinessType            string          `json:"business_type"`
+	BusinessAddress         json.RawMessage `json:"business_address"`
+	OperatingLocations      []string        `json:"operating_locations"`
+	ContactPhone            string          `json:"contact_phone"`
+	ContactEmail            string          `json:"contact_email,omitempty"`
+	PANNumber               string          `json:"pan_number,omitempty"`
+	GSTNumber               string          `json:"gst_number,omitempty"`
+	AadhaarLast4            string          `json:"aadhaar_last4,omitempty"`
+	Documents               json.RawMessage `json:"documents"`
+	FormData                json.RawMessage `json:"form_data,omitempty"`
+	FormVersion             int             `json:"form_version,omitempty"`
+	Status                  string          `json:"status"` // draft, legacy_pending_review, submitted, under_review, additional_info_required, approved, rejected, suspended, correction_requested, correction_submitted, reverification_required
+	RejectionReason         string          `json:"rejection_reason,omitempty"`
+	ReviewNotes             string          `json:"review_notes,omitempty"`
+	ReviewedBy              *uuid.UUID      `json:"reviewed_by,omitempty"`
+	ReviewedAt              *time.Time      `json:"reviewed_at,omitempty"`
+	SubmittedAt             *time.Time      `json:"submitted_at,omitempty"`
+	SuspendedAt             *time.Time      `json:"suspended_at,omitempty"`
+	UnsuspendedAt           *time.Time      `json:"unsuspended_at,omitempty"`
+	ReverifiedAt            *time.Time      `json:"reverified_at,omitempty"`
+	CorrectionNotes         string          `json:"correction_notes,omitempty"`
+	LastApprovedFormVersion int             `json:"last_approved_form_version,omitempty"`
+	CreatedAt               time.Time       `json:"created_at"`
+	UpdatedAt               time.Time       `json:"updated_at"`
 }
 
 // GlobalVendorRegistrationHistory tracks all status transitions, rejections, suspensions, edits, and resubmissions.
@@ -340,45 +340,50 @@ type ProductListing struct {
 	VendorCategoryID   *uuid.UUID      `json:"vendor_category_id,omitempty"`
 	VendorCategoryName string          `json:"vendor_category_name,omitempty"`
 	VendorCategoryPath string          `json:"vendor_category_path,omitempty"`
-	Title             string          `json:"title"`
-	Description       string          `json:"description,omitempty"`
-	ListingType       string          `json:"listing_type"`
-	UnitPrice         float64         `json:"unit_price"`
-	RegularPrice      float64         `json:"regular_price"`
-	DiscountType      string          `json:"discount_type"` // none, percentage, fixed
-	DiscountValue     float64         `json:"discount_value"`
-	FinalPrice        float64         `json:"final_price"`
-	PricingUnit       string          `json:"pricing_unit"`
-	MinOrderQuantity  float64         `json:"min_order_quantity"`
-	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
-	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
-	AvailableStock    *float64        `json:"available_stock,omitempty"`
-	HasTransportation bool            `json:"has_transportation"`
-	TransportationFee float64         `json:"transportation_fee"`
-	IsActive          bool            `json:"is_active"`
-	ApprovalStatus    string          `json:"approval_status"`
-	ReviewNotes       string          `json:"review_notes,omitempty"`
-	ServiceRules      json.RawMessage `json:"service_rules,omitempty"`
-	Images            []string        `json:"images"`
-	DeletedAt         *time.Time      `json:"deleted_at,omitempty"`
-	CreatedAt         time.Time       `json:"created_at"`
-	UpdatedAt         time.Time       `json:"updated_at"`
+	Title              string          `json:"title"`
+	Description        string          `json:"description,omitempty"`
+	ListingType        string          `json:"listing_type"`
+	UnitPrice          float64         `json:"unit_price"`
+	RegularPrice       float64         `json:"regular_price"`
+	DiscountType       string          `json:"discount_type"` // none, percentage, fixed
+	DiscountValue      float64         `json:"discount_value"`
+	FinalPrice         float64         `json:"final_price"`
+	PricingUnit        string          `json:"pricing_unit"`
+	MinOrderQuantity   float64         `json:"min_order_quantity"`
+	MaxOrderQuantity   *float64        `json:"max_order_quantity,omitempty"`
+	MinOrderValue      *float64        `json:"min_order_value,omitempty"`
+	AvailableStock     *float64        `json:"available_stock,omitempty"`
+	StockTrackingMode  string          `json:"stock_tracking_mode,omitempty"`
+	ReservedStock      float64         `json:"reserved_stock,omitempty"`
+	LowStockThreshold  *float64        `json:"low_stock_threshold,omitempty"`
+	QuantityStep       float64         `json:"quantity_step,omitempty"`
+	StockVersion       int             `json:"stock_version,omitempty"`
+	HasTransportation  bool            `json:"has_transportation"`
+	TransportationFee  float64         `json:"transportation_fee"`
+	IsActive           bool            `json:"is_active"`
+	ApprovalStatus     string          `json:"approval_status"`
+	ReviewNotes        string          `json:"review_notes,omitempty"`
+	ServiceRules       json.RawMessage `json:"service_rules,omitempty"`
+	Images             []string        `json:"images"`
+	DeletedAt          *time.Time      `json:"deleted_at,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 // CustomerAddress represents a customer's saved physical delivery location.
 type CustomerAddress struct {
-	ID          uuid.UUID  `json:"id"`
-	UserID      uuid.UUID  `json:"user_id"`
-	Label       string     `json:"label"`
-	FullAddress string     `json:"full_address"`
-	Landmark    string     `json:"landmark,omitempty"`
-	City        string     `json:"city"`
-	PostalCode  string     `json:"postal_code"`
-	Latitude    *float64   `json:"latitude,omitempty"`
-	Longitude   *float64   `json:"longitude,omitempty"`
-	IsDefault   bool       `json:"is_default"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID          uuid.UUID `json:"id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Label       string    `json:"label"`
+	FullAddress string    `json:"full_address"`
+	Landmark    string    `json:"landmark,omitempty"`
+	City        string    `json:"city"`
+	PostalCode  string    `json:"postal_code"`
+	Latitude    *float64  `json:"latitude,omitempty"`
+	Longitude   *float64  `json:"longitude,omitempty"`
+	IsDefault   bool      `json:"is_default"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // ListingUpdateRequest represents a vendor's requested price change or listing detail update.
@@ -454,8 +459,8 @@ type OrderStatusHistory struct {
 
 // AdminOrder represents an order viewed from the administrator perspective.
 type AdminOrder struct {
-	ID                uuid.UUID       `json:"id"`
-	OrderType         string          `json:"order_type"` // product_order, service_booking, hybrid
+	ID                    uuid.UUID       `json:"id"`
+	OrderType             string          `json:"order_type"` // product_order, service_booking, hybrid
 	CustomerID            uuid.UUID       `json:"customer_id"`
 	CustomerName          string          `json:"customer_name,omitempty"`
 	CustomerPhone         string          `json:"customer_phone,omitempty"`
@@ -483,6 +488,10 @@ type AdminOrder struct {
 	MasterOrderID         *uuid.UUID      `json:"master_order_id,omitempty"`
 	ConfigurationSnapshot json.RawMessage `json:"configuration_snapshot,omitempty"`
 	FulfillmentType       string          `json:"fulfillment_type,omitempty"`
+	StockState            string          `json:"stock_state,omitempty"`
+	PaymentExpiresAt      *time.Time      `json:"payment_expires_at,omitempty"`
+	VendorResponseDueAt   *time.Time      `json:"vendor_response_due_at,omitempty"`
+	IdempotencyKey        string          `json:"idempotency_key,omitempty"`
 	CreatedAt             time.Time       `json:"created_at"`
 	UpdatedAt             time.Time       `json:"updated_at"`
 }

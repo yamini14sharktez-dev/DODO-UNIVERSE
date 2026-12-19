@@ -131,6 +131,7 @@ void main() {
                 'unit_price': 12,
                 'pricing_unit': 'piece',
                 'min_order_quantity': 100,
+                'available_stock': 5000,
               },
               onOrderPlaced: () {},
             ),

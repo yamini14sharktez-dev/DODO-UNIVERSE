@@ -2157,8 +2157,9 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     );
   }
 
-  /// Opens a quick stock update popup so vendors can adjust Available Stock
-  /// anytime without re-submitting an approved item for Admin review.
+  /// Opens an atomic Stock Management popup (Adjust +/- delta or Set Exact,
+  /// tracking mode, low-stock threshold, and audit ledger viewer) with
+  /// optimistic stock_version protection so live order deductions are never overwritten.
   Future<void> _showQuickStockDialog(Map<String, dynamic> listing) async {
     final messenger = ScaffoldMessenger.of(context);
     final listingId = listing['id']?.toString() ?? '';
@@ -2166,61 +2167,221 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
         ? listing['pricing_unit'].toString().trim()
         : 'piece';
     final currentStock = (listing['available_stock'] as num?)?.toDouble();
+    final reservedStock =
+        (listing['reserved_stock'] as num?)?.toDouble() ?? 0.0;
+    final stockVersion = (listing['stock_version'] as num?)?.toInt();
+    final effLowThresh =
+        (listing['effective_low_stock_threshold'] as num?)?.toDouble();
+    String trackingMode =
+        listing['stock_tracking_mode']?.toString().trim().isNotEmpty == true
+            ? listing['stock_tracking_mode'].toString()
+            : 'tracked';
+    String adjustMode = 'delta'; // 'delta' (+/-) or 'set_available'
+
     final stockCtrl = TextEditingController(
-      text: currentStock != null ? currentStock.toStringAsFixed(0) : '',
+      text: adjustMode == 'delta'
+          ? ''
+          : (currentStock != null ? currentStock.toStringAsFixed(0) : ''),
     );
+    final threshCtrl = TextEditingController(
+      text: listing['low_stock_threshold'] != null
+          ? listing['low_stock_threshold'].toString()
+          : '',
+    );
+    final reasonCtrl = TextEditingController();
     bool isSaving = false;
     String? dialogError;
+
+    String fmtNum(double v) =>
+        v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
 
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text('Update Stock: ${listing['title']}'),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Manage Stock: ${listing['title']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _showStockLedgerSheet(listing),
+                icon: const Icon(Icons.history_rounded, size: 16),
+                label: const Text('History'),
+              ),
+            ],
+          ),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (dialogError != null)
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                        color: AppTheme.errorBg,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppTheme.errorBorder)),
-                    child: Text(dialogError!,
-                        style: const TextStyle(
-                            color: AppTheme.errorRed, fontSize: 12)),
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (dialogError != null)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                          color: AppTheme.errorBg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppTheme.errorBorder)),
+                      child: Text(dialogError!,
+                          style: const TextStyle(
+                              color: AppTheme.errorRed, fontSize: 12)),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          currentStock != null
+                              ? 'Available: ${fmtNum(currentStock)} $unit'
+                              : 'Stock: Not Set',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          'Reserved in Orders: ${fmtNum(reservedStock)} $unit',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      if (effLowThresh != null && effLowThresh > 0)
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            'Low Alert: ≤ ${fmtNum(effLowThresh)} $unit',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                    ],
                   ),
-                Text(
-                  currentStock != null
-                      ? 'Current stock: ${currentStock.toStringAsFixed(0)} $unit'
-                      : 'No stock limit set yet.',
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppTheme.textSecondary),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: stockCtrl,
-                  autofocus: true,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'Available Stock ($unit) *',
-                    hintText: 'e.g. 5000',
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: trackingMode,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tracking Mode',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'tracked',
+                          child: Text('Tracked Stock',
+                              overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(
+                          value: 'unlimited',
+                          child: Text('Unlimited (Made to Order)',
+                              overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) =>
+                        setDialogState(() => trackingMode = v ?? 'tracked'),
                   ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Saves immediately — no Admin re-approval needed.',
-                  style:
-                      TextStyle(fontSize: 11.5, color: AppTheme.successGreen),
-                ),
-              ],
+                  if (trackingMode == 'tracked') ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'delta',
+                            label: Text('Adjust (+/-)',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                          ButtonSegment(
+                            value: 'set_available',
+                            label: Text('Set Exact',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                        selected: {adjustMode},
+                        onSelectionChanged: (s) {
+                          final next = s.first;
+                          setDialogState(() {
+                            adjustMode = next;
+                            dialogError = null;
+                            stockCtrl.text = next == 'delta'
+                                ? ''
+                                : (currentStock != null
+                                    ? fmtNum(currentStock)
+                                    : '');
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: stockCtrl,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true, signed: true),
+                      decoration: InputDecoration(
+                        labelText: adjustMode == 'delta'
+                            ? 'Add (+) or Deduct (-) ($unit)'
+                            : 'New Available Stock ($unit)',
+                        hintText: adjustMode == 'delta'
+                            ? 'e.g. +500 or -100'
+                            : 'e.g. 5000',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    if (adjustMode == 'delta') ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        children: [-100, -10, 10, 100, 500].map((d) {
+                          return ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(d > 0 ? '+$d' : '$d'),
+                            onPressed: () {
+                              final cur =
+                                  double.tryParse(stockCtrl.text.trim()) ?? 0;
+                              stockCtrl.text = fmtNum(cur + d);
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: threshCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Low-Stock Threshold (Optional)',
+                      hintText: 'Leave blank for smart default, 0 to mute',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason (Optional)',
+                      hintText: 'e.g. New kiln batch arrived',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Delta (+/-) updates apply atomically so concurrent customer orders are never overwritten.',
+                    style:
+                        TextStyle(fontSize: 11.5, color: AppTheme.successGreen),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -2236,26 +2397,69 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               onPressed: isSaving
                   ? null
                   : () async {
-                      final parsed = double.tryParse(stockCtrl.text.trim());
-                      if (parsed == null || parsed < 0) {
-                        setDialogState(() => dialogError =
-                            'Please enter a valid stock count (0 or more).');
-                        return;
+                      final rawStock = stockCtrl.text.trim();
+                      final threshStr = threshCtrl.text.trim();
+                      double? parsedThresh;
+                      if (threshStr.isNotEmpty) {
+                        parsedThresh = double.tryParse(threshStr);
+                        if (parsedThresh == null || parsedThresh < 0) {
+                          setDialogState(() => dialogError =
+                              'Low-stock threshold must be 0 or greater.');
+                          return;
+                        }
                       }
+
+                      final payload = <String, dynamic>{
+                        'stock_tracking_mode': trackingMode,
+                        if (stockVersion != null &&
+                            adjustMode == 'set_available')
+                          'expected_version': stockVersion,
+                        if (reasonCtrl.text.trim().isNotEmpty)
+                          'reason': reasonCtrl.text.trim(),
+                        if (parsedThresh != null)
+                          'low_stock_threshold': parsedThresh
+                        else if (listing['low_stock_threshold'] != null)
+                          'clear_low_stock_threshold': true,
+                      };
+
+                      if (trackingMode != 'tracked') {
+                        payload['mode'] = 'config_only';
+                      } else if (rawStock.isEmpty) {
+                        if (parsedThresh != null ||
+                            listing['low_stock_threshold'] != null ||
+                            trackingMode != listing['stock_tracking_mode']) {
+                          payload['mode'] = 'config_only';
+                        } else {
+                          setDialogState(() => dialogError =
+                              'Enter a stock quantity or threshold change.');
+                          return;
+                        }
+                      } else {
+                        final parsed = double.tryParse(rawStock);
+                        if (parsed == null) {
+                          setDialogState(() =>
+                              dialogError = 'Enter a valid numeric quantity.');
+                          return;
+                        }
+                        if (adjustMode == 'set_available' && parsed < 0) {
+                          setDialogState(() => dialogError =
+                              'Available stock cannot be negative.');
+                          return;
+                        }
+                        payload['mode'] = adjustMode;
+                        if (adjustMode == 'delta') {
+                          payload['delta'] = parsed;
+                        } else {
+                          payload['available_stock'] = parsed;
+                        }
+                      }
+
                       setDialogState(() {
                         isSaving = true;
                         dialogError = null;
                       });
                       try {
-                        await _api.updateVendorListing(listingId, {
-                          'available_stock': parsed,
-                          'has_transportation':
-                              listing['has_transportation'] == true,
-                          'transportation_fee':
-                              (listing['transportation_fee'] as num?)
-                                      ?.toDouble() ??
-                                  0.0,
-                        });
+                        await _api.adjustVendorListingStock(listingId, payload);
                         DataSyncService.instance.invalidate(const [
                           SyncTopic.vendorListings,
                           SyncTopic.vendorOverview,
@@ -2263,9 +2467,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                         ]);
                         if (ctx.mounted) Navigator.pop(ctx);
                         messenger.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                                'Stock updated to ${parsed.toStringAsFixed(0)} $unit!'),
+                          const SnackBar(
+                            content: Text('Inventory updated cleanly!'),
                             backgroundColor: AppTheme.successGreen,
                           ),
                         );
@@ -2285,9 +2488,171 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white),
                     )
-                  : const Text('Save Stock'),
+                  : const Text('Save Inventory'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showStockLedgerSheet(Map<String, dynamic> listing) async {
+    final listingId = listing['id']?.toString() ?? '';
+    final unit = listing['pricing_unit']?.toString() ?? 'unit';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 560),
+          child: FutureBuilder<dynamic>(
+            future: _api.getVendorListingStockLedger(listingId),
+            builder: (context, snap) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Stock History: ${listing['title']}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15.5,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: snap.connectionState == ConnectionState.waiting
+                        ? const Center(child: CircularProgressIndicator())
+                        : snap.hasError
+                            ? Center(
+                                child: Text(
+                                  'Failed to load stock history: ${snap.error}',
+                                  style: const TextStyle(
+                                      color: AppTheme.errorRed, fontSize: 13),
+                                ),
+                              )
+                            : () {
+                                final raw = snap.data;
+                                final entries = (raw is Map &&
+                                        raw['entries'] is List)
+                                    ? (raw['entries'] as List)
+                                        .whereType<Map>()
+                                        .map(
+                                            (e) => Map<String, dynamic>.from(e))
+                                        .toList()
+                                    : <Map<String, dynamic>>[];
+                                if (entries.isEmpty) {
+                                  return const Center(
+                                    child: Text(
+                                      'No stock movements recorded yet.',
+                                      style: TextStyle(
+                                          color: AppTheme.textSecondary),
+                                    ),
+                                  );
+                                }
+                                return ListView.separated(
+                                  padding: const EdgeInsets.all(14),
+                                  itemCount: entries.length,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 16),
+                                  itemBuilder: (_, i) {
+                                    final e = entries[i];
+                                    final eventType =
+                                        (e['event_type'] ?? '').toString();
+                                    final delta = (e['available_delta'] as num?)
+                                            ?.toDouble() ??
+                                        0.0;
+                                    final afterAvail =
+                                        (e['available_after'] as num?)
+                                            ?.toDouble();
+                                    final reason =
+                                        (e['reason'] ?? '').toString();
+                                    final createdAt =
+                                        (e['created_at'] ?? '').toString();
+                                    final sign = delta > 0 ? '+' : '';
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                eventType
+                                                    .replaceAll('_', ' ')
+                                                    .toUpperCase(),
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                              if (reason.isNotEmpty)
+                                                Text(
+                                                  reason,
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      color: AppTheme
+                                                          .textSecondary),
+                                                ),
+                                              if (createdAt.isNotEmpty)
+                                                Text(
+                                                  createdAt,
+                                                  style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      color:
+                                                          AppTheme.textMuted),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              '$sign${delta.toStringAsFixed(0)} $unit',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                color: delta >= 0
+                                                    ? AppTheme.successGreen
+                                                    : AppTheme.errorRed,
+                                              ),
+                                            ),
+                                            if (afterAvail != null)
+                                              Text(
+                                                'Bal: ${afterAvail.toStringAsFixed(0)}',
+                                                style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color:
+                                                        AppTheme.textSecondary),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                );
+                              }(),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -4473,7 +4838,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final moq = item['min_order_quantity'] ?? 1;
     final approval = item['approval_status']?.toString() ?? 'pending';
     final lType = item['listing_type']?.toString() ?? 'direct_order';
-    final isProduct = lType == 'direct_order' || lType == 'product_only';
+    final isProduct = lType == 'direct_order' ||
+        lType == 'product_only' ||
+        lType == 'product_installation';
+    final isRental = lType == 'rental';
     final isEnquiry = lType == 'direct_enquiry' || lType == 'custom_quote';
     final isBookableOrHybrid = lType == 'appointment_booking' ||
         lType == 'bookable_service' ||
@@ -4575,9 +4943,19 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     }
 
     final metaParts = <String>[];
-    if (isProduct) {
+    if (isProduct || isRental) {
+      final tMode = item['stock_tracking_mode']?.toString() ?? 'tracked';
+      final reserved = (item['reserved_stock'] as num?)?.toDouble() ?? 0;
       metaParts.add('MOQ: $moq');
-      metaParts.add('Stock: ${stock != null ? '$stock' : 'Unlimited'}');
+      if (tMode == 'unlimited') {
+        metaParts.add('Stock: Unlimited');
+      } else if (stock == null) {
+        metaParts.add('Stock: Not Set');
+      } else {
+        metaParts.add(reserved > 0
+            ? 'Stock: $stock (Res: ${reserved.toStringAsFixed(0)})'
+            : 'Stock: $stock');
+      }
       if (hasTrans) metaParts.add('Delivery: ₹${transFee ?? 0}');
     } else if (isEnquiry) {
       if (rules['service_area']?.toString().trim().isNotEmpty == true) {
@@ -4923,13 +5301,20 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       color: AppTheme.infoBlue,
                       onPressed: () => _showDirectEditListingDialog(item),
                     ),
-                    if (!isEnquiry)
+                    if (!isEnquiry) ...[
                       compactAction(
                         icon: Icons.inventory_2_outlined,
                         label: 'Stock',
                         color: AppTheme.primaryGreenDark,
                         onPressed: () => _showQuickStockDialog(item),
                       ),
+                      compactAction(
+                        icon: Icons.history_rounded,
+                        label: 'Ledger',
+                        color: AppTheme.textSecondary,
+                        onPressed: () => _showStockLedgerSheet(item),
+                      ),
+                    ],
                     compactAction(
                       icon: Icons.photo_library_outlined,
                       label: 'Images',

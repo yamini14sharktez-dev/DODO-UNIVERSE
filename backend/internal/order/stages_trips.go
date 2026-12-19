@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"dodo-universe-backend/internal/middleware"
 	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/pkg/response"
+
 	"github.com/google/uuid"
 )
 
@@ -89,7 +91,10 @@ func (s *orderService) CompleteOrderStage(ctx context.Context, actorID uuid.UUID
 	// If stage requires OTP verification (e.g. delivery_verification)
 	if strings.Contains(strings.ToLower(stageKey), "delivery") || strings.Contains(strings.ToLower(stageKey), "verification") {
 		if req != nil && req.VerificationPin != "" {
-			trips, _ := s.store.Packages().ListFulfillmentTrips(ctx, orderID)
+			trips, terr := s.store.Packages().ListFulfillmentTrips(ctx, orderID)
+			if terr != nil {
+				return nil, fmt.Errorf("failed to load fulfillment trips for PIN verification: %w", terr)
+			}
 			validPin := false
 			enteredHash := hashPIN(req.VerificationPin)
 			for _, tr := range trips {
@@ -123,12 +128,25 @@ func (s *orderService) CompleteOrderStage(ctx context.Context, actorID uuid.UUID
 
 	// Automatically advance next stage to ACTIVE if pending
 	if targetIdx+1 < len(stages) && stages[targetIdx+1].Status == models.StageStatusPending {
-		_ = s.store.Packages().UpdateOrderStageStatus(ctx, stages[targetIdx+1].ID, models.StageStatusActive, nil, nil)
+		if err := s.store.Packages().UpdateOrderStageStatus(ctx, stages[targetIdx+1].ID, models.StageStatusActive, nil, nil); err != nil {
+			return nil, fmt.Errorf("failed to activate next stage %s: %w", stages[targetIdx+1].ID, err)
+		}
 	} else if targetIdx+1 == len(stages) {
 		// All stages completed -> update order to completed
-		order, _, _ := s.store.Orders().GetOrder(ctx, orderID)
+		order, _, gerr := s.store.Orders().GetOrder(ctx, orderID)
+		if gerr != nil {
+			return nil, fmt.Errorf("failed to load order %s to finalize completion: %w", orderID, gerr)
+		}
 		if order != nil && order.Status != "completed" {
-			_ = s.store.Orders().TransitionOrderStatus(ctx, orderID, order.Status, "completed", actorRole, &actorID, "All fulfillment stages completed")
+			normalizedActorType := strings.ToLower(strings.TrimSpace(actorRole))
+			switch normalizedActorType {
+			case "customer", "vendor", "admin", "system", "driver":
+			default:
+				normalizedActorType = "system"
+			}
+			if terr := s.store.Orders().TransitionOrderStatus(ctx, orderID, order.Status, "completed", normalizedActorType, &actorID, "All fulfillment stages completed"); terr != nil {
+				return nil, fmt.Errorf("failed to mark order %s completed: %w", orderID, terr)
+			}
 		}
 	}
 
@@ -210,10 +228,15 @@ func (s *orderService) CreateFulfillmentTrip(ctx context.Context, vendorID, orde
 	}
 
 	// Advance vehicle assigned stage if present
-	stages, _ := s.store.Packages().ListOrderStageInstances(ctx, orderID)
+	stages, serr := s.store.Packages().ListOrderStageInstances(ctx, orderID)
+	if serr != nil {
+		return nil, fmt.Errorf("trip created but failed to load stages for order %s: %w", orderID, serr)
+	}
 	for _, st := range stages {
 		if strings.EqualFold(st.StageKey, "vehicle_assigned") && st.Status == models.StageStatusActive {
-			_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &vendorID, nil)
+			if uerr := s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &vendorID, nil); uerr != nil {
+				return nil, fmt.Errorf("trip created but failed to update vehicle_assigned stage: %w", uerr)
+			}
 			break
 		}
 	}
@@ -262,10 +285,15 @@ func (s *orderService) DispatchTrip(ctx context.Context, vendorID, tripID uuid.U
 	trip.DepartedAt = &now
 
 	// Advance in_transit stage
-	stages, _ := s.store.Packages().ListOrderStageInstances(ctx, trip.OrderID)
+	stages, serr := s.store.Packages().ListOrderStageInstances(ctx, trip.OrderID)
+	if serr != nil {
+		return nil, fmt.Errorf("trip dispatched but failed to load stages for order %s: %w", trip.OrderID, serr)
+	}
 	for _, st := range stages {
 		if strings.EqualFold(st.StageKey, "in_transit") {
-			_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, &vendorID, nil)
+			if uerr := s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusActive, &vendorID, nil); uerr != nil {
+				return nil, fmt.Errorf("trip dispatched but failed to activate in_transit stage: %w", uerr)
+			}
 			break
 		}
 	}
@@ -316,17 +344,27 @@ func (s *orderService) VerifyTripDelivery(ctx context.Context, actorID, tripID u
 
 	if allDelivered {
 		// Advance delivery stages
-		stages, _ := s.store.Packages().ListOrderStageInstances(ctx, trip.OrderID)
+		stages, serr := s.store.Packages().ListOrderStageInstances(ctx, trip.OrderID)
+		if serr != nil {
+			return nil, fmt.Errorf("trip delivered but failed to load stages for order %s: %w", trip.OrderID, serr)
+		}
 		for _, st := range stages {
 			if strings.EqualFold(st.StageKey, "delivery_verification") || strings.EqualFold(st.StageKey, "handover_confirmed") {
-				_ = s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil)
+				if uerr := s.store.Packages().UpdateOrderStageStatus(ctx, st.ID, models.StageStatusCompleted, &actorID, nil); uerr != nil {
+					return nil, fmt.Errorf("trip delivered but failed to complete stage %s: %w", st.StageKey, uerr)
+				}
 			}
 		}
 
 		// Transition overall order status
-		order, _, _ := s.store.Orders().GetOrder(ctx, trip.OrderID)
+		order, _, gerr := s.store.Orders().GetOrder(ctx, trip.OrderID)
+		if gerr != nil {
+			return nil, fmt.Errorf("trip delivered but failed to load order %s: %w", trip.OrderID, gerr)
+		}
 		if order != nil && order.Status != "completed" {
-			_ = s.store.Orders().TransitionOrderStatus(ctx, trip.OrderID, order.Status, "completed", "DRIVER", &actorID, "All consignments delivered and verified")
+			if terr := s.store.Orders().TransitionOrderStatus(ctx, trip.OrderID, order.Status, "completed", "driver", &actorID, "All consignments delivered and verified"); terr != nil {
+				return nil, fmt.Errorf("trip delivered but failed to complete order %s: %w", trip.OrderID, terr)
+			}
 		}
 	}
 
@@ -520,7 +558,9 @@ func (s *orderService) CreateAdditionalRequest(ctx context.Context, userID, orde
 
 	// If breakdown assistance requested for an active fulfillment trip, put trip on hold
 	if req.TripID != nil && (rType == models.RequestTypeBreakdownAssistance || strings.Contains(strings.ToLower(req.Description), "breakdown")) {
-		_ = s.store.Packages().UpdateFulfillmentTripStatus(ctx, *req.TripID, models.TripStatusOnHold, nil)
+		if uerr := s.store.Packages().UpdateFulfillmentTripStatus(ctx, *req.TripID, models.TripStatusOnHold, nil); uerr != nil {
+			return nil, fmt.Errorf("failed to place trip %s on hold: %w", *req.TripID, uerr)
+		}
 	}
 
 	addReq := &models.OrderAdditionalRequest{
@@ -555,7 +595,7 @@ func (s *orderService) CreateAdditionalRequest(ctx context.Context, userID, orde
 	if len(shortID) > 8 {
 		shortID = shortID[:8]
 	}
-	_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+	if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 		ID:               uuid.New(),
 		UserID:           notifRecipient,
 		NotificationType: "incident_reported",
@@ -565,7 +605,9 @@ func (s *orderService) CreateAdditionalRequest(ctx context.Context, userID, orde
 		ActionType:       "order_tracking",
 		Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, notifCategory),
 		CreatedAt:        time.Now().UTC(),
-	})
+	}); nerr != nil {
+		log.Printf("order: failed to create incident_reported notification for order %s: %v", orderID, nerr)
+	}
 
 	return addReq, nil
 }
@@ -603,7 +645,7 @@ func (s *orderService) ResolveAdditionalRequest(ctx context.Context, actorID, re
 	if req.AdditionalFee > 0 && item.Status != models.RequestStatusCustomerApproved {
 		status = models.RequestStatusPendingCustomerApproval
 		// Notify customer that extra fee requires approval
-		_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+		if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 			ID:               uuid.New(),
 			UserID:           order.CustomerID,
 			NotificationType: "incident_fee_approval",
@@ -613,14 +655,18 @@ func (s *orderService) ResolveAdditionalRequest(ctx context.Context, actorID, re
 			ActionType:       "order_tracking",
 			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "customer"),
 			CreatedAt:        time.Now().UTC(),
-		})
+		}); nerr != nil {
+			log.Printf("order: failed to create incident_fee_approval notification for order %s: %v", order.ID, nerr)
+		}
 	} else if status == models.RequestStatusResolved {
 		// If resolved and linked to trip, resume trip to in transit
 		if item.TripID != nil {
-			_ = s.store.Packages().UpdateFulfillmentTripStatus(ctx, *item.TripID, models.TripStatusInTransit, nil)
+			if uerr := s.store.Packages().UpdateFulfillmentTripStatus(ctx, *item.TripID, models.TripStatusInTransit, nil); uerr != nil {
+				return nil, fmt.Errorf("failed to resume trip %s to in_transit: %w", *item.TripID, uerr)
+			}
 		}
 		// Notify customer that incident is resolved
-		_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+		if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 			ID:               uuid.New(),
 			UserID:           order.CustomerID,
 			NotificationType: "incident_resolved",
@@ -630,7 +676,9 @@ func (s *orderService) ResolveAdditionalRequest(ctx context.Context, actorID, re
 			ActionType:       "order_tracking",
 			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "customer"),
 			CreatedAt:        time.Now().UTC(),
-		})
+		}); nerr != nil {
+			log.Printf("order: failed to create incident_resolved notification for order %s: %v", order.ID, nerr)
+		}
 	}
 
 	err = s.store.Packages().UpdateAdditionalRequestStatus(ctx, reqID, status, resMode, req.AdditionalFee, req.AuxiliaryVendorID)
@@ -678,10 +726,12 @@ func (s *orderService) CustomerIncidentDecision(ctx context.Context, customerID,
 		newStatus = models.RequestStatusCustomerApproved
 		// Resume trip to in transit if it was on hold
 		if item.TripID != nil {
-			_ = s.store.Packages().UpdateFulfillmentTripStatus(ctx, *item.TripID, models.TripStatusInTransit, nil)
+			if uerr := s.store.Packages().UpdateFulfillmentTripStatus(ctx, *item.TripID, models.TripStatusInTransit, nil); uerr != nil {
+				return nil, fmt.Errorf("failed to resume trip %s to in_transit: %w", *item.TripID, uerr)
+			}
 		}
 		// Notify vendor
-		_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+		if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 			ID:               uuid.New(),
 			UserID:           order.VendorID,
 			NotificationType: "incident_fee_approved",
@@ -691,11 +741,13 @@ func (s *orderService) CustomerIncidentDecision(ctx context.Context, customerID,
 			ActionType:       "order_tracking",
 			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "vendor"),
 			CreatedAt:        time.Now().UTC(),
-		})
+		}); nerr != nil {
+			log.Printf("order: failed to create incident_fee_approved notification for order %s: %v", order.ID, nerr)
+		}
 	} else if action == "DECLINE" {
 		newStatus = models.RequestStatusCustomerDeclined
 		// Notify vendor
-		_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+		if nerr := s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
 			ID:               uuid.New(),
 			UserID:           order.VendorID,
 			NotificationType: "incident_fee_declined",
@@ -705,7 +757,9 @@ func (s *orderService) CustomerIncidentDecision(ctx context.Context, customerID,
 			ActionType:       "order_tracking",
 			Metadata:         OrderNotificationMetadata(order.ID, order.MasterOrderID, "vendor"),
 			CreatedAt:        time.Now().UTC(),
-		})
+		}); nerr != nil {
+			log.Printf("order: failed to create incident_fee_declined notification for order %s: %v", order.ID, nerr)
+		}
 	} else {
 		return nil, fmt.Errorf("invalid action '%s': must be APPROVE or DECLINE", req.Action)
 	}

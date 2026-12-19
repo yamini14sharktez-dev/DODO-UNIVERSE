@@ -107,7 +107,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.error_outline, color: AdminTheme.error, size: 16),
+                            const Icon(Icons.error_outline,
+                                color: AdminTheme.error, size: 16),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -166,10 +167,13 @@ class _LoginScreenState extends State<LoginScreen> {
                         prefixIcon: const Icon(Icons.lock_outline, size: 18),
                         suffixIcon: IconButton(
                           icon: Icon(
-                            _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                            _obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
                             size: 18,
                           ),
-                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                          onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
                         ),
                       ),
                       style: const TextStyle(fontSize: 13),
@@ -200,7 +204,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             )
                           : const Text(
                               'Sign In to Admin Console',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                  fontSize: 14, fontWeight: FontWeight.w700),
                             ),
                     ),
                     const SizedBox(height: 24),
@@ -210,11 +215,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(Icons.shield_outlined, size: 14, color: AdminTheme.success),
+                        Icon(Icons.shield_outlined,
+                            size: 14, color: AdminTheme.success),
                         SizedBox(width: 6),
                         Text(
                           'Strict Role-Based Admin Authorization',
-                          style: TextStyle(fontSize: 11, color: AdminTheme.textMuted),
+                          style: TextStyle(
+                              fontSize: 11, color: AdminTheme.textMuted),
                         ),
                       ],
                     ),

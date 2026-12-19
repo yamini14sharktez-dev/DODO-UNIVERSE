@@ -16,6 +16,7 @@ type Config struct {
 	StorageType            string // "postgres", "memory", or "auto"
 	UseMemoryStore         bool
 	JWTSecret              string
+	AdminJWTSecret         string
 	JWTExpiryMinutes       int
 	RefreshExpiryDays      int
 	DevOTP                 string
@@ -76,6 +77,11 @@ func Load() (*Config, error) {
 		jwtSecret = "dodo-universe-dev-insecure-jwt-secret-key-32b!"
 	}
 
+	adminJWTSecret := getEnv("ADMIN_JWT_SECRET", "")
+	if adminJWTSecret == "" {
+		adminJWTSecret = jwtSecret
+	}
+
 	cfg := &Config{
 		Port:                   getEnv("PORT", "8080"),
 		Environment:            env,
@@ -83,6 +89,7 @@ func Load() (*Config, error) {
 		StorageType:            storageType,
 		UseMemoryStore:         useMemory,
 		JWTSecret:              jwtSecret,
+		AdminJWTSecret:         adminJWTSecret,
 		JWTExpiryMinutes:       jwtExpiry,
 		RefreshExpiryDays:      refreshExpiry,
 		DevOTP:                 getEnv("DEV_OTP", "123456"),
@@ -118,6 +125,15 @@ func (c *Config) Validate() error {
 		return errors.New("conflicting database configuration: DATABASE_URL is configured but STORAGE_TYPE is 'memory' or USE_MEMORY_STORE is true")
 	}
 
+	if c.IsStaging() {
+		if c.DatabaseURL == "" {
+			return errors.New("DATABASE_URL is required in staging")
+		}
+		if c.UseMemoryStore || c.StorageType == "memory" {
+			return errors.New("in-memory store cannot be used in staging")
+		}
+	}
+
 	if c.IsProduction() {
 		if c.DatabaseURL == "" {
 			return errors.New("DATABASE_URL is required in production")
@@ -127,6 +143,9 @@ func (c *Config) Validate() error {
 		}
 		if len(c.JWTSecret) < 32 {
 			return fmt.Errorf("JWT_SECRET must be at least 32 characters in production (got %d)", len(c.JWTSecret))
+		}
+		if c.AdminJWTSecret != "" && len(c.AdminJWTSecret) < 32 {
+			return fmt.Errorf("ADMIN_JWT_SECRET must be at least 32 characters in production (got %d)", len(c.AdminJWTSecret))
 		}
 		for _, o := range c.AllowedOrigins {
 			if o == "*" {
@@ -146,6 +165,11 @@ func (c *Config) Validate() error {
 // IsDevelopment returns true if running in development mode.
 func (c *Config) IsDevelopment() bool {
 	return c.Environment == "development" || c.Environment == "dev" || c.Environment == "test"
+}
+
+// IsStaging returns true if running in staging mode.
+func (c *Config) IsStaging() bool {
+	return c.Environment == "staging" || c.Environment == "stage"
 }
 
 // IsProduction returns true if running in production mode.

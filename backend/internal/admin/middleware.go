@@ -14,7 +14,17 @@ type adminContextKey string
 
 const (
 	adminClaimsKey adminContextKey = "admin_claims"
+	adminJWTIssuer                 = "dodo-universe-admin-backend"
 )
+
+func isValidAdminRole(role models.AdminRole) bool {
+	switch role {
+	case models.AdminRoleSuper, models.AdminRoleOperations, models.AdminRoleFinance:
+		return true
+	default:
+		return false
+	}
+}
 
 // Authenticate verifies the Bearer JWT token in the Authorization header against Admin claims.
 func Authenticate(jwtSecret string) func(http.Handler) http.Handler {
@@ -40,10 +50,15 @@ func Authenticate(jwtSecret string) func(http.Handler) http.Handler {
 					return nil, jwt.ErrSignatureInvalid
 				}
 				return []byte(jwtSecret), nil
-			})
+			}, jwt.WithIssuer(adminJWTIssuer))
 
 			if err != nil || !token.Valid {
 				response.Unauthorized(w, "Invalid or expired admin access token")
+				return
+			}
+
+			if claims.Issuer != adminJWTIssuer || !isValidAdminRole(claims.Role) {
+				response.Forbidden(w, "Admin access token required")
 				return
 			}
 

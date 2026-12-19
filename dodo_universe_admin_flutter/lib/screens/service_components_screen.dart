@@ -13,7 +13,8 @@ class ServiceComponentsScreen extends StatefulWidget {
   const ServiceComponentsScreen({super.key});
 
   @override
-  State<ServiceComponentsScreen> createState() => _ServiceComponentsScreenState();
+  State<ServiceComponentsScreen> createState() =>
+      _ServiceComponentsScreenState();
 }
 
 class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
@@ -22,9 +23,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.serviceComponents,
-    AdminSyncTopic.servicesCategories,
-  };
+        AdminSyncTopic.serviceComponents,
+        AdminSyncTopic.servicesCategories,
+      };
 
   @override
   Future<void> onAutoRefresh({required bool silent}) =>
@@ -120,16 +121,21 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('Error: $_error', style: const TextStyle(color: AdminTheme.black)),
+                              Text('Error: $_error',
+                                  style:
+                                      const TextStyle(color: AdminTheme.black)),
                               const SizedBox(height: 12),
-                              ElevatedButton(onPressed: _loadData, child: const Text('Retry')),
+                              ElevatedButton(
+                                  onPressed: _loadData,
+                                  child: const Text('Retry')),
                             ],
                           ),
                         )
                       : _filteredComponents.isEmpty
                           ? const EmptyStateView(
                               title: 'No Service Components Found',
-                              message: 'Create modular service components (Material, Transport, Loading, Unloading, Installation) to link to Main Services.',
+                              message:
+                                  'Create modular service components (Material, Transport, Loading, Unloading, Installation) to link to Main Services.',
                               icon: Icons.extension_outlined,
                             )
                           : _buildComponentsTable(isMobile),
@@ -143,7 +149,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
   Widget _buildHeader(bool isMobile) {
     return AdminResponsiveRowColumn(
       isColumn: isMobile,
-      crossAxisAlignment: isMobile ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment:
+          isMobile ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -169,10 +176,12 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
             backgroundColor: AdminTheme.primary,
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
           icon: const Icon(Icons.add, size: 18),
-          label: const Text('Add Component', style: TextStyle(fontWeight: FontWeight.bold)),
+          label: const Text('Add Component',
+              style: TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
     );
@@ -194,8 +203,10 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               decoration: InputDecoration(
                 hintText: 'Search component by name, slug or description...',
                 prefixIcon: const Icon(Icons.search, size: 20),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 isDense: true,
               ),
               onChanged: (val) => setState(() => _searchQuery = val),
@@ -220,13 +231,27 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
           child: DataTable(
             headingRowColor: MaterialStateProperty.all(AdminTheme.surfaceAlt),
             columns: const [
-              DataColumn(label: Text('Component', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Slug (Key)', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Pricing Type', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Approval Req.', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Sort Order', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Component',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Slug (Key)',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Pricing Type',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Status',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Approval Req.',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Sort Order',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(
+                  label: Text('Actions',
+                      style: TextStyle(fontWeight: FontWeight.bold))),
             ],
             rows: _filteredComponents.map((c) {
               final id = c['id']?.toString() ?? '';
@@ -245,11 +270,14 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(name,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
                         if (desc.isNotEmpty)
                           Text(
                             desc,
-                            style: TextStyle(color: AdminTheme.textSecondary, fontSize: 11),
+                            style: TextStyle(
+                                color: AdminTheme.textSecondary, fontSize: 11),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -258,15 +286,19 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   ),
                   DataCell(
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: AdminTheme.white,
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Text(key, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                      child: Text(key,
+                          style: const TextStyle(
+                              fontFamily: 'monospace', fontSize: 12)),
                     ),
                   ),
-                  DataCell(AdminBadge(label: _formatPricingType(pricingType), status: 'info')),
+                  DataCell(AdminBadge(
+                      label: _formatPricingType(pricingType), status: 'info')),
                   DataCell(
                     AdminBadge(
                       label: isActive ? 'Active' : 'Disabled',
@@ -274,7 +306,12 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     ),
                   ),
                   DataCell(
-                    Text(reqApproval ? 'Yes (Docs Req.)' : 'No', style: TextStyle(fontSize: 13, color: reqApproval ? AdminTheme.black : AdminTheme.black)),
+                    Text(reqApproval ? 'Yes (Docs Req.)' : 'No',
+                        style: TextStyle(
+                            fontSize: 13,
+                            color: reqApproval
+                                ? AdminTheme.black
+                                : AdminTheme.black)),
                   ),
                   DataCell(Text(sortOrder)),
                   DataCell(
@@ -287,17 +324,20 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           onPressed: () => _showComponentDialog(component: c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.dynamic_form_outlined, size: 18, color: AdminTheme.info),
+                          icon: const Icon(Icons.dynamic_form_outlined,
+                              size: 18, color: AdminTheme.info),
                           tooltip: 'Dynamic Requirement Fields',
                           onPressed: () => _showRequirementsDialog(c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.link, size: 18, color: AdminTheme.purple),
+                          icon: const Icon(Icons.link,
+                              size: 18, color: AdminTheme.purple),
                           tooltip: 'Map to Main Services',
                           onPressed: () => _showServiceMappingDialog(c),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18, color: AdminTheme.error),
+                          icon: const Icon(Icons.delete_outline,
+                              size: 18, color: AdminTheme.error),
                           tooltip: 'Delete / Archive Component',
                           onPressed: () => _confirmDeleteComponent(c),
                         ),
@@ -332,11 +372,15 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
 
   void _showComponentDialog({Map<String, dynamic>? component}) {
     final isEdit = component != null;
-    final keyCtrl = TextEditingController(text: component?['component_key'] ?? '');
-    final nameCtrl = TextEditingController(text: component?['display_name'] ?? '');
-    final descCtrl = TextEditingController(text: component?['description'] ?? '');
+    final keyCtrl =
+        TextEditingController(text: component?['component_key'] ?? '');
+    final nameCtrl =
+        TextEditingController(text: component?['display_name'] ?? '');
+    final descCtrl =
+        TextEditingController(text: component?['description'] ?? '');
     final iconCtrl = TextEditingController(text: component?['icon_name'] ?? '');
-    final sortCtrl = TextEditingController(text: (component?['sort_order'] ?? 0).toString());
+    final sortCtrl =
+        TextEditingController(text: (component?['sort_order'] ?? 0).toString());
 
     String pricingType = component?['pricing_type'] ?? 'unit_multiplier';
     bool isActive = component?['is_active'] ?? true;
@@ -349,8 +393,10 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(isEdit ? 'Edit Service Component' : 'Create Service Component'),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+              isEdit ? 'Edit Service Component' : 'Create Service Component'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 500),
             child: SingleChildScrollView(
@@ -361,14 +407,17 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   if (dialogError != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(dialogError!, style: const TextStyle(color: AdminTheme.black, fontSize: 13)),
+                      child: Text(dialogError!,
+                          style: const TextStyle(
+                              color: AdminTheme.black, fontSize: 13)),
                     ),
                   if (!isEdit)
                     TextField(
                       controller: keyCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Component Key / Slug *',
-                        hintText: 'e.g. transportation, unloading, crane_service',
+                        hintText:
+                            'e.g. transportation, unloading, crane_service',
                         isDense: true,
                       ),
                     ),
@@ -387,20 +436,31 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     maxLines: 2,
                     decoration: const InputDecoration(
                       labelText: 'Description',
-                      hintText: 'Explain what this component offers to vendors and customers',
+                      hintText:
+                          'Explain what this component offers to vendors and customers',
                       isDense: true,
                     ),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     value: pricingType,
-                    decoration: const InputDecoration(labelText: 'Pricing Calculation Model', isDense: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Pricing Calculation Model', isDense: true),
                     items: const [
-                      DropdownMenuItem(value: 'unit_multiplier', child: Text('Per Unit Multiplier (Qty x Rate)')),
-                      DropdownMenuItem(value: 'fixed_flat', child: Text('Fixed Flat Rate')),
-                      DropdownMenuItem(value: 'distance_matrix', child: Text('Distance / KM Rate')),
-                      DropdownMenuItem(value: 'tiered_slab', child: Text('Tiered Slabs (Volume Brackets)')),
-                      DropdownMenuItem(value: 'custom_quote', child: Text('Custom Quote / Inspection')),
+                      DropdownMenuItem(
+                          value: 'unit_multiplier',
+                          child: Text('Per Unit Multiplier (Qty x Rate)')),
+                      DropdownMenuItem(
+                          value: 'fixed_flat', child: Text('Fixed Flat Rate')),
+                      DropdownMenuItem(
+                          value: 'distance_matrix',
+                          child: Text('Distance / KM Rate')),
+                      DropdownMenuItem(
+                          value: 'tiered_slab',
+                          child: Text('Tiered Slabs (Volume Brackets)')),
+                      DropdownMenuItem(
+                          value: 'custom_quote',
+                          child: Text('Custom Quote / Inspection')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => pricingType = val);
@@ -412,7 +472,10 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       Expanded(
                         child: TextField(
                           controller: iconCtrl,
-                          decoration: const InputDecoration(labelText: 'Icon Name / Code', hintText: 'local_shipping', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Icon Name / Code',
+                              hintText: 'local_shipping',
+                              isDense: true),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -420,24 +483,32 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         child: TextField(
                           controller: sortCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Sort Order', isDense: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Sort Order', isDense: true),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   SwitchListTile(
-                    title: const Text('Active for Listings', style: TextStyle(fontSize: 14)),
-                    subtitle: const Text('When disabled, vendors cannot offer this component', style: TextStyle(fontSize: 12)),
+                    title: const Text('Active for Listings',
+                        style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                        'When disabled, vendors cannot offer this component',
+                        style: TextStyle(fontSize: 12)),
                     value: isActive,
                     onChanged: (val) => setDialogState(() => isActive = val),
                     contentPadding: EdgeInsets.zero,
                   ),
                   SwitchListTile(
-                    title: const Text('Requires Document Approval', style: TextStyle(fontSize: 14)),
-                    subtitle: const Text('Vendors must upload verified licenses to offer this component', style: TextStyle(fontSize: 12)),
+                    title: const Text('Requires Document Approval',
+                        style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                        'Vendors must upload verified licenses to offer this component',
+                        style: TextStyle(fontSize: 12)),
                     value: requiresApproval,
-                    onChanged: (val) => setDialogState(() => requiresApproval = val),
+                    onChanged: (val) =>
+                        setDialogState(() => requiresApproval = val),
                     contentPadding: EdgeInsets.zero,
                   ),
                 ],
@@ -450,12 +521,16 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.primary, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AdminTheme.primary,
+                  foregroundColor: Colors.white),
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (nameCtrl.text.trim().isEmpty || (!isEdit && keyCtrl.text.trim().isEmpty)) {
-                        setDialogState(() => dialogError = 'Name and key are required');
+                      if (nameCtrl.text.trim().isEmpty ||
+                          (!isEdit && keyCtrl.text.trim().isEmpty)) {
+                        setDialogState(
+                            () => dialogError = 'Name and key are required');
                         return;
                       }
                       setDialogState(() {
@@ -463,9 +538,11 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         dialogError = null;
                       });
                       try {
-                        final sortOrder = int.tryParse(sortCtrl.text.trim()) ?? 0;
+                        final sortOrder =
+                            int.tryParse(sortCtrl.text.trim()) ?? 0;
                         if (isEdit) {
-                          await _client.updateServiceComponent(component['id'], {
+                          await _client
+                              .updateServiceComponent(component['id'], {
                             'display_name': nameCtrl.text.trim(),
                             'description': descCtrl.text.trim(),
                             'icon_name': iconCtrl.text.trim(),
@@ -498,7 +575,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         });
                       }
                     },
-              child: isSaving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(isEdit ? 'Save Changes' : 'Create Component'),
+              child: isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
+                  : Text(isEdit ? 'Save Changes' : 'Create Component'),
             ),
           ],
         ),
@@ -550,7 +633,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
       },
       {
         'field_key': 'responsibility_agreement',
-        'field_label': 'Customer Responsibility: I agree to inspect and assume full transit liability for materials upon loading onto my arranged vehicle',
+        'field_label':
+            'Customer Responsibility: I agree to inspect and assume full transit liability for materials upon loading onto my arranged vehicle',
         'field_type': 'boolean',
         'is_required': true,
         'applies_to': 'WHEN_CUSTOMER_ARRANGES',
@@ -562,7 +646,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
 
     try {
       final existing = await _client.getRequirementFields(compId);
-      final existingKeys = existing.map((f) => f['field_key']?.toString()).toSet();
+      final existingKeys =
+          existing.map((f) => f['field_key']?.toString()).toSet();
 
       for (final f in templateFields) {
         if (!existingKeys.contains(f['field_key'])) {
@@ -605,7 +690,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
           }
 
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -615,12 +701,14 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     Expanded(
                       child: Row(
                         children: [
-                          const Icon(Icons.dynamic_form_outlined, color: AdminTheme.black, size: 22),
+                          const Icon(Icons.dynamic_form_outlined,
+                              color: AdminTheme.black, size: 22),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'Dynamic Form & Responsibility: $compName',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -630,11 +718,15 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AdminTheme.pine700,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
                       ),
                       icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Add Field', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      onPressed: () => _showAddFieldDialog(compId, () => fetchFields(setDialogState)),
+                      label: const Text('Add Field',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold)),
+                      onPressed: () => _showAddFieldDialog(
+                          compId, () => fetchFields(setDialogState)),
                     ),
                   ],
                 ),
@@ -654,10 +746,15 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         foregroundColor: AdminTheme.black,
                         elevation: 0,
                         side: BorderSide(color: AdminTheme.black),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
                       ),
-                      icon: const Icon(Icons.bolt, size: 16, color: AdminTheme.black),
-                      label: const Text('Apply Transport Responsibility Template (5 Fields)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      icon: const Icon(Icons.bolt,
+                          size: 16, color: AdminTheme.black),
+                      label: const Text(
+                          'Apply Transport Responsibility Template (5 Fields)',
+                          style: TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.bold)),
                       onPressed: () async {
                         setDialogState(() => isLoadingFields = true);
                         await _applyTransportTemplate(compId);
@@ -674,7 +771,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               child: isLoadingFields
                   ? const Center(child: CircularProgressIndicator())
                   : fieldError != null
-                      ? Center(child: Text('Error: $fieldError', style: const TextStyle(color: AdminTheme.black)))
+                      ? Center(
+                          child: Text('Error: $fieldError',
+                              style: const TextStyle(color: AdminTheme.black)))
                       : fields.isEmpty
                           ? Center(
                               child: Padding(
@@ -682,18 +781,23 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.list_alt_outlined, size: 48, color: AdminTheme.black),
+                                    const Icon(Icons.list_alt_outlined,
+                                        size: 48, color: AdminTheme.black),
                                     const SizedBox(height: 12),
                                     const Text(
                                       'No dynamic fields defined yet for this component.',
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14),
                                     ),
                                     const SizedBox(height: 6),
                                     const Text(
                                       'Click "Apply Transport Responsibility Template" above to instantly generate Vehicle No, Driver Name, Mobile & Responsibility Agreement, or click "Add Field" to create custom fields.',
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(color: AdminTheme.black, fontSize: 12),
+                                      style: TextStyle(
+                                          color: AdminTheme.black,
+                                          fontSize: 12),
                                     ),
                                   ],
                                 ),
@@ -707,11 +811,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                 final f = fields[idx];
                                 final fId = f['id']?.toString() ?? '';
                                 final fKey = f['field_key'] ?? '';
-                                final fLabel = f['field_label'] ?? f['label'] ?? '';
+                                final fLabel =
+                                    f['field_label'] ?? f['label'] ?? '';
                                 final fType = f['field_type'] ?? 'text';
                                 final isReq = f['is_required'] == true;
 
-                                final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
+                                final appliesTo =
+                                    f['applies_to']?.toString() ?? 'ALWAYS';
                                 Color badgeBg = AdminTheme.infoBg;
                                 Color badgeFg = AdminTheme.info;
                                 Color badgeBorder = AdminTheme.infoBorder;
@@ -721,7 +827,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                   badgeFg = AdminTheme.success;
                                   badgeBorder = AdminTheme.successBorder;
                                   badgeLabel = 'WHEN VENDOR DELIVERS';
-                                } else if (appliesTo == 'WHEN_CUSTOMER_ARRANGES') {
+                                } else if (appliesTo ==
+                                    'WHEN_CUSTOMER_ARRANGES') {
                                   badgeBg = AdminTheme.warningBg;
                                   badgeFg = AdminTheme.warning;
                                   badgeBorder = AdminTheme.warningBorder;
@@ -732,16 +839,27 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                   dense: true,
                                   title: Row(
                                     children: [
-                                      Expanded(child: Text(fLabel, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                                      Expanded(
+                                          child: Text(fLabel,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 13))),
                                       const SizedBox(width: 8),
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: badgeBg,
-                                          borderRadius: BorderRadius.circular(4),
-                                          border: Border.all(color: badgeBorder),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                          border:
+                                              Border.all(color: badgeBorder),
                                         ),
-                                        child: Text(badgeLabel, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: badgeFg)),
+                                        child: Text(badgeLabel,
+                                            style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                                color: badgeFg)),
                                       ),
                                     ],
                                   ),
@@ -754,39 +872,59 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                     children: [
                                       if (idx > 0)
                                         IconButton(
-                                          icon: const Icon(Icons.arrow_upward, size: 16, color: AdminTheme.black),
+                                          icon: const Icon(Icons.arrow_upward,
+                                              size: 16,
+                                              color: AdminTheme.black),
                                           tooltip: 'Move Up',
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(),
                                           onPressed: () async {
-                                            final reordered = List<Map<String, dynamic>>.from(fields);
-                                            final moved = reordered.removeAt(idx);
+                                            final reordered =
+                                                List<Map<String, dynamic>>.from(
+                                                    fields);
+                                            final moved =
+                                                reordered.removeAt(idx);
                                             reordered.insert(idx - 1, moved);
-                                            final ids = reordered.map((e) => e['id'].toString()).toList();
-                                            await _client.reorderRequirementFields(compId, ids);
+                                            final ids = reordered
+                                                .map((e) => e['id'].toString())
+                                                .toList();
+                                            await _client
+                                                .reorderRequirementFields(
+                                                    compId, ids);
                                             fetchFields(setDialogState);
                                           },
                                         ),
                                       if (idx < fields.length - 1) ...[
                                         const SizedBox(width: 4),
                                         IconButton(
-                                          icon: const Icon(Icons.arrow_downward, size: 16, color: AdminTheme.black),
+                                          icon: const Icon(Icons.arrow_downward,
+                                              size: 16,
+                                              color: AdminTheme.black),
                                           tooltip: 'Move Down',
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(),
                                           onPressed: () async {
-                                            final reordered = List<Map<String, dynamic>>.from(fields);
-                                            final moved = reordered.removeAt(idx);
+                                            final reordered =
+                                                List<Map<String, dynamic>>.from(
+                                                    fields);
+                                            final moved =
+                                                reordered.removeAt(idx);
                                             reordered.insert(idx + 1, moved);
-                                            final ids = reordered.map((e) => e['id'].toString()).toList();
-                                            await _client.reorderRequirementFields(compId, ids);
+                                            final ids = reordered
+                                                .map((e) => e['id'].toString())
+                                                .toList();
+                                            await _client
+                                                .reorderRequirementFields(
+                                                    compId, ids);
                                             fetchFields(setDialogState);
                                           },
                                         ),
                                       ],
                                       const SizedBox(width: 6),
                                       IconButton(
-                                        icon: const Icon(Icons.edit_outlined, size: 18, color: AdminTheme.primary),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 18,
+                                            color: AdminTheme.primary),
                                         tooltip: 'Edit Field',
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(),
@@ -799,12 +937,14 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                       ),
                                       const SizedBox(width: 6),
                                       IconButton(
-                                        icon: const Icon(Icons.delete_outline, size: 18, color: AdminTheme.black),
+                                        icon: const Icon(Icons.delete_outline,
+                                            size: 18, color: AdminTheme.black),
                                         tooltip: 'Delete Field',
                                         padding: EdgeInsets.zero,
                                         constraints: const BoxConstraints(),
                                         onPressed: () async {
-                                          await _client.deleteRequirementField(fId);
+                                          await _client
+                                              .deleteRequirementField(fId);
                                           fetchFields(setDialogState);
                                         },
                                       ),
@@ -815,7 +955,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                             ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close')),
             ],
           );
         },
@@ -831,30 +973,54 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
   }) {
     final isEdit = existingField != null;
     final fieldId = existingField?['id']?.toString() ?? '';
-    final keyCtrl = TextEditingController(text: existingField?['field_key']?.toString() ?? '');
-    final labelCtrl = TextEditingController(text: existingField?['field_label']?.toString() ?? '');
-    final placeholderCtrl = TextEditingController(text: existingField?['placeholder']?.toString() ?? '');
-    final helpTextCtrl = TextEditingController(text: existingField?['help_text']?.toString() ?? '');
-    final sortCtrl = TextEditingController(text: (existingField?['sort_order'] ?? defaultSortOrder).toString());
+    final keyCtrl = TextEditingController(
+        text: existingField?['field_key']?.toString() ?? '');
+    final labelCtrl = TextEditingController(
+        text: existingField?['field_label']?.toString() ?? '');
+    final placeholderCtrl = TextEditingController(
+        text: existingField?['placeholder']?.toString() ?? '');
+    final helpTextCtrl = TextEditingController(
+        text: existingField?['help_text']?.toString() ?? '');
+    final sortCtrl = TextEditingController(
+        text: (existingField?['sort_order'] ?? defaultSortOrder).toString());
 
     final existingOpts = existingField?['options'] is List
-        ? (existingField!['options'] as List).map((e) => e.toString()).join(', ')
+        ? (existingField!['options'] as List)
+            .map((e) => e.toString())
+            .join(', ')
         : '';
     final optionsCtrl = TextEditingController(text: existingOpts);
 
     final valRules = existingField?['validation_rules'] is Map
         ? Map<String, dynamic>.from(existingField!['validation_rules'] as Map)
         : <String, dynamic>{};
-    final minLenCtrl = TextEditingController(text: valRules['min_length']?.toString() ?? '');
-    final maxLenCtrl = TextEditingController(text: valRules['max_length']?.toString() ?? '');
-    final patternCtrl = TextEditingController(text: valRules['pattern']?.toString() ?? '');
+    final minLenCtrl =
+        TextEditingController(text: valRules['min_length']?.toString() ?? '');
+    final maxLenCtrl =
+        TextEditingController(text: valRules['max_length']?.toString() ?? '');
+    final patternCtrl =
+        TextEditingController(text: valRules['pattern']?.toString() ?? '');
 
     String fieldType = existingField?['field_type']?.toString() ?? 'text';
-    const validTypes = ['text', 'phone', 'number', 'date', 'time', 'select', 'location', 'image', 'boolean'];
+    const validTypes = [
+      'text',
+      'phone',
+      'number',
+      'date',
+      'time',
+      'select',
+      'location',
+      'image',
+      'boolean'
+    ];
     if (!validTypes.contains(fieldType)) fieldType = 'text';
 
     String appliesTo = existingField?['applies_to']?.toString() ?? 'ALWAYS';
-    const validApplies = ['ALWAYS', 'WHEN_VENDOR_PROVIDES', 'WHEN_CUSTOMER_ARRANGES'];
+    const validApplies = [
+      'ALWAYS',
+      'WHEN_VENDOR_PROVIDES',
+      'WHEN_CUSTOMER_ARRANGES'
+    ];
     if (!validApplies.contains(appliesTo)) appliesTo = 'ALWAYS';
 
     bool isRequired = existingField?['is_required'] == true;
@@ -865,8 +1031,10 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(isEdit ? 'Edit Requirement Field' : 'Add Requirement Field'),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title:
+              Text(isEdit ? 'Edit Requirement Field' : 'Add Requirement Field'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480, maxHeight: 560),
             child: SingleChildScrollView(
@@ -876,7 +1044,9 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(err!, style: const TextStyle(color: AdminTheme.black, fontSize: 13)),
+                      child: Text(err!,
+                          style: const TextStyle(
+                              color: AdminTheme.black, fontSize: 13)),
                     ),
                   TextField(
                     controller: labelCtrl,
@@ -912,14 +1082,19 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     ),
                     items: const [
                       DropdownMenuItem(value: 'text', child: Text('Text')),
-                      DropdownMenuItem(value: 'phone', child: Text('Phone Number')),
+                      DropdownMenuItem(
+                          value: 'phone', child: Text('Phone Number')),
                       DropdownMenuItem(value: 'number', child: Text('Number')),
                       DropdownMenuItem(value: 'date', child: Text('Date')),
                       DropdownMenuItem(value: 'time', child: Text('Time')),
-                      DropdownMenuItem(value: 'select', child: Text('Dropdown Selection')),
-                      DropdownMenuItem(value: 'boolean', child: Text('Yes / No Toggle')),
-                      DropdownMenuItem(value: 'location', child: Text('Location & GPS')),
-                      DropdownMenuItem(value: 'image', child: Text('Photo Upload')),
+                      DropdownMenuItem(
+                          value: 'select', child: Text('Dropdown Selection')),
+                      DropdownMenuItem(
+                          value: 'boolean', child: Text('Yes / No Toggle')),
+                      DropdownMenuItem(
+                          value: 'location', child: Text('Location & GPS')),
+                      DropdownMenuItem(
+                          value: 'image', child: Text('Photo Upload')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => fieldType = val);
@@ -946,9 +1121,15 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       isDense: true,
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'ALWAYS', child: Text('ALWAYS (Regardless of offering mode)')),
-                      DropdownMenuItem(value: 'WHEN_VENDOR_PROVIDES', child: Text('WHEN_VENDOR_PROVIDES')),
-                      DropdownMenuItem(value: 'WHEN_CUSTOMER_ARRANGES', child: Text('WHEN_CUSTOMER_ARRANGES')),
+                      DropdownMenuItem(
+                          value: 'ALWAYS',
+                          child: Text('ALWAYS (Regardless of offering mode)')),
+                      DropdownMenuItem(
+                          value: 'WHEN_VENDOR_PROVIDES',
+                          child: Text('WHEN_VENDOR_PROVIDES')),
+                      DropdownMenuItem(
+                          value: 'WHEN_CUSTOMER_ARRANGES',
+                          child: Text('WHEN_CUSTOMER_ARRANGES')),
                     ],
                     onChanged: (val) {
                       if (val != null) setDialogState(() => appliesTo = val);
@@ -1036,14 +1217,20 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
             ),
           ),
           actions: [
-            TextButton(onPressed: isSaving ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.primary, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: AdminTheme.primary,
+                  foregroundColor: Colors.white),
               onPressed: isSaving
                   ? null
                   : () async {
-                      if (keyCtrl.text.trim().isEmpty || labelCtrl.text.trim().isEmpty) {
-                        setDialogState(() => err = 'Field Key and Field Label are required');
+                      if (keyCtrl.text.trim().isEmpty ||
+                          labelCtrl.text.trim().isEmpty) {
+                        setDialogState(() =>
+                            err = 'Field Key and Field Label are required');
                         return;
                       }
                       final optsList = fieldType == 'select'
@@ -1058,7 +1245,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       final maxL = int.tryParse(maxLenCtrl.text.trim());
                       if (minL != null) rules['min_length'] = minL;
                       if (maxL != null) rules['max_length'] = maxL;
-                      if (patternCtrl.text.trim().isNotEmpty) rules['pattern'] = patternCtrl.text.trim();
+                      if (patternCtrl.text.trim().isNotEmpty)
+                        rules['pattern'] = patternCtrl.text.trim();
 
                       final payload = {
                         'field_key': keyCtrl.text.trim(),
@@ -1076,7 +1264,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       setDialogState(() => isSaving = true);
                       try {
                         if (isEdit && fieldId.isNotEmpty) {
-                          await _client.updateRequirementField(fieldId, payload);
+                          await _client.updateRequirementField(
+                              fieldId, payload);
                         } else {
                           await _client.createRequirementField(compId, payload);
                         }
@@ -1090,7 +1279,11 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       }
                     },
               child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
                   : Text(isEdit ? 'Save Changes' : 'Add Field'),
             ),
           ],
@@ -1102,7 +1295,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
   void _showServiceMappingDialog(Map<String, dynamic> component) async {
     final compId = component['id']?.toString() ?? '';
     final compName = component['display_name'] ?? 'Component';
-    final defaultPricingType = component['pricing_type']?.toString() ?? 'unit_multiplier';
+    final defaultPricingType =
+        component['pricing_type']?.toString() ?? 'unit_multiplier';
 
     List<Map<String, dynamic>> existingMappings = [];
     try {
@@ -1113,7 +1307,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
     bool isMandatory = false;
     bool isDefaultSelected = false;
     bool isChargeable = true;
-    String priceControl = 'VENDOR_CONFIGURED'; // VENDOR_CONFIGURED, ADMIN_FIXED, FREE
+    String priceControl =
+        'VENDOR_CONFIGURED'; // VENDOR_CONFIGURED, ADMIN_FIXED, FREE
     final adminFixedPriceCtrl = TextEditingController(text: '0.00');
     final Set<String> selectedPricingTypes = {defaultPricingType};
     bool allowVendorInclusion = true;
@@ -1129,14 +1324,19 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final mappedServiceIds = existingMappings.map((m) => m['main_service_id']?.toString()).toSet();
+          final mappedServiceIds = existingMappings
+              .map((m) => m['main_service_id']?.toString())
+              .toSet();
 
           return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Map "$compName" to Main Services', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                Text('Map "$compName" to Main Services',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 18)),
                 const SizedBox(height: 4),
                 const Text(
                   'Define Admin pricing policies and vendor offering permissions for this service.',
@@ -1155,8 +1355,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                       Container(
                         padding: const EdgeInsets.all(10),
                         margin: const EdgeInsets.only(bottom: 14),
-                        decoration: BoxDecoration(color: AdminTheme.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AdminTheme.black)),
-                        child: Text(errorMsg!, style: const TextStyle(color: AdminTheme.black, fontSize: 12)),
+                        decoration: BoxDecoration(
+                            color: AdminTheme.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AdminTheme.black)),
+                        child: Text(errorMsg!,
+                            style: const TextStyle(
+                                color: AdminTheme.black, fontSize: 12)),
                       ),
 
                     if (existingMappings.isNotEmpty) ...[
@@ -1174,11 +1379,14 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.check_circle_outline, size: 16, color: AdminTheme.black),
+                                const Icon(Icons.check_circle_outline,
+                                    size: 16, color: AdminTheme.black),
                                 const SizedBox(width: 8),
                                 Text(
                                   'Already Mapped to ${existingMappings.length} Service${existingMappings.length > 1 ? "s" : ""}:',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13),
                                 ),
                               ],
                             ),
@@ -1187,28 +1395,39 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                               spacing: 8,
                               runSpacing: 6,
                               children: existingMappings.map<Widget>((m) {
-                                final sName = m['main_service_name'] ?? 'Service';
-                                final sId = m['main_service_id']?.toString() ?? '';
+                                final sName =
+                                    m['main_service_name'] ?? 'Service';
+                                final sId =
+                                    m['main_service_id']?.toString() ?? '';
                                 final isMand = m['is_mandatory'] == true;
                                 return Chip(
-                                  avatar: const Icon(Icons.link, size: 14, color: AdminTheme.pine700),
+                                  avatar: const Icon(Icons.link,
+                                      size: 14, color: AdminTheme.pine700),
                                   label: Text(
                                     '$sName ${isMand ? "(Mandatory)" : "(Optional)"}',
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   backgroundColor: Colors.white,
-                                  deleteIcon: const Icon(Icons.close, size: 14, color: AdminTheme.black),
-                                  deleteButtonTooltipMessage: 'Remove mapping from $sName',
+                                  deleteIcon: const Icon(Icons.close,
+                                      size: 14, color: AdminTheme.black),
+                                  deleteButtonTooltipMessage:
+                                      'Remove mapping from $sName',
                                   onDeleted: () async {
                                     try {
-                                      await _client.removeComponentFromService(sId, compId);
-                                      final refreshed = await _client.getServicesForComponent(compId);
+                                      await _client.removeComponentFromService(
+                                          sId, compId);
+                                      final refreshed = await _client
+                                          .getServicesForComponent(compId);
                                       setDialogState(() {
                                         existingMappings = refreshed;
-                                        if (selectedServiceId == sId) selectedServiceId = null;
+                                        if (selectedServiceId == sId)
+                                          selectedServiceId = null;
                                       });
                                     } catch (e) {
-                                      setDialogState(() => errorMsg = 'Failed to unlink: $e');
+                                      setDialogState(() =>
+                                          errorMsg = 'Failed to unlink: $e');
                                     }
                                   },
                                 );
@@ -1220,10 +1439,14 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                     ],
 
                     // Service Scope
-                    const Text('1. Main Service Scope', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    const Text('1. Main Service Scope',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(labelText: 'Select Main Service Category *', isDense: true),
+                      decoration: const InputDecoration(
+                          labelText: 'Select Main Service Category *',
+                          isDense: true),
                       value: selectedServiceId,
                       items: _services.map((s) {
                         final isAlreadyMapped = mappedServiceIds.contains(s.id);
@@ -1232,13 +1455,17 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(s.name, style: TextStyle(
-                                fontWeight: isAlreadyMapped ? FontWeight.w600 : FontWeight.normal,
-                              )),
+                              Text(s.name,
+                                  style: TextStyle(
+                                    fontWeight: isAlreadyMapped
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  )),
                               if (isAlreadyMapped)
                                 Container(
                                   margin: const EdgeInsets.only(left: 8),
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: AdminTheme.white,
                                     borderRadius: BorderRadius.circular(4),
@@ -1246,16 +1473,21 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                                   ),
                                   child: const Text(
                                     'Already Mapped',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AdminTheme.black),
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: AdminTheme.black),
                                   ),
                                 ),
                             ],
                           ),
                         );
                       }).toList(),
-                      onChanged: (val) => setDialogState(() => selectedServiceId = val),
+                      onChanged: (val) =>
+                          setDialogState(() => selectedServiceId = val),
                     ),
-                    if (selectedServiceId != null && mappedServiceIds.contains(selectedServiceId)) ...[
+                    if (selectedServiceId != null &&
+                        mappedServiceIds.contains(selectedServiceId)) ...[
                       const SizedBox(height: 8),
                       Container(
                         width: double.infinity,
@@ -1267,242 +1499,324 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.info_outline, size: 16, color: AdminTheme.black),
+                            Icon(Icons.info_outline,
+                                size: 16, color: AdminTheme.black),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 'This component is ALREADY MAPPED to this service. Saving will update its pricing and configuration.',
-                                style: TextStyle(fontSize: 11, color: AdminTheme.black),
+                                style: TextStyle(
+                                    fontSize: 11, color: AdminTheme.black),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ],
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    title: const Text('Mandatory Component for this Service', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Every listing in this service must provide or account for this component.', style: TextStyle(fontSize: 11)),
-                    value: isMandatory,
-                    onChanged: (val) => setDialogState(() {
-                      isMandatory = val;
-                      if (val) allowExclusion = false;
-                    }),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  SwitchListTile(
-                    title: const Text('Selected by Default in Customer Cart', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Pre-checked when customer configures their service package.', style: TextStyle(fontSize: 11)),
-                    value: isDefaultSelected,
-                    onChanged: (val) => setDialogState(() => isDefaultSelected = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  const Divider(height: 24),
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      title: const Text('Mandatory Component for this Service',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Every listing in this service must provide or account for this component.',
+                          style: TextStyle(fontSize: 11)),
+                      value: isMandatory,
+                      onChanged: (val) => setDialogState(() {
+                        isMandatory = val;
+                        if (val) allowExclusion = false;
+                      }),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Selected by Default in Customer Cart',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Pre-checked when customer configures their service package.',
+                          style: TextStyle(fontSize: 11)),
+                      value: isDefaultSelected,
+                      onChanged: (val) =>
+                          setDialogState(() => isDefaultSelected = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    const Divider(height: 24),
 
-                  // Admin Pricing Policy
-                  const Text('2. Admin Pricing Policy', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Dictates whether this component can be charged and who controls the price.',
-                    style: TextStyle(fontSize: 11, color: AdminTheme.black),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    title: const Text('Chargeable Component', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('If turned off, this component is strictly complimentary/free for this service.', style: TextStyle(fontSize: 11)),
-                    value: isChargeable,
-                    onChanged: (val) => setDialogState(() {
-                      isChargeable = val;
-                      if (!val) priceControl = 'FREE';
-                      else if (priceControl == 'FREE') priceControl = 'VENDOR_CONFIGURED';
-                    }),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  if (isChargeable) ...[
+                    // Admin Pricing Policy
+                    const Text('2. Admin Pricing Policy',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(labelText: 'Price Control Mode *', isDense: true),
-                      value: priceControl,
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'VENDOR_CONFIGURED',
-                          child: Text('Vendor-Configured (Vendor sets rate within permitted methods)', style: TextStyle(fontSize: 13)),
-                        ),
-                        DropdownMenuItem(
-                          value: 'ADMIN_FIXED',
-                          child: Text('Admin-Fixed Price (Locked platform-wide; vendor cannot override)', style: TextStyle(fontSize: 13)),
-                        ),
-                        DropdownMenuItem(
-                          value: 'FREE',
-                          child: Text('Free / Complimentary (Always ₹0 extra charge)', style: TextStyle(fontSize: 13)),
+                    const Text(
+                      'Dictates whether this component can be charged and who controls the price.',
+                      style: TextStyle(fontSize: 11, color: AdminTheme.black),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      title: const Text('Chargeable Component',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'If turned off, this component is strictly complimentary/free for this service.',
+                          style: TextStyle(fontSize: 11)),
+                      value: isChargeable,
+                      onChanged: (val) => setDialogState(() {
+                        isChargeable = val;
+                        if (!val)
+                          priceControl = 'FREE';
+                        else if (priceControl == 'FREE')
+                          priceControl = 'VENDOR_CONFIGURED';
+                      }),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    if (isChargeable) ...[
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        decoration: const InputDecoration(
+                            labelText: 'Price Control Mode *', isDense: true),
+                        value: priceControl,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'VENDOR_CONFIGURED',
+                            child: Text(
+                                'Vendor-Configured (Vendor sets rate within permitted methods)',
+                                style: TextStyle(fontSize: 13)),
+                          ),
+                          DropdownMenuItem(
+                            value: 'ADMIN_FIXED',
+                            child: Text(
+                                'Admin-Fixed Price (Locked platform-wide; vendor cannot override)',
+                                style: TextStyle(fontSize: 13)),
+                          ),
+                          DropdownMenuItem(
+                            value: 'FREE',
+                            child: Text(
+                                'Free / Complimentary (Always ₹0 extra charge)',
+                                style: TextStyle(fontSize: 13)),
+                          ),
+                        ],
+                        onChanged: (val) => setDialogState(
+                            () => priceControl = val ?? 'VENDOR_CONFIGURED'),
+                      ),
+                      if (priceControl == 'ADMIN_FIXED') ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: adminFixedPriceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Admin-Fixed Price (₹) *',
+                            helperText:
+                                'Mandated price added to checkout when this component is selected',
+                            isDense: true,
+                          ),
                         ),
                       ],
-                      onChanged: (val) => setDialogState(() => priceControl = val ?? 'VENDOR_CONFIGURED'),
-                    ),
-                    if (priceControl == 'ADMIN_FIXED') ...[
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: adminFixedPriceCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                          labelText: 'Admin-Fixed Price (₹) *',
-                          helperText: 'Mandated price added to checkout when this component is selected',
-                          isDense: true,
-                        ),
+                      const SizedBox(height: 12),
+                      const Text('Permitted Pricing Methods for Vendors:',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          FilterChip(
+                            label: const Text('Fixed Flat Rate',
+                                style: TextStyle(fontSize: 11)),
+                            selected:
+                                selectedPricingTypes.contains('fixed_flat'),
+                            onSelected: (sel) => setDialogState(() {
+                              if (sel)
+                                selectedPricingTypes.add('fixed_flat');
+                              else if (selectedPricingTypes.length > 1)
+                                selectedPricingTypes.remove('fixed_flat');
+                            }),
+                          ),
+                          FilterChip(
+                            label: const Text('Per-KM Distance Rate',
+                                style: TextStyle(fontSize: 11)),
+                            selected: selectedPricingTypes
+                                .contains('distance_matrix'),
+                            onSelected: (sel) => setDialogState(() {
+                              if (sel)
+                                selectedPricingTypes.add('distance_matrix');
+                              else if (selectedPricingTypes.length > 1)
+                                selectedPricingTypes.remove('distance_matrix');
+                            }),
+                          ),
+                          FilterChip(
+                            label: const Text('Per-Unit Multiplier',
+                                style: TextStyle(fontSize: 11)),
+                            selected: selectedPricingTypes
+                                .contains('unit_multiplier'),
+                            onSelected: (sel) => setDialogState(() {
+                              if (sel)
+                                selectedPricingTypes.add('unit_multiplier');
+                              else if (selectedPricingTypes.length > 1)
+                                selectedPricingTypes.remove('unit_multiplier');
+                            }),
+                          ),
+                        ],
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    const Text('Permitted Pricing Methods for Vendors:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    const Divider(height: 24),
+
+                    // Vendor Offering Permissions
+                    const Text('3. Vendor Offering Permissions',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        FilterChip(
-                          label: const Text('Fixed Flat Rate', style: TextStyle(fontSize: 11)),
-                          selected: selectedPricingTypes.contains('fixed_flat'),
-                          onSelected: (sel) => setDialogState(() {
-                            if (sel) selectedPricingTypes.add('fixed_flat');
-                            else if (selectedPricingTypes.length > 1) selectedPricingTypes.remove('fixed_flat');
-                          }),
-                        ),
-                        FilterChip(
-                          label: const Text('Per-KM Distance Rate', style: TextStyle(fontSize: 11)),
-                          selected: selectedPricingTypes.contains('distance_matrix'),
-                          onSelected: (sel) => setDialogState(() {
-                            if (sel) selectedPricingTypes.add('distance_matrix');
-                            else if (selectedPricingTypes.length > 1) selectedPricingTypes.remove('distance_matrix');
-                          }),
-                        ),
-                        FilterChip(
-                          label: const Text('Per-Unit Multiplier', style: TextStyle(fontSize: 11)),
-                          selected: selectedPricingTypes.contains('unit_multiplier'),
-                          onSelected: (sel) => setDialogState(() {
-                            if (sel) selectedPricingTypes.add('unit_multiplier');
-                            else if (selectedPricingTypes.length > 1) selectedPricingTypes.remove('unit_multiplier');
-                          }),
-                        ),
-                      ],
+                    const Text(
+                      'Define what combinations vendors are allowed to choose during listing creation.',
+                      style: TextStyle(fontSize: 11, color: AdminTheme.black),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      title: const Text('Allow Vendor to Include in Base Price',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Vendor can bundle this service into their base listing price at ₹0 extra at checkout.',
+                          style: TextStyle(fontSize: 11)),
+                      value: allowVendorInclusion,
+                      onChanged: (val) =>
+                          setDialogState(() => allowVendorInclusion = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    SwitchListTile(
+                      title: const Text(
+                          'Allow Vendor to Offer as Optional Add-on',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Vendor can offer this as an extra paid option for customers to select.',
+                          style: TextStyle(fontSize: 11)),
+                      value: allowVendorOptional,
+                      onChanged: (val) =>
+                          setDialogState(() => allowVendorOptional = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Allow Customer Self-Arrangement',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Customer can hire their own third-party transporter or crew directly (₹0 vendor charge).',
+                          style: TextStyle(fontSize: 11)),
+                      value: allowCustomerArranged,
+                      onChanged: (val) =>
+                          setDialogState(() => allowCustomerArranged = val),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Allow Vendor to Omit / Exclude',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      subtitle: const Text(
+                          'Vendor can choose not to offer this component at all.',
+                          style: TextStyle(fontSize: 11)),
+                      value: isMandatory ? false : allowExclusion,
+                      onChanged: isMandatory
+                          ? null
+                          : (val) => setDialogState(() => allowExclusion = val),
+                      contentPadding: EdgeInsets.zero,
                     ),
                   ],
-                  const Divider(height: 24),
-
-                  // Vendor Offering Permissions
-                  const Text('3. Vendor Offering Permissions', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Define what combinations vendors are allowed to choose during listing creation.',
-                    style: TextStyle(fontSize: 11, color: AdminTheme.black),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    title: const Text('Allow Vendor to Include in Base Price', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Vendor can bundle this service into their base listing price at ₹0 extra at checkout.', style: TextStyle(fontSize: 11)),
-                    value: allowVendorInclusion,
-                    onChanged: (val) => setDialogState(() => allowVendorInclusion = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  SwitchListTile(
-                    title: const Text('Allow Vendor to Offer as Optional Add-on', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Vendor can offer this as an extra paid option for customers to select.', style: TextStyle(fontSize: 11)),
-                    value: allowVendorOptional,
-                    onChanged: (val) => setDialogState(() => allowVendorOptional = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  SwitchListTile(
-                    title: const Text('Allow Customer Self-Arrangement', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Customer can hire their own third-party transporter or crew directly (₹0 vendor charge).', style: TextStyle(fontSize: 11)),
-                    value: allowCustomerArranged,
-                    onChanged: (val) => setDialogState(() => allowCustomerArranged = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  SwitchListTile(
-                    title: const Text('Allow Vendor to Omit / Exclude', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('Vendor can choose not to offer this component at all.', style: TextStyle(fontSize: 11)),
-                    value: isMandatory ? false : allowExclusion,
-                    onChanged: isMandatory ? null : (val) => setDialogState(() => allowExclusion = val),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSaving ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.primary, foregroundColor: Colors.white),
-              onPressed: (selectedServiceId == null || isSaving)
-                  ? null
-                  : () async {
-                      setDialogState(() {
-                        isSaving = true;
-                        errorMsg = null;
-                      });
-
-                      final fixedPrice = double.tryParse(adminFixedPriceCtrl.text.trim()) ?? 0.0;
-                      if (priceControl == 'ADMIN_FIXED' && fixedPrice < 0) {
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.primary,
+                    foregroundColor: Colors.white),
+                onPressed: (selectedServiceId == null || isSaving)
+                    ? null
+                    : () async {
                         setDialogState(() {
-                          isSaving = false;
-                          errorMsg = 'Admin-fixed price cannot be negative';
+                          isSaving = true;
+                          errorMsg = null;
                         });
-                        return;
-                      }
 
-                      try {
-                        await _client.mapComponentToService(selectedServiceId!, {
-                          'component_id': compId,
-                          'is_mandatory': isMandatory,
-                          'is_default_selected': isDefaultSelected,
-                          'is_chargeable': isChargeable,
-                          'price_control': priceControl,
-                          'admin_fixed_price': fixedPrice,
-                          'permitted_pricing_types': selectedPricingTypes.toList(),
-                          'allow_vendor_inclusion': allowVendorInclusion,
-                          'allow_vendor_optional': allowVendorOptional,
-                          'allow_customer_arranged': allowCustomerArranged,
-                          'allow_exclusion': isMandatory ? false : allowExclusion,
-                          'dependency_rules': {},
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Component mapped with pricing policy successfully!'),
-                              backgroundColor: AdminTheme.black,
-                            ),
-                          );
+                        final fixedPrice =
+                            double.tryParse(adminFixedPriceCtrl.text.trim()) ??
+                                0.0;
+                        if (priceControl == 'ADMIN_FIXED' && fixedPrice < 0) {
+                          setDialogState(() {
+                            isSaving = false;
+                            errorMsg = 'Admin-fixed price cannot be negative';
+                          });
+                          return;
                         }
-                      } catch (e) {
-                        setDialogState(() {
-                          isSaving = false;
-                          errorMsg = e.toString();
-                        });
-                      }
-                    },
-              child: isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Save & Link to Service'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
+
+                        try {
+                          await _client
+                              .mapComponentToService(selectedServiceId!, {
+                            'component_id': compId,
+                            'is_mandatory': isMandatory,
+                            'is_default_selected': isDefaultSelected,
+                            'is_chargeable': isChargeable,
+                            'price_control': priceControl,
+                            'admin_fixed_price': fixedPrice,
+                            'permitted_pricing_types':
+                                selectedPricingTypes.toList(),
+                            'allow_vendor_inclusion': allowVendorInclusion,
+                            'allow_vendor_optional': allowVendorOptional,
+                            'allow_customer_arranged': allowCustomerArranged,
+                            'allow_exclusion':
+                                isMandatory ? false : allowExclusion,
+                            'dependency_rules': {},
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'Component mapped with pricing policy successfully!'),
+                                backgroundColor: AdminTheme.black,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() {
+                            isSaving = false;
+                            errorMsg = e.toString();
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Text('Save & Link to Service'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Future<void> _confirmDeleteComponent(Map<String, dynamic> c) async {
     final compId = c['id']?.toString() ?? '';
-    final compName = c['display_name']?.toString() ?? c['component_key']?.toString() ?? 'Component';
+    final compName = c['display_name']?.toString() ??
+        c['component_key']?.toString() ??
+        'Component';
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: AdminTheme.black, size: 24),
+            const Icon(Icons.warning_amber_rounded,
+                color: AdminTheme.black, size: 24),
             const SizedBox(width: 8),
             Text('Delete or Archive "$compName"'),
           ],
@@ -1515,7 +1829,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
             children: [
               Text(
                 'Are you sure you want to delete component "$compName"?',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
               ),
               const SizedBox(height: 12),
               Container(
@@ -1530,7 +1845,10 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   children: [
                     Text(
                       'Safe Two-Tier Deletion Protection:',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AdminTheme.black),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: AdminTheme.black),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -1546,9 +1864,13 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AdminTheme.black, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AdminTheme.black,
+                foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Confirm Deletion / Archive'),
           ),

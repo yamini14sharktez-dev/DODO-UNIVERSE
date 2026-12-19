@@ -12,17 +12,17 @@ import (
 )
 
 type memoryPackageRepo struct {
-	mu                   sync.RWMutex
-	components           map[uuid.UUID]*models.ServiceComponent
-	componentKeyMap      map[string]uuid.UUID
-	mappings             map[string]*models.ServiceComponentMapping // key: mainServiceID_componentID
-	requirementFields    map[uuid.UUID]*models.ComponentRequirementField
-	listingComponents    map[string]*models.VendorListingComponent // key: listingID_componentID
-	masterOrders         map[uuid.UUID]*models.MasterOrder
-	selectedComponents   map[uuid.UUID][]*models.OrderSelectedComponent // key: orderID
-	stageInstances       map[uuid.UUID][]*models.OrderStageInstance     // key: orderID
-	fulfillmentTrips     map[uuid.UUID]*models.OrderFulfillmentTrip     // key: tripID
-	additionalRequests   map[uuid.UUID]*models.OrderAdditionalRequest  // key: reqID
+	mu                 sync.RWMutex
+	components         map[uuid.UUID]*models.ServiceComponent
+	componentKeyMap    map[string]uuid.UUID
+	mappings           map[string]*models.ServiceComponentMapping // key: mainServiceID_componentID
+	requirementFields  map[uuid.UUID]*models.ComponentRequirementField
+	listingComponents  map[string]*models.VendorListingComponent // key: listingID_componentID
+	masterOrders       map[uuid.UUID]*models.MasterOrder
+	selectedComponents map[uuid.UUID][]*models.OrderSelectedComponent // key: orderID
+	stageInstances     map[uuid.UUID][]*models.OrderStageInstance     // key: orderID
+	fulfillmentTrips   map[uuid.UUID]*models.OrderFulfillmentTrip     // key: tripID
+	additionalRequests map[uuid.UUID]*models.OrderAdditionalRequest   // key: reqID
 }
 
 func newMemoryPackageRepo() *memoryPackageRepo {
@@ -366,6 +366,36 @@ func (r *memoryPackageRepo) GetMasterOrder(ctx context.Context, id uuid.UUID) (*
 	}
 	cp := *mo
 	return &cp, nil
+}
+
+func (r *memoryPackageRepo) FindMasterOrderByIdempotencyKey(_ context.Context, customerID uuid.UUID, idempotencyKey string) (*models.MasterOrder, error) {
+	if idempotencyKey == "" {
+		return nil, ErrNotFound
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, mo := range r.masterOrders {
+		if mo.CustomerID == customerID && mo.IdempotencyKey == idempotencyKey {
+			cp := *mo
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (r *memoryPackageRepo) UpdateMasterOrderPaymentStatus(_ context.Context, masterOrderID uuid.UUID, status, paymentReference string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	mo, ok := r.masterOrders[masterOrderID]
+	if !ok {
+		return ErrNotFound
+	}
+	mo.PaymentStatus = status
+	if paymentReference != "" {
+		mo.PaymentReference = paymentReference
+	}
+	mo.UpdatedAt = time.Now().UTC()
+	return nil
 }
 
 func (r *memoryPackageRepo) ListCustomerMasterOrders(ctx context.Context, customerID uuid.UUID) ([]*models.MasterOrder, error) {

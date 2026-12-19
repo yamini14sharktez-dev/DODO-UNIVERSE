@@ -87,33 +87,60 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
               children: [
                 _row('Admin', '${log.adminName} (${log.adminRole})'),
                 _row('Action', log.action.toUpperCase()),
-                _row('Target Entity', '${log.entityType} (ID: ${log.entityId})'),
+                _row(
+                    'Target Entity', '${log.entityType} (ID: ${log.entityId})'),
                 _row('IP Address', log.ipAddress ?? '—'),
                 _row('Timestamp', log.createdAt),
                 const Divider(height: 20),
-                const Text('Before Mutation (Old State):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.error)),
+                const Text('Before Mutation (Old State):',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AdminTheme.error)),
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: AdminTheme.surfaceAlt, borderRadius: BorderRadius.circular(6), border: Border.all(color: AdminTheme.border)),
-                  child: Text(log.oldValues == null ? 'None (New Record Creation)' : log.oldValues.toString(), style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                  decoration: BoxDecoration(
+                      color: AdminTheme.surfaceAlt,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AdminTheme.border)),
+                  child: Text(
+                      log.oldValues == null
+                          ? 'None (New Record Creation)'
+                          : log.oldValues.toString(),
+                      style: const TextStyle(
+                          fontFamily: 'monospace', fontSize: 11)),
                 ),
                 const SizedBox(height: 16),
-                const Text('After Mutation (New State):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.success)),
+                const Text('After Mutation (New State):',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AdminTheme.success)),
                 const SizedBox(height: 6),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: AdminTheme.surfaceAlt, borderRadius: BorderRadius.circular(6), border: Border.all(color: AdminTheme.border)),
-                  child: Text(log.newValues == null ? 'None (Record Deleted)' : log.newValues.toString(), style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                  decoration: BoxDecoration(
+                      color: AdminTheme.surfaceAlt,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AdminTheme.border)),
+                  child: Text(
+                      log.newValues == null
+                          ? 'None (Record Deleted)'
+                          : log.newValues.toString(),
+                      style: const TextStyle(
+                          fontFamily: 'monospace', fontSize: 11)),
                 ),
               ],
             ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close')),
         ],
       ),
     );
@@ -124,8 +151,17 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          SizedBox(width: 140, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AdminTheme.textSecondary))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12, color: AdminTheme.textPrimary))),
+          SizedBox(
+              width: 140,
+              child: Text(label,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      color: AdminTheme.textSecondary))),
+          Expanded(
+              child: Text(value,
+                  style: const TextStyle(
+                      fontSize: 12, color: AdminTheme.textPrimary))),
         ],
       ),
     );
@@ -154,7 +190,8 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Immutable tamper-evident record of all administrative write actions and state modifications',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -186,47 +223,86 @@ class _AuditLogsScreenState extends State<AuditLogsScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : _logs.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No audit records recorded yet',
-                              message: 'All administrative state mutations will be logged here permanently.',
+                              message:
+                                  'All administrative state mutations will be logged here permanently.',
                               icon: Icons.history_toggle_off,
                             ),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
+                              headingRowColor: WidgetStateProperty.all(
+                                  AdminTheme.surfaceAlt),
                               columns: const [
-                                DataColumn(label: Text('Timestamp', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Admin', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Action', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Entity Type', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Entity ID', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('IP Address', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Diff', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Timestamp',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Admin',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Action',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Entity Type',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Entity ID',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('IP Address',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Diff',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
                               ],
                               rows: _logs.map((log) {
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(log.createdAt.length >= 19 ? log.createdAt.substring(0, 19).replaceAll('T', ' ') : log.createdAt)),
-                                    DataCell(Text('${log.adminName} (${log.adminRole})')),
-                                    DataCell(AdminBadge(label: log.action.toUpperCase(), status: 'info')),
+                                    DataCell(Text(log.createdAt.length >= 19
+                                        ? log.createdAt
+                                            .substring(0, 19)
+                                            .replaceAll('T', ' ')
+                                        : log.createdAt)),
+                                    DataCell(Text(
+                                        '${log.adminName} (${log.adminRole})')),
+                                    DataCell(AdminBadge(
+                                        label: log.action.toUpperCase(),
+                                        status: 'info')),
                                     DataCell(Text(log.entityType)),
-                                    DataCell(Text(log.entityId.length >= 8 ? log.entityId.substring(0, 8) : log.entityId)),
+                                    DataCell(Text(log.entityId.length >= 8
+                                        ? log.entityId.substring(0, 8)
+                                        : log.entityId)),
                                     DataCell(Text(log.ipAddress ?? '—')),
                                     DataCell(
                                       IconButton(
-                                        icon: const Icon(Icons.difference_outlined, size: 18),
+                                        icon: const Icon(
+                                            Icons.difference_outlined,
+                                            size: 18),
                                         tooltip: 'Inspect Before/After Diff',
                                         color: AdminTheme.pine700,
                                         onPressed: () => _viewDiff(log),

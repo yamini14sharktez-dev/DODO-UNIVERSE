@@ -126,7 +126,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Open registration detail dialog
-        await tester.ensureVisible(find.byTooltip('Inspect Registration & KYC'));
+        await tester
+            .ensureVisible(find.byTooltip('Inspect Registration & KYC'));
         await tester.tap(find.byTooltip('Inspect Registration & KYC'));
         await tester.pumpAndSettle();
 
@@ -170,7 +171,8 @@ void main() {
               ],
             ),
           ],
-          onGetSignedUrl: (_) async => throw Exception('404: document not found in storage'),
+          onGetSignedUrl: (_) async =>
+              throw Exception('404: document not found in storage'),
         );
 
         tester.view.physicalSize = const Size(1440, 900);
@@ -186,7 +188,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byTooltip('Inspect Registration & KYC'));
+        await tester
+            .ensureVisible(find.byTooltip('Inspect Registration & KYC'));
         await tester.tap(find.byTooltip('Inspect Registration & KYC'));
         await tester.pumpAndSettle();
 
@@ -231,7 +234,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.byTooltip('Inspect Registration & KYC'));
+        await tester
+            .ensureVisible(find.byTooltip('Inspect Registration & KYC'));
         await tester.tap(find.byTooltip('Inspect Registration & KYC'));
         await tester.pumpAndSettle();
 

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../config/app_config.dart';
 import '../theme/app_theme.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/register_screen.dart';
@@ -17,9 +16,7 @@ class GuestAuthGuard {
 
   static IAuthService resolveAuth([IAuthService? authService]) {
     if (authService != null) return authService;
-    return AppConfig.current().useGoBackend
-        ? GoAuthService.instance
-        : AuthService.instance;
+    return GoAuthService.instance;
   }
 
   static bool isAuthenticated([IAuthService? authService]) {

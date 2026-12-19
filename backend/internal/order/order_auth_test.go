@@ -61,11 +61,11 @@ func TestDualRoleOrderRetrievalAndAuthorization(t *testing.T) {
 	// Create Order 1: CustID buys from dualUserID
 	order1ID := uuid.New()
 	order1 := &models.AdminOrder{
-		ID:         order1ID,
-		CustomerID: custID,
-		VendorID:   dualUserID,
-		OrderType:  "product_order",
-		Status:     "pending",
+		ID:          order1ID,
+		CustomerID:  custID,
+		VendorID:    dualUserID,
+		OrderType:   "product_order",
+		Status:      "pending",
 		TotalAmount: 1500,
 	}
 	_ = store.Orders().CreateProductOrder(context.Background(), order1)
@@ -74,11 +74,11 @@ func TestDualRoleOrderRetrievalAndAuthorization(t *testing.T) {
 	anotherVendorID := uuid.New()
 	order2ID := uuid.New()
 	order2 := &models.AdminOrder{
-		ID:         order2ID,
-		CustomerID: dualUserID,
-		VendorID:   anotherVendorID,
-		OrderType:  "product_order",
-		Status:     "confirmed",
+		ID:          order2ID,
+		CustomerID:  dualUserID,
+		VendorID:    anotherVendorID,
+		OrderType:   "product_order",
+		Status:      "confirmed",
 		TotalAmount: 2500,
 	}
 	_ = store.Orders().CreateProductOrder(context.Background(), order2)

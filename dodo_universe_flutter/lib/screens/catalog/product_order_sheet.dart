@@ -6,6 +6,7 @@ import '../../core/cart/cart_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/listing_image_gallery.dart';
 import '../cart/multi_vendor_cart_screen.dart';
+import 'alternative_vendors_sheet.dart';
 
 class ProductOrderSheet extends StatefulWidget {
   final Map<String, dynamic> listing;
@@ -26,15 +27,22 @@ class ProductOrderSheet extends StatefulWidget {
 class _ProductOrderSheetState extends State<ProductOrderSheet> {
   ApiClient get _api => widget.apiClient ?? GoAuthService.instance.apiClient;
 
+  late Map<String, dynamic> _activeListing;
   late double _quantity;
   late double _moq;
   double? _maxQty;
+  double? _availableStock;
+  double? _explicitMaxOrderQty;
+  String _stockTrackingMode = 'tracked';
+  double _quantityStep = 1.0;
+  String? _qtyValidationError;
+  String? _stockBlockedReason;
   late double _unitPrice;
   double _distanceKm = 10.0;
   int _currentStep = 0;
   bool _isCustomQuantity = false;
   late final TextEditingController _qtyCtrl;
-  late final List<double> _quantityPresets;
+  late List<double> _quantityPresets;
 
   bool _loadingComponents = true;
   List<Map<String, dynamic>> _availableComponents = [];
@@ -49,42 +57,103 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   @override
   void initState() {
     super.initState();
-    final finP = (widget.listing['final_price'] as num?)?.toDouble();
-    final regP = (widget.listing['regular_price'] as num?)?.toDouble();
-    final uPrice = (widget.listing['unit_price'] as num?)?.toDouble() ?? 0.0;
-    _unitPrice = finP ?? (regP ?? uPrice);
-    final rawDist = (widget.listing['distance_km'] ??
-        widget.listing['delivery_distance_km']) as num?;
-    if (rawDist != null && rawDist > 0) {
-      _distanceKm = rawDist.toDouble();
-    }
-    _moq = (widget.listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
-    if (_moq <= 0) _moq = 1.0;
-    final rawMax = (widget.listing['max_order_quantity'] ??
-        widget.listing['available_stock']) as num?;
-    _maxQty = (rawMax != null && rawMax > 0) ? rawMax.toDouble() : null;
-    _quantity = _moq;
-    _qtyCtrl = TextEditingController(text: _quantity.toInt().toString());
-    _quantityPresets = _resolveQuantityPresets();
-    if (_quantityPresets.isNotEmpty &&
-        !_quantityPresets.any((p) => (p - _quantity).abs() < 0.01)) {
-      _quantity = _quantityPresets.first;
-      _qtyCtrl.text = _quantity.toInt().toString();
-    }
-    _isCustomQuantity = _quantityPresets.isEmpty;
-
+    _activeListing = Map<String, dynamic>.from(widget.listing);
+    _qtyCtrl = TextEditingController();
+    _initFromListing(_activeListing, resetQty: true);
     _loadComponents();
   }
 
+  String _fmtQty(double v) =>
+      v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  void _initFromListing(Map<String, dynamic> listing, {bool resetQty = false}) {
+    final unit = (listing['pricing_unit']?.toString() ?? 'unit').trim();
+    final lType =
+        (listing['listing_type']?.toString() ?? 'direct_order').toLowerCase();
+    final rawMode = listing['stock_tracking_mode']?.toString().trim() ?? '';
+    _stockTrackingMode = rawMode.isNotEmpty
+        ? rawMode
+        : ((lType == 'appointment_booking' ||
+                lType == 'direct_enquiry' ||
+                lType == 'bookable_service')
+            ? 'untracked'
+            : 'tracked');
+
+    final finP = (listing['final_price'] as num?)?.toDouble();
+    final regP = (listing['regular_price'] as num?)?.toDouble();
+    final uPrice = (listing['unit_price'] as num?)?.toDouble() ?? 0.0;
+    _unitPrice = finP ?? (regP ?? uPrice);
+    final rawDist =
+        (listing['distance_km'] ?? listing['delivery_distance_km']) as num?;
+    if (rawDist != null && rawDist > 0) {
+      _distanceKm = rawDist.toDouble();
+    }
+
+    _moq = (listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
+    if (_moq <= 0) _moq = 1.0;
+
+    _explicitMaxOrderQty = (listing['max_order_quantity'] as num?)?.toDouble();
+    if (_explicitMaxOrderQty != null && _explicitMaxOrderQty! <= 0) {
+      _explicitMaxOrderQty = null;
+    }
+
+    _availableStock = (listing['available_stock'] as num?)?.toDouble();
+    final rawStep = (listing['quantity_step'] as num?)?.toDouble() ?? 1.0;
+    _quantityStep = rawStep > 0 ? rawStep : 1.0;
+    if (unit.toLowerCase().startsWith('lot') && _quantityStep < 1.0) {
+      _quantityStep = 1.0;
+    }
+
+    double? cap = _explicitMaxOrderQty;
+    if (_stockTrackingMode == 'tracked' &&
+        _availableStock != null &&
+        _availableStock! > 0) {
+      if (cap == null || _availableStock! < cap) {
+        cap = _availableStock!;
+      }
+    }
+    _maxQty = cap;
+
+    _stockBlockedReason = null;
+    if (_stockTrackingMode == 'tracked') {
+      if (_availableStock == null) {
+        _stockBlockedReason =
+            'Stock is not configured by the vendor yet. This item cannot be ordered right now.';
+      } else if (_availableStock! <= 0) {
+        _stockBlockedReason =
+            'Out of stock. Select another eligible vendor below.';
+      } else if (_availableStock! < _moq) {
+        _stockBlockedReason =
+            'Only ${_fmtQty(_availableStock!)} $unit available (minimum order is ${_fmtQty(_moq)} $unit).';
+      }
+    }
+
+    if (resetQty) {
+      _quantity = _moq;
+    } else if (_quantity < _moq) {
+      _quantity = _moq;
+    }
+    _qtyCtrl.text = _fmtQty(_quantity);
+    _quantityPresets = _resolveQuantityPresets();
+    if (resetQty &&
+        _quantityPresets.isNotEmpty &&
+        !_quantityPresets.any((p) => (p - _quantity).abs() < 0.01)) {
+      _quantity = _quantityPresets.first;
+      _qtyCtrl.text = _fmtQty(_quantity);
+    }
+    _isCustomQuantity = _quantityPresets.isEmpty;
+    _validateQuantityValue(_quantity);
+  }
+
   List<double> _resolveQuantityPresets() {
-    dynamic raw = widget.listing['service_rules'] is Map
-        ? (widget.listing['service_rules'] as Map)['quantity_presets']
+    dynamic raw = _activeListing['service_rules'] is Map
+        ? (_activeListing['service_rules'] as Map)['quantity_presets']
         : null;
-    raw ??= widget.listing['quantity_presets'];
+    raw ??= _activeListing['quantity_presets'];
     if (raw == null &&
-        widget.listing['category'] is Map &&
-        (widget.listing['category'] as Map)['booking_rules'] is Map) {
-      raw = ((widget.listing['category'] as Map)['booking_rules']
+        _activeListing['category'] is Map &&
+        (_activeListing['category'] as Map)['booking_rules'] is Map) {
+      raw = ((_activeListing['category'] as Map)['booking_rules']
           as Map)['quantity_presets'];
     }
     final parsed = <double>[];
@@ -106,22 +175,69 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         .toList();
   }
 
-  void _setQuantity(double nextQty, {bool updateText = true}) {
-    var clamped = nextQty < _moq ? _moq : nextQty;
-    if (_maxQty != null && clamped > _maxQty!) {
-      clamped = _maxQty!;
+  String? _validateQuantityValue(double val) {
+    final unit = (_activeListing['pricing_unit']?.toString() ?? 'unit').trim();
+    if (val <= 0) {
+      _qtyValidationError = 'Please enter a valid positive quantity.';
+      return _qtyValidationError;
+    }
+    if (unit.toLowerCase().startsWith('lot') &&
+        (val - val.round()).abs() > 0.001) {
+      _qtyValidationError =
+          'Lot-based listings require whole lots (decimals are not allowed).';
+      return _qtyValidationError;
+    }
+    if (val < _moq - 0.001) {
+      _qtyValidationError = 'Minimum order is ${_fmtQty(_moq)} $unit.';
+      return _qtyValidationError;
+    }
+    if (_stockTrackingMode == 'tracked' &&
+        _availableStock != null &&
+        val > _availableStock! + 0.001) {
+      _qtyValidationError =
+          'Only ${_fmtQty(_availableStock!)} $unit are available. Please reduce your quantity.';
+      return _qtyValidationError;
+    }
+    if (_explicitMaxOrderQty != null && val > _explicitMaxOrderQty! + 0.001) {
+      _qtyValidationError =
+          'Maximum order quantity is ${_fmtQty(_explicitMaxOrderQty!)} $unit.';
+      return _qtyValidationError;
+    }
+    if (_quantityStep > 1.0) {
+      final rem = (val - _moq) / _quantityStep;
+      if ((rem - rem.round()).abs() > 0.001) {
+        _qtyValidationError =
+            'Please order in increments of ${_fmtQty(_quantityStep)} $unit above ${_fmtQty(_moq)}.';
+        return _qtyValidationError;
+      }
+    }
+    _qtyValidationError = null;
+    return null;
+  }
+
+  void _setQuantity(double nextQty,
+      {bool updateText = true, bool clampToMax = true}) {
+    var adjusted = nextQty;
+    if (clampToMax) {
+      adjusted = adjusted < _moq ? _moq : adjusted;
+      if (_maxQty != null && adjusted > _maxQty!) {
+        adjusted = _maxQty!;
+      }
     }
     setState(() {
-      _quantity = clamped;
+      _quantity = adjusted;
+      _validateQuantityValue(adjusted);
       if (updateText) {
-        final str = clamped.toInt().toString();
+        final str = _fmtQty(adjusted);
         _qtyCtrl.value = TextEditingValue(
           text: str,
           selection: TextSelection.collapsed(offset: str.length),
         );
       }
     });
-    _scheduleQuoteCalculation();
+    if (_qtyValidationError == null && _stockBlockedReason == null) {
+      _scheduleQuoteCalculation();
+    }
   }
 
   @override
@@ -143,7 +259,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   Future<void> _loadComponents() async {
-    final listingId = widget.listing['id']?.toString() ?? '';
+    final listingId = _activeListing['id']?.toString() ?? '';
     if (listingId.isEmpty) {
       setState(() => _loadingComponents = false);
       return;
@@ -231,7 +347,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   Future<void> _calculateQuote() async {
-    final listingId = widget.listing['id']?.toString() ?? '';
+    final listingId = _activeListing['id']?.toString() ?? '';
     if (listingId.isEmpty) return;
 
     setState(() {
@@ -380,12 +496,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   CartItem _buildCartItem() {
-    final listingId = widget.listing['id']?.toString() ?? '';
-    final title = widget.listing['title']?.toString() ?? 'Product';
+    final listingId = _activeListing['id']?.toString() ?? '';
+    final title = _activeListing['title']?.toString() ?? 'Product';
     final vendorId =
-        widget.listing['vendor_id']?.toString() ?? 'vendor-unknown';
-    final vendorName = widget.listing['vendor_name']?.toString() ?? 'Vendor';
-    final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
+        _activeListing['vendor_id']?.toString() ?? 'vendor-unknown';
+    final vendorName = _activeListing['vendor_name']?.toString() ?? 'Vendor';
+    final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
 
     final selComps = _availableComponents
         .where((c) => _selectedComponentIds.contains(_componentId(c)))
@@ -400,6 +516,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       quantity: _quantity,
       unitPrice: _unitPrice,
       moq: _moq,
+      maxOrderQuantity: _explicitMaxOrderQty,
+      availableStock: _availableStock,
+      stockTrackingMode: _stockTrackingMode,
+      quantityStep: _quantityStep,
+      categoryId: _activeListing['category_id']?.toString(),
+      listingType: _activeListing['listing_type']?.toString() ?? 'direct_order',
       pricingUnit: pricingUnit,
       selectedComponentIds: Set.from(_selectedComponentIds),
       selectedComponents: selComps,
@@ -409,7 +531,57 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  bool get _canProceed =>
+      _stockBlockedReason == null &&
+      _qtyValidationError == null &&
+      _quantity > 0;
+
+  void _openAlternativeVendors() {
+    final listingId = _activeListing['id']?.toString() ?? '';
+    if (listingId.isEmpty) return;
+    final title = _activeListing['title']?.toString() ?? 'Product';
+    final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
+    showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: AlternativeVendorsSheet(
+          sourceListingId: listingId,
+          listingTitle: title,
+          requestedQty: _quantity > 0 ? _quantity : _moq,
+          pricingUnit: pricingUnit,
+          selectedComponentIds: _selectedComponentIds.toList(),
+          deliveryDistanceKm: _distanceKm,
+          apiClient: _api,
+          onSelectVendor: _applyAlternativeVendor,
+        ),
+      ),
+    );
+  }
+
+  void _applyAlternativeVendor(Map<String, dynamic> alt) {
+    final rawListing = alt['listing'];
+    if (rawListing is! Map) return;
+    final nextListing = Map<String, dynamic>.from(rawListing);
+    final vName = alt['vendor_business_name']?.toString();
+    if (vName != null && vName.isNotEmpty) {
+      nextListing['vendor_name'] = vName;
+    }
+    setState(() {
+      _activeListing = nextListing;
+      _currentStep = 0;
+      _liveQuote = null;
+      _selectedComponentIds.clear();
+      _availableComponents = [];
+      _loadingComponents = true;
+      _initFromListing(_activeListing, resetQty: false);
+    });
+    _loadComponents();
+  }
+
   void _addToCart() {
+    if (!_canProceed) return;
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
@@ -433,6 +605,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   void _buyNow() {
+    if (!_canProceed) return;
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
@@ -445,8 +618,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.listing['title']?.toString() ?? 'Product';
-    final pricingUnit = widget.listing['pricing_unit']?.toString() ?? 'unit';
+    final title = _activeListing['title']?.toString() ?? 'Product';
+    final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
+    final vendorLabel = _activeListing['vendor_name']?.toString() ?? '';
     final isDesktop = MediaQuery.sizeOf(context).width >= 700;
 
     final quoteTotal =
@@ -499,15 +673,31 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 2),
-                          Text(
-                            _unitPrice > 0
-                                ? '₹${_unitPrice.toStringAsFixed(0)} / $pricingUnit'
-                                : 'Price on request',
-                            style: const TextStyle(
-                              color: AppTheme.primaryGreenDark,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                _unitPrice > 0
+                                    ? '₹${_unitPrice.toStringAsFixed(0)} / $pricingUnit'
+                                    : 'Price on request',
+                                style: const TextStyle(
+                                  color: AppTheme.primaryGreenDark,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              if (vendorLabel.isNotEmpty)
+                                Text(
+                                  '• $vendorLabel',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -563,7 +753,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       children: [
                         if (!hasComponents || isStepOne) ...[
                           ListingImageGallery(
-                            item: widget.listing,
+                            item: _activeListing,
                             fallbackTitle: title,
                             height: isDesktop ? 180 : 145,
                           ),
@@ -642,7 +832,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                             borderRadius: BorderRadius.circular(10),
                           ),
                         ),
-                        onPressed: () => setState(() => _currentStep = 1),
+                        onPressed: _canProceed
+                            ? () => setState(() => _currentStep = 1)
+                            : null,
                         icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                         label: Text(
                           'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
@@ -667,7 +859,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            onPressed: _addToCart,
+                            onPressed: _canProceed ? _addToCart : null,
                             child: const Text(
                               'Add to Cart',
                               style: TextStyle(fontWeight: FontWeight.w700),
@@ -686,7 +878,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            onPressed: _buyNow,
+                            onPressed: _canProceed ? _buyNow : null,
                             child: Text(
                               displayTotal > 0
                                   ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
@@ -995,9 +1187,86 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  Widget _buildAvailabilityBanner(String pricingUnit) {
+    final status =
+        _activeListing['availability_status']?.toString().toLowerCase() ?? '';
+    final labelFromBackend =
+        _activeListing['availability_label']?.toString().trim() ?? '';
+
+    late final String text;
+    late final Color bg;
+    late final Color border;
+    late final Color fg;
+
+    if (_stockTrackingMode == 'unlimited') {
+      text = labelFromBackend.isNotEmpty
+          ? labelFromBackend
+          : 'Available (Made to Order)';
+      bg = AppTheme.successBg;
+      border = AppTheme.successBorder;
+      fg = AppTheme.primaryGreenDark;
+    } else if (_stockTrackingMode == 'untracked') {
+      text = labelFromBackend.isNotEmpty ? labelFromBackend : 'Available';
+      bg = AppTheme.surfaceMuted;
+      border = AppTheme.borderSubtle;
+      fg = AppTheme.textPrimary;
+    } else if (_availableStock == null) {
+      text = 'Stock Not Updated';
+      bg = AppTheme.errorBg;
+      border = AppTheme.errorBorder;
+      fg = AppTheme.errorRed;
+    } else if (_availableStock! <= 0) {
+      text = 'Out of Stock';
+      bg = AppTheme.errorBg;
+      border = AppTheme.errorBorder;
+      fg = AppTheme.errorRed;
+    } else if (status == 'low_stock' ||
+        (_activeListing['effective_low_stock_threshold'] is num &&
+            _availableStock! <=
+                (_activeListing['effective_low_stock_threshold'] as num)
+                    .toDouble())) {
+      text = 'Only ${_fmtQty(_availableStock!)} $pricingUnit left';
+      bg = Colors.orange.shade50;
+      border = Colors.orange.shade300;
+      fg = Colors.orange.shade900;
+    } else {
+      text = 'In Stock – ${_fmtQty(_availableStock!)} $pricingUnit available';
+      bg = AppTheme.successBg;
+      border = AppTheme.successBorder;
+      fg = AppTheme.primaryGreenDark;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.inventory_2_outlined, size: 15, color: fg),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQuantityAndLotCard(String pricingUnit) {
     final hasPresets = _quantityPresets.isNotEmpty;
     final showCustomStepper = !hasPresets || _isCustomQuantity;
+    final step = _quantityStep > 1 ? _quantityStep : 1.0;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1009,6 +1278,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildAvailabilityBanner(pricingUnit),
           Row(
             children: [
               Expanded(
@@ -1023,11 +1293,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         color: AppTheme.textPrimary,
                       ),
                     ),
-                    if (_moq > 1 || _maxQty != null)
+                    if (_moq > 1 || _maxQty != null || _quantityStep > 1)
                       Text(
                         [
-                          if (_moq > 1) 'Min ${_moq.toInt()}',
-                          if (_maxQty != null) 'Max ${_maxQty!.toInt()}',
+                          if (_moq > 1) 'Min ${_fmtQty(_moq)}',
+                          if (_maxQty != null) 'Max ${_fmtQty(_maxQty!)}',
+                          if (_quantityStep > 1)
+                            'Step ${_fmtQty(_quantityStep)}',
                         ].join(' • '),
                         style: const TextStyle(
                           fontSize: 11.5,
@@ -1046,7 +1318,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   border: Border.all(color: AppTheme.borderSubtle),
                 ),
                 child: Text(
-                  '${_quantity.toInt()} $pricingUnit',
+                  '${_fmtQty(_quantity)} $pricingUnit',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 12,
@@ -1065,7 +1337,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   ? '₹${(preset * _unitPrice).toStringAsFixed(0)}'
                   : null;
               return _buildLotRadioOption(
-                label: '${preset.toInt()} $pricingUnit',
+                label: '${_fmtQty(preset)} $pricingUnit',
                 selected: selected,
                 trailingText: presetPrice,
                 onTap: () {
@@ -1108,7 +1380,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.remove, size: 18),
                     onPressed: _quantity > _moq
-                        ? () => _setQuantity(_quantity - 1.0)
+                        ? () => _setQuantity(_quantity - step)
                         : null,
                   ),
                   const SizedBox(width: 6),
@@ -1125,15 +1397,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                       ),
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: '${_moq.toInt()}',
+                        hintText: _fmtQty(_moq),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 6),
                         border: const OutlineInputBorder(),
                       ),
                       onChanged: (v) {
                         final parsed = double.tryParse(v.trim());
-                        if (parsed != null && parsed > 0) {
-                          _setQuantity(parsed, updateText: false);
+                        if (parsed != null) {
+                          _setQuantity(parsed,
+                              updateText: false, clampToMax: false);
                         }
                       },
                     ),
@@ -1143,9 +1416,64 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.add, size: 18),
                     onPressed: (_maxQty == null || _quantity < _maxQty!)
-                        ? () => _setQuantity(_quantity + 1.0)
+                        ? () => _setQuantity(_quantity + step)
                         : null,
                   ),
+                ],
+              ),
+            ),
+          ],
+          if (_stockBlockedReason != null || _qtyValidationError != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.errorBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.errorBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.warning_amber_rounded,
+                          size: 16, color: AppTheme.errorRed),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _stockBlockedReason ?? _qtyValidationError!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.errorRed,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_stockTrackingMode == 'tracked') ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.primaryGreenDark,
+                        side: const BorderSide(color: AppTheme.primaryGreen),
+                        backgroundColor: AppTheme.white,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _openAlternativeVendors,
+                      icon: const Icon(Icons.storefront_outlined, size: 16),
+                      label: const Text(
+                        'Find Alternative Vendors with Stock',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

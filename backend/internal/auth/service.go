@@ -12,6 +12,7 @@ import (
 	"dodo-universe-backend/internal/database"
 	"dodo-universe-backend/internal/models"
 	"dodo-universe-backend/pkg/validator"
+
 	"github.com/google/uuid"
 )
 
@@ -32,6 +33,7 @@ var (
 type Service interface {
 	SendRegistrationOTP(ctx context.Context, fullName, mobile, email string) error
 	VerifyRegistrationMobile(ctx context.Context, mobile, otp, fullName, email string) (*VerifyMobileResult, error)
+	ResendRegistrationEmailOTP(ctx context.Context, registrationToken, email string) error
 	VerifyRegistrationEmail(ctx context.Context, registrationToken, email, otp string) (*models.AuthResponse, error)
 	SendLoginOTP(ctx context.Context, mobile string) error
 	VerifyLoginOTP(ctx context.Context, mobile, otp string) (*models.AuthResponse, error)
@@ -338,7 +340,9 @@ func (s *authService) VerifyRegistrationMobile(ctx context.Context, mobile, otp,
 
 	// Dispatch email OTP after successful transaction commit
 	if emailToDispatch != "" && emailOTPToDispatch != "" {
-		_ = s.otpProvider.SendEmail(ctx, emailToDispatch, "Verify your DODO Universe email", fmt.Sprintf("Your email verification code is: %s", emailOTPToDispatch), emailOTPToDispatch)
+		if err := s.otpProvider.SendEmail(ctx, emailToDispatch, "Verify your DODO Universe email", fmt.Sprintf("Your email verification code is: %s", emailOTPToDispatch), emailOTPToDispatch); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrDeliveryFailed, err)
+		}
 	}
 
 	return &VerifyMobileResult{
@@ -346,6 +350,95 @@ func (s *authService) VerifyRegistrationMobile(ctx context.Context, mobile, otp,
 		MobileVerified:    true,
 		Message:           "Mobile verified successfully",
 	}, nil
+}
+
+func (s *authService) ResendRegistrationEmailOTP(ctx context.Context, registrationToken, email string) error {
+	validEmail, err := validator.ValidateEmail(email)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(registrationToken) == "" {
+		return ErrInvalidSession
+	}
+
+	tokenHash := HashToken(registrationToken)
+	pending, err := s.store.PendingRegistrations().FindByTokenHash(ctx, tokenHash)
+	if err != nil {
+		if errors.Is(err, database.ErrNotFound) {
+			return ErrInvalidSession
+		}
+		return fmt.Errorf("failed to find registration session: %w", err)
+	}
+	if pending == nil {
+		return ErrInvalidSession
+	}
+	if time.Now().UTC().After(pending.ExpiresAt) {
+		return ErrOTPExpired
+	}
+	if !pending.IsMobileVerified {
+		return ErrMobileNotVerified
+	}
+
+	// Ensure email is not already taken by a completed user account
+	existingEmailUser, err := s.store.Users().FindByEmail(ctx, validEmail)
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
+		return fmt.Errorf("failed to query user by email: %w", err)
+	}
+	if err == nil && existingEmailUser != nil && existingEmailUser.IsRegistrationComplete && existingEmailUser.ID != pending.UserID {
+		return ErrUserAlreadyExists
+	}
+
+	emailOTP, err := s.otpProvider.GenerateOTP(ctx, validEmail)
+	if err != nil {
+		return fmt.Errorf("failed to generate email OTP: %w", err)
+	}
+	emailOTPHash, err := s.otpProvider.HashOTP(emailOTP)
+	if err != nil {
+		return fmt.Errorf("failed to hash email OTP: %w", err)
+	}
+
+	now := time.Now().UTC()
+	err = s.store.WithTx(ctx, func(tx database.Store) error {
+		pending.Email = validEmail
+		pending.ExpiresAt = now.Add(OTPExpiryDuration)
+		if err := tx.PendingRegistrations().CreateOrReplace(ctx, pending); err != nil {
+			return fmt.Errorf("failed to update pending registration email: %w", err)
+		}
+
+		user, err := tx.Users().FindByID(ctx, pending.UserID)
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			return fmt.Errorf("failed to query user: %w", err)
+		}
+		if user != nil {
+			user.Email = &validEmail
+			if err := tx.Users().Update(ctx, user); err != nil {
+				return fmt.Errorf("failed to update user email: %w", err)
+			}
+		}
+
+		emailChallenge := &models.OTPChallenge{
+			ID:             uuid.New(),
+			Destination:    validEmail,
+			Purpose:        models.OTPPurposeEmailRegistration,
+			OTPHash:        emailOTPHash,
+			FailedAttempts: 0,
+			MaxAttempts:    MaxOTPAttempts,
+			ExpiresAt:      now.Add(OTPExpiryDuration),
+			CreatedAt:      now,
+		}
+		if err := tx.OTPChallenges().Create(ctx, emailChallenge); err != nil {
+			return fmt.Errorf("failed to create email challenge: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := s.otpProvider.SendEmail(ctx, validEmail, "Verify your DODO Universe email", fmt.Sprintf("Your email verification code is: %s", emailOTP), emailOTP); err != nil {
+		return fmt.Errorf("%w: %v", ErrDeliveryFailed, err)
+	}
+	return nil
 }
 
 func (s *authService) VerifyRegistrationEmail(ctx context.Context, registrationToken, email, otp string) (*models.AuthResponse, error) {

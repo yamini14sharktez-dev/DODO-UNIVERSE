@@ -12,6 +12,7 @@ import 'audit_logs_screen.dart';
 import 'dashboard_screen.dart';
 import 'form_builder_screen.dart';
 import 'home_sections_screen.dart';
+import 'inventory_monitor_screen.dart';
 import 'listings_screen.dart';
 import 'notifications_screen.dart';
 import 'orders_screen.dart';
@@ -43,9 +44,9 @@ class _AdminShellScreenState extends State<AdminShellScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.dashboardMetrics,
-    AdminSyncTopic.notifications,
-  };
+        AdminSyncTopic.dashboardMetrics,
+        AdminSyncTopic.notifications,
+      };
 
   @override
   Duration? get autoRefreshInterval => const Duration(seconds: 30);
@@ -111,6 +112,8 @@ class _AdminShellScreenState extends State<AdminShellScreen>
         return 'Dynamic Service Form Builder';
       case AdminModule.listings:
         return 'Catalog Products & Listings';
+      case AdminModule.inventory:
+        return 'Inventory Health & Stock Ledger Monitoring';
       case AdminModule.orders:
         return 'Platform Orders & Bookings';
       case AdminModule.requestsQuotes:
@@ -150,6 +153,8 @@ class _AdminShellScreenState extends State<AdminShellScreen>
         return const FormBuilderScreen();
       case AdminModule.listings:
         return const ListingsScreen();
+      case AdminModule.inventory:
+        return const InventoryMonitorScreen();
       case AdminModule.orders:
         return const OrdersScreen();
       case AdminModule.requestsQuotes:
@@ -180,7 +185,8 @@ class _AdminShellScreenState extends State<AdminShellScreen>
 
   @override
   Widget build(BuildContext context) {
-    final currentAdmin = widget.authState.currentAdmin ?? AdminApiClient().currentAdmin;
+    final currentAdmin =
+        widget.authState.currentAdmin ?? AdminApiClient().currentAdmin;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -213,10 +219,12 @@ class _AdminShellScreenState extends State<AdminShellScreen>
                       admin: currentAdmin,
                       onLogout: _logout,
                       showMenuButton: !isWide,
-                      onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      onMenuPressed: () =>
+                          _scaffoldKey.currentState?.openDrawer(),
                       unreadNotifications: _metrics?.unreadNotifications ?? 0,
                       onOpenNotifications: () {
-                        setState(() => _currentModule = AdminModule.notifications);
+                        setState(
+                            () => _currentModule = AdminModule.notifications);
                       },
                     ),
                     Expanded(

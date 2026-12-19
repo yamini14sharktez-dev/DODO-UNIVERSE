@@ -75,6 +75,7 @@ void main() {
             'final_price': 12.0,
             'pricing_unit': 'piece',
             'min_order_quantity': 100,
+            'available_stock': 5000,
             'approval_status': 'approved',
             'is_active': true,
           },
@@ -206,6 +207,7 @@ void main() {
                   'final_price': 12.0,
                   'pricing_unit': 'piece',
                   'min_order_quantity': 100,
+                  'available_stock': 5000,
                 },
                 {
                   'id': 'l-2',
@@ -218,6 +220,7 @@ void main() {
                   'final_price': 9.0,
                   'pricing_unit': 'piece',
                   'min_order_quantity': 50,
+                  'available_stock': 5000,
                 },
               ],
             },

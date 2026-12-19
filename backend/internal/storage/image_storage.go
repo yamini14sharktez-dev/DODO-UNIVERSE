@@ -204,6 +204,10 @@ func (s *SupabaseImageStorage) DeleteImage(ctx context.Context, objectPath strin
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return fmt.Errorf("supabase image delete failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
 	return nil
 }
 

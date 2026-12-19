@@ -33,15 +33,15 @@ class AdminUser {
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'email': email,
-    'phone': phone,
-    'full_name': fullName,
-    'role': role,
-    'is_active': isActive,
-    'last_login_at': lastLoginAt,
-    'created_at': createdAt,
-  };
+        'id': id,
+        'email': email,
+        'phone': phone,
+        'full_name': fullName,
+        'role': role,
+        'is_active': isActive,
+        'last_login_at': lastLoginAt,
+        'created_at': createdAt,
+      };
 }
 
 class DashboardMetrics {
@@ -97,7 +97,8 @@ class DashboardMetrics {
       cancelledOrders: json['cancelled_orders'] ?? 0,
       pendingQuoteRequests: json['pending_quote_requests'] ?? 0,
       unreadNotifications: json['unread_notifications'] ?? 0,
-      totalPaymentVolume: (json['total_payment_volume'] as num?)?.toDouble() ?? 0.0,
+      totalPaymentVolume:
+          (json['total_payment_volume'] as num?)?.toDouble() ?? 0.0,
       recentActivity: (json['recent_activity'] as List<dynamic>?)
               ?.map((e) => AuditLogItem.fromJson(e))
               .toList() ??
@@ -367,22 +368,24 @@ class FormFieldItem {
       label: json['label'] ?? '',
       placeholder: json['placeholder'],
       required: json['required'] ?? false,
-      options: (json['options'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      options: (json['options'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       dependsOnFieldId: json['depends_on_field_id']?.toString(),
       dependsOnValue: json['depends_on_value']?.toString(),
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'id': id,
-    'type': type,
-    'label': label,
-    'placeholder': placeholder,
-    'required': required,
-    if (options != null) 'options': options,
-    if (dependsOnFieldId != null) 'depends_on_field_id': dependsOnFieldId,
-    if (dependsOnValue != null) 'depends_on_value': dependsOnValue,
-  };
+        'id': id,
+        'type': type,
+        'label': label,
+        'placeholder': placeholder,
+        'required': required,
+        if (options != null) 'options': options,
+        if (dependsOnFieldId != null) 'depends_on_field_id': dependsOnFieldId,
+        if (dependsOnValue != null) 'depends_on_value': dependsOnValue,
+      };
 }
 
 class FormDefinitionListItem {
@@ -445,6 +448,13 @@ class ProductListingItem {
   final double? maxOrderQuantity;
   final double? minOrderValue;
   final double? availableStock;
+  final double reservedStock;
+  final String stockTrackingMode;
+  final double? lowStockThreshold;
+  final double? effectiveLowStockThreshold;
+  final double quantityStep;
+  final int stockVersion;
+  final String? availabilityStatus;
   final bool hasTransportation;
   final double transportationFee;
   final bool isActive;
@@ -473,6 +483,13 @@ class ProductListingItem {
     this.maxOrderQuantity,
     this.minOrderValue,
     this.availableStock,
+    this.reservedStock = 0.0,
+    this.stockTrackingMode = 'tracked',
+    this.lowStockThreshold,
+    this.effectiveLowStockThreshold,
+    this.quantityStep = 1.0,
+    this.stockVersion = 1,
+    this.availabilityStatus,
     required this.hasTransportation,
     required this.transportationFee,
     required this.isActive,
@@ -517,8 +534,17 @@ class ProductListingItem {
       maxOrderQuantity: (json['max_order_quantity'] as num?)?.toDouble(),
       minOrderValue: (json['min_order_value'] as num?)?.toDouble(),
       availableStock: (json['available_stock'] as num?)?.toDouble(),
+      reservedStock: (json['reserved_stock'] as num?)?.toDouble() ?? 0.0,
+      stockTrackingMode: json['stock_tracking_mode']?.toString() ?? 'tracked',
+      lowStockThreshold: (json['low_stock_threshold'] as num?)?.toDouble(),
+      effectiveLowStockThreshold:
+          (json['effective_low_stock_threshold'] as num?)?.toDouble(),
+      quantityStep: (json['quantity_step'] as num?)?.toDouble() ?? 1.0,
+      stockVersion: (json['stock_version'] as num?)?.toInt() ?? 1,
+      availabilityStatus: json['availability_status']?.toString(),
       hasTransportation: json['has_transportation'] ?? false,
-      transportationFee: (json['transportation_fee'] as num?)?.toDouble() ?? 0.0,
+      transportationFee:
+          (json['transportation_fee'] as num?)?.toDouble() ?? 0.0,
       isActive: json['is_active'] ?? true,
       approvalStatus: json['approval_status'] ?? 'pending',
       reviewNotes: json['review_notes']?.toString(),
@@ -672,15 +698,17 @@ class AdminOrderItem {
       orderDetails: json['order_details'] is Map<String, dynamic>
           ? json['order_details']
           : {},
-      booking: json['booking'] != null && json['booking'] is Map<String, dynamic>
-          ? ServiceBookingItem.fromJson(json['booking'])
-          : null,
+      booking:
+          json['booking'] != null && json['booking'] is Map<String, dynamic>
+              ? ServiceBookingItem.fromJson(json['booking'])
+              : null,
       disputeReason: json['dispute_reason'],
       disputeResolution: json['dispute_resolution'],
       masterOrderId: json['master_order_id']?.toString(),
-      configurationSnapshot: json['configuration_snapshot'] is Map<String, dynamic>
-          ? json['configuration_snapshot']
-          : null,
+      configurationSnapshot:
+          json['configuration_snapshot'] is Map<String, dynamic>
+              ? json['configuration_snapshot']
+              : null,
       createdAt: json['created_at'] ?? '',
     );
   }
@@ -781,7 +809,8 @@ class CommissionRuleItem {
       id: json['id'] ?? '',
       categoryId: json['category_id'],
       categoryName: json['category_name'],
-      commissionPercent: (json['commission_percent'] as num?)?.toDouble() ?? 10.0,
+      commissionPercent:
+          (json['commission_percent'] as num?)?.toDouble() ?? 10.0,
       fixedFee: (json['fixed_fee'] as num?)?.toDouble() ?? 0.0,
       isActive: json['is_active'] ?? true,
     );
@@ -913,9 +942,8 @@ class GlobalVendorRegistrationItem {
       gstNumber: json['gst_number'],
       aadhaarLast4: json['aadhaar_last4'],
       documents: json['documents'] is List ? json['documents'] : [],
-      formData: json['form_data'] is Map<String, dynamic>
-          ? json['form_data']
-          : {},
+      formData:
+          json['form_data'] is Map<String, dynamic> ? json['form_data'] : {},
       formVersion: json['form_version'] is int ? json['form_version'] : 1,
       status: json['status'] ?? 'pending_review',
       rejectionReason: json['rejection_reason'],
@@ -966,7 +994,8 @@ class GlobalVendorRegistrationHistoryItem {
     required this.createdAt,
   });
 
-  factory GlobalVendorRegistrationHistoryItem.fromJson(Map<String, dynamic> json) {
+  factory GlobalVendorRegistrationHistoryItem.fromJson(
+      Map<String, dynamic> json) {
     return GlobalVendorRegistrationHistoryItem(
       id: json['id'] ?? '',
       registrationId: json['registration_id'] ?? '',
@@ -977,7 +1006,9 @@ class GlobalVendorRegistrationHistoryItem {
       reason: json['reason'],
       notes: json['notes'],
       formVersion: json['form_version'] is int ? json['form_version'] : 1,
-      formDataSnapshot: json['form_data_snapshot'] is Map<String, dynamic> ? json['form_data_snapshot'] : {},
+      formDataSnapshot: json['form_data_snapshot'] is Map<String, dynamic>
+          ? json['form_data_snapshot']
+          : {},
       changedFields: json['changed_fields'],
       actorType: json['actor_type'] ?? 'system',
       actorName: json['actor_name'],
@@ -1017,7 +1048,8 @@ class GlobalVendorCorrectionRequestItem {
     required this.updatedAt,
   });
 
-  factory GlobalVendorCorrectionRequestItem.fromJson(Map<String, dynamic> json) {
+  factory GlobalVendorCorrectionRequestItem.fromJson(
+      Map<String, dynamic> json) {
     return GlobalVendorCorrectionRequestItem(
       id: json['id'] ?? '',
       registrationId: json['registration_id'] ?? '',
@@ -1389,8 +1421,8 @@ class HomeServiceSectionsData {
       if (raw is! List) return const [];
       return raw
           .whereType<Map>()
-          .map((e) => HomeServiceSectionEntry.fromJson(
-              Map<String, dynamic>.from(e)))
+          .map((e) =>
+              HomeServiceSectionEntry.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     }
 

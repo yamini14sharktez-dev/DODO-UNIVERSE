@@ -173,7 +173,8 @@ void main() {
 
     // Invalidate dashboardMetrics -> DashboardScreen silently updates to new value
     fakeApi.pendingOrdersValue = 19;
-    AdminSyncService.instance.invalidate(const [AdminSyncTopic.dashboardMetrics]);
+    AdminSyncService.instance
+        .invalidate(const [AdminSyncTopic.dashboardMetrics]);
     await tester.pumpAndSettle();
 
     expect(fakeApi.metricsCalls, 2);

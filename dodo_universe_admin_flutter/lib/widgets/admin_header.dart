@@ -190,7 +190,8 @@ class AdminHeader extends StatelessWidget {
                   ],
                   if (isCompact)
                     IconButton(
-                      icon: const Icon(Icons.logout, size: 18, color: AdminTheme.error),
+                      icon: const Icon(Icons.logout,
+                          size: 18, color: AdminTheme.error),
                       onPressed: onLogout,
                       tooltip: 'Logout',
                     )
@@ -198,14 +199,16 @@ class AdminHeader extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: onLogout,
                       icon: const Icon(Icons.logout, size: 14),
-                      label: const Text('Logout', style: TextStyle(fontSize: 12)),
+                      label:
+                          const Text('Logout', style: TextStyle(fontSize: 12)),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AdminTheme.error,
                         side: const BorderSide(color: AdminTheme.border),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
                       ),
                     ),
                 ],

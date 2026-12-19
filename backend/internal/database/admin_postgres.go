@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dodo-universe-backend/internal/models"
+
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -1049,10 +1050,10 @@ func (r *pgAdminRepo) DirectEditGlobalVendorRegistration(ctx context.Context, re
 	`, registrationID, cur.UserID, cur.Status, reason, cur.FormVersion, mergedJSON, changesJSON, adminID, adminName, now)
 
 	metaJSON, _ := json.Marshal(map[string]interface{}{
-		"reason":     reason,
-		"changes":    changes,
-		"edited_by":  adminName,
-		"edited_at":  now.Format(time.RFC3339),
+		"reason":    reason,
+		"changes":   changes,
+		"edited_by": adminName,
+		"edited_at": now.Format(time.RFC3339),
 	})
 	_, _ = r.q().ExecContext(ctx, `
 		INSERT INTO public.vendor_notifications (
@@ -1113,10 +1114,10 @@ func (r *pgAdminRepo) TriggerGlobalFormReverification(ctx context.Context, formV
 	defer rows.Close()
 
 	type affectedVendor struct {
-		id      uuid.UUID
-		userID  uuid.UUID
-		fVer    int
-		fData   []byte
+		id     uuid.UUID
+		userID uuid.UUID
+		fVer   int
+		fData  []byte
 	}
 	var vendors []affectedVendor
 	for rows.Next() {
@@ -1581,7 +1582,9 @@ func (r *pgAdminRepo) UpdateCategory(ctx context.Context, cat *models.ServiceCat
 			SET is_active = FALSE, updated_at = NOW()
 			WHERE id IN (SELECT id FROM cat_tree);
 		`
-		_, _ = r.q().ExecContext(ctx, cascadeCatQuery, cat.ID)
+		if _, err := r.q().ExecContext(ctx, cascadeCatQuery, cat.ID); err != nil {
+			return fmt.Errorf("failed to cascade category deactivation: %w", err)
+		}
 
 		cascadeListingsQuery := `
 			WITH RECURSIVE cat_tree AS (
@@ -1594,7 +1597,9 @@ func (r *pgAdminRepo) UpdateCategory(ctx context.Context, cat *models.ServiceCat
 			SET is_active = FALSE, updated_at = NOW()
 			WHERE category_id IN (SELECT id FROM cat_tree);
 		`
-		_, _ = r.q().ExecContext(ctx, cascadeListingsQuery, cat.ID)
+		if _, err := r.q().ExecContext(ctx, cascadeListingsQuery, cat.ID); err != nil {
+			return fmt.Errorf("failed to cascade listing deactivation for category: %w", err)
+		}
 	}
 
 	return nil
@@ -2262,6 +2267,8 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 		       pl.is_active, pl.approval_status, COALESCE(pl.review_notes, ''), COALESCE(pl.regular_price, pl.unit_price),
 		       COALESCE(pl.discount_type, 'none'), COALESCE(pl.discount_value, 0.00),
 		       COALESCE(pl.final_price, pl.unit_price), pl.max_order_quantity, pl.min_order_value, pl.available_stock,
+		       COALESCE(pl.stock_tracking_mode, ''), COALESCE(pl.reserved_stock, 0), pl.low_stock_threshold,
+		       COALESCE(pl.quantity_step, 1.00), COALESCE(pl.stock_version, 1),
 		       COALESCE(pl.service_rules, '{}'::jsonb),
 		       COALESCE(pl.images, '{}'::text[]), pl.deleted_at,
 		       pl.created_at, pl.updated_at
@@ -2284,7 +2291,7 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 	var list []*models.ProductListing
 	for rows.Next() {
 		pl := &models.ProductListing{}
-		var maxOrd, minVal, availStock sql.NullFloat64
+		var maxOrd, minVal, availStock, lowThresh sql.NullFloat64
 		var sRules []byte
 		if err := rows.Scan(
 			&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
@@ -2293,11 +2300,16 @@ func (r *pgAdminRepo) ListListings(ctx context.Context, status string, limit, of
 			&pl.MinOrderQuantity, &pl.HasTransportation, &pl.TransportationFee,
 			&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &pl.RegularPrice, &pl.DiscountType,
 			&pl.DiscountValue, &pl.FinalPrice, &maxOrd, &minVal, &availStock,
+			&pl.StockTrackingMode, &pl.ReservedStock, &lowThresh, &pl.QuantityStep, &pl.StockVersion,
 			&sRules,
 			pq.Array(&pl.Images), &pl.DeletedAt,
 			&pl.CreatedAt, &pl.UpdatedAt,
 		); err != nil {
 			return nil, 0, err
+		}
+		if lowThresh.Valid {
+			v := lowThresh.Float64
+			pl.LowStockThreshold = &v
 		}
 		pl.ServiceRules = sRules
 		if maxOrd.Valid {
@@ -2346,6 +2358,8 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 		       pl.is_active, pl.approval_status, COALESCE(pl.review_notes, ''), COALESCE(pl.regular_price, pl.unit_price),
 		       COALESCE(pl.discount_type, 'none'), COALESCE(pl.discount_value, 0.00),
 		       COALESCE(pl.final_price, pl.unit_price), pl.max_order_quantity, pl.min_order_value, pl.available_stock,
+		       COALESCE(pl.stock_tracking_mode, ''), COALESCE(pl.reserved_stock, 0), pl.low_stock_threshold,
+		       COALESCE(pl.quantity_step, 1.00), COALESCE(pl.stock_version, 1),
 		       COALESCE(pl.service_rules, '{}'::jsonb),
 		       COALESCE(pl.images, '{}'::text[]), pl.deleted_at,
 		       pl.created_at, pl.updated_at
@@ -2356,7 +2370,7 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 		WHERE pl.id = $1 AND pl.deleted_at IS NULL
 	`
 	pl := &models.ProductListing{}
-	var maxOrd, minVal, availStock sql.NullFloat64
+	var maxOrd, minVal, availStock, lowThresh sql.NullFloat64
 	var sRules []byte
 	err := r.q().QueryRowContext(ctx, query, id).Scan(
 		&pl.ID, &pl.VendorID, &pl.VendorName, &pl.CategoryID, &pl.CategoryName,
@@ -2365,6 +2379,7 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 		&pl.MinOrderQuantity, &pl.HasTransportation, &pl.TransportationFee,
 		&pl.IsActive, &pl.ApprovalStatus, &pl.ReviewNotes, &pl.RegularPrice, &pl.DiscountType,
 		&pl.DiscountValue, &pl.FinalPrice, &maxOrd, &minVal, &availStock,
+		&pl.StockTrackingMode, &pl.ReservedStock, &lowThresh, &pl.QuantityStep, &pl.StockVersion,
 		&sRules,
 		pq.Array(&pl.Images), &pl.DeletedAt,
 		&pl.CreatedAt, &pl.UpdatedAt,
@@ -2376,6 +2391,10 @@ func (r *pgAdminRepo) GetListing(ctx context.Context, id uuid.UUID) (*models.Pro
 		return nil, err
 	}
 	pl.ServiceRules = sRules
+	if lowThresh.Valid {
+		v := lowThresh.Float64
+		pl.LowStockThreshold = &v
+	}
 	if maxOrd.Valid {
 		v := maxOrd.Float64
 		pl.MaxOrderQuantity = &v
@@ -2402,6 +2421,16 @@ func (r *pgAdminRepo) CreateListing(ctx context.Context, pl *models.ProductListi
 	if pl.Images == nil {
 		pl.Images = []string{}
 	}
+	mode := pl.StockTrackingMode
+	if !models.IsValidStockTrackingMode(mode) {
+		if derived, mErr := models.DefaultStockTrackingModeForListingType(pl.ListingType); mErr == nil {
+			mode = derived
+		}
+	}
+	qStep := pl.QuantityStep
+	if qStep <= 0 {
+		qStep = 1.0
+	}
 	sRules := pl.ServiceRules
 	if len(sRules) == 0 {
 		sRules = []byte("{}")
@@ -2413,15 +2442,17 @@ func (r *pgAdminRepo) CreateListing(ctx context.Context, pl *models.ProductListi
 			unit_price, pricing_unit, min_order_quantity, has_transportation,
 			transportation_fee, is_active, approval_status, service_rules,
 			regular_price, discount_type, discount_value, final_price,
-			max_order_quantity, min_order_value, available_stock, images,
-			created_at, updated_at
+			max_order_quantity, min_order_value, available_stock,
+			stock_tracking_mode, reserved_stock, low_stock_threshold, quantity_step, stock_version,
+			images, created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6,
 			$7, $8, $9, $10,
 			$11, $12, $13, $14,
 			$15, $16, $17, $18,
-			$19, $20, $21, $22,
-			$23, $23
+			$19, $20, $21,
+			NULLIF($22, ''), 0.00, $23, $24, 1,
+			$25, $26, $26
 		)
 	`
 	_, err := r.q().ExecContext(ctx, query,
@@ -2429,8 +2460,9 @@ func (r *pgAdminRepo) CreateListing(ctx context.Context, pl *models.ProductListi
 		pl.UnitPrice, pl.PricingUnit, pl.MinOrderQuantity, pl.HasTransportation,
 		pl.TransportationFee, pl.IsActive, pl.ApprovalStatus, sRules,
 		pl.RegularPrice, pl.DiscountType, pl.DiscountValue, pl.FinalPrice,
-		pl.MaxOrderQuantity, pl.MinOrderValue, pl.AvailableStock, pq.Array(pl.Images),
-		now,
+		pl.MaxOrderQuantity, pl.MinOrderValue, pl.AvailableStock,
+		mode, pl.LowStockThreshold, qStep,
+		pq.Array(pl.Images), now,
 	)
 	return err
 }
@@ -2445,6 +2477,17 @@ func (r *pgAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, pl *model
 		pl.Images = []string{}
 	}
 
+	mode := pl.StockTrackingMode
+	if !models.IsValidStockTrackingMode(mode) {
+		if derived, mErr := models.DefaultStockTrackingModeForListingType(pl.ListingType); mErr == nil {
+			mode = derived
+		}
+	}
+	qStep := pl.QuantityStep
+	if qStep <= 0 {
+		qStep = 1.0
+	}
+
 	query := `
 		UPDATE public.product_listings
 		SET title = $2, description = $3, category_id = $4, listing_type = $5,
@@ -2452,7 +2495,12 @@ func (r *pgAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, pl *model
 		    has_transportation = $9, transportation_fee = $10, is_active = $11,
 		    regular_price = $12, discount_type = $13, discount_value = $14, final_price = $15,
 		    max_order_quantity = $16, min_order_value = $17, available_stock = $18,
-		    service_rules = $19, images = $20, vendor_category_id = $21, updated_at = $22
+		    service_rules = $19, images = $20, vendor_category_id = $21,
+		    stock_tracking_mode = COALESCE(NULLIF($22, ''), stock_tracking_mode),
+		    low_stock_threshold = $23,
+		    quantity_step = $24,
+		    stock_version = stock_version + 1,
+		    updated_at = $25
 		WHERE id = $1 AND deleted_at IS NULL
 	`
 	res, err := r.q().ExecContext(ctx, query,
@@ -2461,7 +2509,8 @@ func (r *pgAdminRepo) UpdateListing(ctx context.Context, id uuid.UUID, pl *model
 		pl.HasTransportation, pl.TransportationFee, pl.IsActive,
 		pl.RegularPrice, pl.DiscountType, pl.DiscountValue, pl.FinalPrice,
 		pl.MaxOrderQuantity, pl.MinOrderValue, pl.AvailableStock,
-		sRules, pq.Array(pl.Images), pl.VendorCategoryID, now,
+		sRules, pq.Array(pl.Images), pl.VendorCategoryID,
+		mode, pl.LowStockThreshold, qStep, now,
 	)
 	if err != nil {
 		return err
@@ -3276,19 +3325,45 @@ func (r *pgAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UU
 			var discType, pUnit, title, desc string
 			var hasTrans bool
 
-			if v, ok := prop["regular_price"].(float64); ok { regPrice = v }
-			if v, ok := prop["discount_type"].(string); ok { discType = v }
-			if v, ok := prop["discount_value"].(float64); ok { discVal = v }
-			if v, ok := prop["final_price"].(float64); ok { finPrice = v }
-			if v, ok := prop["unit_price"].(float64); ok { unitPrice = v }
-			if v, ok := prop["min_order_quantity"].(float64); ok { minOrd = v }
-			if v, ok := prop["max_order_quantity"].(float64); ok { maxOrd = v }
-			if v, ok := prop["available_stock"].(float64); ok { availStock = v }
-			if v, ok := prop["pricing_unit"].(string); ok { pUnit = v }
-			if v, ok := prop["title"].(string); ok { title = v }
-			if v, ok := prop["description"].(string); ok { desc = v }
-			if v, ok := prop["has_transportation"].(bool); ok { hasTrans = v }
-			if v, ok := prop["transportation_fee"].(float64); ok { transFee = v }
+			if v, ok := prop["regular_price"].(float64); ok {
+				regPrice = v
+			}
+			if v, ok := prop["discount_type"].(string); ok {
+				discType = v
+			}
+			if v, ok := prop["discount_value"].(float64); ok {
+				discVal = v
+			}
+			if v, ok := prop["final_price"].(float64); ok {
+				finPrice = v
+			}
+			if v, ok := prop["unit_price"].(float64); ok {
+				unitPrice = v
+			}
+			if v, ok := prop["min_order_quantity"].(float64); ok {
+				minOrd = v
+			}
+			if v, ok := prop["max_order_quantity"].(float64); ok {
+				maxOrd = v
+			}
+			if v, ok := prop["available_stock"].(float64); ok {
+				availStock = v
+			}
+			if v, ok := prop["pricing_unit"].(string); ok {
+				pUnit = v
+			}
+			if v, ok := prop["title"].(string); ok {
+				title = v
+			}
+			if v, ok := prop["description"].(string); ok {
+				desc = v
+			}
+			if v, ok := prop["has_transportation"].(bool); ok {
+				hasTrans = v
+			}
+			if v, ok := prop["transportation_fee"].(float64); ok {
+				transFee = v
+			}
 
 			if finPrice <= 0 && regPrice > 0 {
 				if discType == "percentage" && discVal > 0 {
@@ -3301,6 +3376,14 @@ func (r *pgAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UU
 			}
 			if unitPrice <= 0 {
 				unitPrice = finPrice
+			}
+
+			var maxOrdPtr, availStockPtr *float64
+			if v, ok := prop["max_order_quantity"].(float64); ok && v > 0 {
+				maxOrdPtr = &v
+			}
+			if v, ok := prop["available_stock"].(float64); ok && v >= 0 {
+				availStockPtr = &v
 			}
 
 			updateListingQuery := `
@@ -3316,13 +3399,18 @@ func (r *pgAdminRepo) ReviewListingUpdateRequest(ctx context.Context, id uuid.UU
 				    description = CASE WHEN $10 <> '' THEN $10 ELSE description END,
 				    has_transportation = $11,
 				    transportation_fee = $12,
+				    max_order_quantity = COALESCE($13, max_order_quantity),
+				    available_stock = COALESCE($14, available_stock),
+				    stock_version = stock_version + CASE WHEN $14 IS NOT NULL THEN 1 ELSE 0 END,
 				    updated_at = NOW()
 				WHERE id = $1
 			`
-			_, _ = r.q().ExecContext(ctx, updateListingQuery,
+			if _, err := r.q().ExecContext(ctx, updateListingQuery,
 				req.ListingID, regPrice, discType, discVal, finPrice, unitPrice,
-				pUnit, minOrd, title, desc, hasTrans, transFee,
-			)
+				pUnit, minOrd, title, desc, hasTrans, transFee, maxOrdPtr, availStockPtr,
+			); err != nil {
+				return fmt.Errorf("failed to apply approved listing update to product_listings: %w", err)
+			}
 			_ = maxOrd
 			_ = availStock
 		}

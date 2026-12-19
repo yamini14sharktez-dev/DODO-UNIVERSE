@@ -8,7 +8,13 @@ class AdminApiClient {
   factory AdminApiClient() => _instance;
   AdminApiClient._internal();
 
-  String baseUrl = 'http://localhost:8080/api/v1/admin';
+  static const String _configuredApiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://localhost:8080',
+  );
+
+  String baseUrl =
+      '${_configuredApiBaseUrl.replaceFirst(RegExp(r'/+$'), '')}/api/v1/admin';
   String? accessToken;
   String? refreshToken;
   AdminUser? currentAdmin;
@@ -83,7 +89,9 @@ class AdminApiClient {
                 ? parsed['data'] as Map<String, dynamic>
                 : parsed as Map<String, dynamic>;
 
-        final tokens = data['tokens'] as Map<String, dynamic>? ?? {};
+        final tokens = data['tokens'] is Map<String, dynamic>
+            ? data['tokens'] as Map<String, dynamic>
+            : data;
         final newAccess = tokens['access_token']?.toString();
         final newRefresh = tokens['refresh_token']?.toString() ?? refresh;
 
@@ -547,7 +555,8 @@ class AdminApiClient {
 
   Future<CategoryDeleteImpact> getCategoryDeleteImpact(String id) async {
     final data = await get('/categories/$id/delete-impact');
-    return CategoryDeleteImpact.fromJson(Map<String, dynamic>.from(data as Map));
+    return CategoryDeleteImpact.fromJson(
+        Map<String, dynamic>.from(data as Map));
   }
 
   Future<Map<String, dynamic>> permanentDeleteMainService(
@@ -642,8 +651,7 @@ class AdminApiClient {
 
   Future<List<String>> reorderListingImages(
       String id, List<String> images) async {
-    final data =
-        await put('/listings/$id/images/reorder', {'images': images});
+    final data = await put('/listings/$id/images/reorder', {'images': images});
     if (data is Map && data['images'] is List) {
       return (data['images'] as List).map((e) => e.toString()).toList();
     }
@@ -657,7 +665,8 @@ class AdminApiClient {
   }) async {
     final headers = await _headers();
     headers.remove('Content-Type');
-    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/images/upload'));
+    final req =
+        http.MultipartRequest('POST', Uri.parse('$baseUrl/images/upload'));
     req.headers.addAll(headers);
     req.fields['folder'] = folder;
     req.files.add(
@@ -991,7 +1000,8 @@ class AdminApiClient {
     final data = await get('/banners');
     final items = (data is Map ? data['items'] : null) as List<dynamic>? ?? [];
     return items
-        .map((e) => PromotionalBannerItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map((e) =>
+            PromotionalBannerItem.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
   }
 
@@ -1061,5 +1071,30 @@ class AdminApiClient {
         .map((e) =>
             HomeServiceSectionEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  // Inventory Monitoring & Stock Audit (Phase 4B)
+  Future<Map<String, dynamic>> getInventoryOverview() async {
+    final data = await get('/inventory/overview');
+    return data is Map<String, dynamic>
+        ? data
+        : Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> getListingStockLedger(String listingId,
+      {int limit = 50, int offset = 0}) async {
+    final data = await get(
+        '/listings/$listingId/stock-ledger?limit=$limit&offset=$offset');
+    return data is Map<String, dynamic>
+        ? data
+        : Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> adjustListingStock(
+      String listingId, Map<String, dynamic> body) async {
+    final data = await post('/listings/$listingId/stock-adjust', body);
+    return data is Map<String, dynamic>
+        ? data
+        : Map<String, dynamic>.from(data as Map);
   }
 }

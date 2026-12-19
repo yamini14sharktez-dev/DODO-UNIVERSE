@@ -231,8 +231,8 @@ class ApiClient {
         final data = decoded is Map && decoded.containsKey('data')
             ? decoded['data']
             : decoded;
-        if (data is Map && data['tokens'] is Map) {
-          final tokens = data['tokens'] as Map;
+        if (data is Map) {
+          final tokens = data['tokens'] is Map ? data['tokens'] as Map : data;
           final newAccess = tokens['access_token']?.toString();
           final newRefresh = tokens['refresh_token']?.toString() ?? refresh;
           if (newAccess != null && newAccess.isNotEmpty) {
@@ -1261,6 +1261,28 @@ class ApiClient {
   Future<dynamic> transitionOrderStatus(
       String orderId, Map<String, dynamic> body) async {
     return await post('/api/v1/orders/$orderId/status', body: body);
+  }
+
+  Future<dynamic> findAlternativeVendors(Map<String, dynamic> body) async {
+    return await post('/api/v1/catalog/alternative-vendors', body: body);
+  }
+
+  Future<dynamic> adjustVendorListingStock(
+      String listingId, Map<String, dynamic> body) async {
+    return await post('/api/v1/vendor/listings/$listingId/stock-adjust',
+        body: body);
+  }
+
+  Future<dynamic> getVendorListingStockLedger(String listingId,
+      {int limit = 50, int offset = 0}) async {
+    return await get(
+        '/api/v1/vendor/listings/$listingId/stock-ledger?limit=$limit&offset=$offset');
+  }
+
+  Future<dynamic> getVendorInventoryLedger(
+      {int limit = 50, int offset = 0}) async {
+    return await get(
+        '/api/v1/vendor/inventory/ledger?limit=$limit&offset=$offset');
   }
 
   dynamic _processResponse(http.Response res) {

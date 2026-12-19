@@ -23,9 +23,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
 
   @override
   Set<AdminSyncTopic> get syncTopics => const {
-    AdminSyncTopic.homeSections,
-    AdminSyncTopic.servicesCategories,
-  };
+        AdminSyncTopic.homeSections,
+        AdminSyncTopic.servicesCategories,
+      };
 
   @override
   Future<void> onAutoRefresh({required bool silent}) =>
@@ -47,7 +47,10 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
   }
 
   Future<void> _loadData({bool silent = false}) async {
-    if (!silent && _mainServices.isEmpty && _ourServices.isEmpty && _popularServices.isEmpty) {
+    if (!silent &&
+        _mainServices.isEmpty &&
+        _ourServices.isEmpty &&
+        _popularServices.isEmpty) {
       setState(() {
         _loading = true;
         _error = null;
@@ -83,7 +86,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        if (_mainServices.isEmpty && _ourServices.isEmpty && _popularServices.isEmpty) {
+        if (_mainServices.isEmpty &&
+            _ourServices.isEmpty &&
+            _popularServices.isEmpty) {
           _error = e.toString().replaceAll('Exception: ', '');
         }
         _loading = false;
@@ -151,8 +156,8 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
     if (_savingSection.isNotEmpty) return;
     setState(() => _savingSection = sectionType);
     try {
-      final saved =
-          await _client.saveHomeServiceSection(sectionType, _listFor(sectionType));
+      final saved = await _client.saveHomeServiceSection(
+          sectionType, _listFor(sectionType));
       if (!mounted) return;
       _setListFor(sectionType, saved);
       AdminSyncService.instance.invalidate(const [AdminSyncTopic.homeSections]);
@@ -355,8 +360,9 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                       ),
                       IconButton(
                         tooltip: 'Move Up',
-                        onPressed:
-                            idx > 0 ? () => _moveItem(sectionType, idx, -1) : null,
+                        onPressed: idx > 0
+                            ? () => _moveItem(sectionType, idx, -1)
+                            : null,
                         icon: const Icon(Icons.arrow_upward_rounded, size: 18),
                       ),
                       IconButton(
@@ -364,7 +370,8 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                         onPressed: idx < items.length - 1
                             ? () => _moveItem(sectionType, idx, 1)
                             : null,
-                        icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                        icon:
+                            const Icon(Icons.arrow_downward_rounded, size: 18),
                       ),
                       Switch(
                         value: item.isActive,
@@ -562,7 +569,8 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
                                   _addMainService(sectionType, cat),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AdminTheme.pine700,
-                                side: const BorderSide(color: AdminTheme.pine700),
+                                side:
+                                    const BorderSide(color: AdminTheme.pine700),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 10, vertical: 6),
                                 minimumSize: Size.zero,

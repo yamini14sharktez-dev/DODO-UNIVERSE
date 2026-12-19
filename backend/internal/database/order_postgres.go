@@ -55,19 +55,30 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 		fType = "standard"
 	}
 
+	stockState := order.StockState
+	if stockState == "" {
+		stockState = models.OrderStockStateNone
+	}
+	var idemKey sql.NullString
+	if trimmed := strings.TrimSpace(order.IdempotencyKey); trimmed != "" {
+		idemKey = sql.NullString{String: trimmed, Valid: true}
+	}
+
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		query := `
 			INSERT INTO public.orders (
 				id, customer_id, vendor_id, listing_id, order_type,
 				status, total_amount, commission_amount, order_details,
 				master_order_id, configuration_snapshot, fulfillment_type,
+				stock_state, payment_expires_at, vendor_response_due_at, idempotency_key,
 				created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $12, $12)
+			) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
 		`
 		_, err := tx.ExecContext(ctx, query,
 			order.ID, order.CustomerID, order.VendorID, order.ListingID, order.OrderType,
 			order.TotalAmount, order.CommissionAmount, oDetails,
-			order.MasterOrderID, cfgSnap, fType, now,
+			order.MasterOrderID, cfgSnap, fType,
+			stockState, order.PaymentExpiresAt, order.VendorResponseDueAt, idemKey, now,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to insert product order: %w", err)
@@ -445,6 +456,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		       o.commission_amount, o.order_details, COALESCE(o.dispute_reason, ''),
 		       COALESCE(o.dispute_resolution, ''), o.resolved_by, o.resolved_at,
 		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
+		       COALESCE(o.stock_state, 'none'), o.payment_expires_at, o.vendor_response_due_at, COALESCE(o.idempotency_key, ''),
 		       o.created_at, o.updated_at
 		FROM public.orders o
 		JOIN public.app_users cu ON o.customer_id = cu.id
@@ -465,6 +477,7 @@ func (r *pgOrderRepo) GetOrder(ctx context.Context, orderID uuid.UUID) (*models.
 		&order.CommissionAmount, &oDetails, &order.DisputeReason,
 		&order.DisputeResolution, &resBy, &order.ResolvedAt,
 		&mID, &cfgSnap, &fType,
+		&order.StockState, &order.PaymentExpiresAt, &order.VendorResponseDueAt, &order.IdempotencyKey,
 		&order.CreatedAt, &order.UpdatedAt,
 	)
 	if err != nil {
@@ -526,6 +539,7 @@ func (r *pgOrderRepo) queryOrdersByColumn(ctx context.Context, whereCol string, 
 		       o.listing_id, COALESCE(pl.title, ''), COALESCE(pl.images, '{}'::text[]), o.status, o.total_amount,
 		       o.commission_amount, o.order_details,
 		       o.master_order_id, COALESCE(o.configuration_snapshot, '{}'::jsonb), COALESCE(o.fulfillment_type, 'standard'),
+		       COALESCE(o.stock_state, 'none'), o.payment_expires_at, o.vendor_response_due_at, COALESCE(o.idempotency_key, ''),
 		       o.created_at, o.updated_at,
 		       sb.id, sb.service_date, sb.timezone, sb.start_at, sb.end_at, sb.duration_minutes,
 		       sb.service_address, sb.booking_status, sb.reschedule_count, COALESCE(sb.special_instructions, ''),
@@ -561,6 +575,7 @@ func (r *pgOrderRepo) queryOrdersByColumn(ctx context.Context, whereCol string, 
 			&lID, &order.ListingTitle, pq.Array(&order.ListingImages), &order.Status, &order.TotalAmount,
 			&order.CommissionAmount, &oDetails,
 			&mID, &cfgSnap, &fType,
+			&order.StockState, &order.PaymentExpiresAt, &order.VendorResponseDueAt, &order.IdempotencyKey,
 			&order.CreatedAt, &order.UpdatedAt,
 			&bID, &bDate, &bTz, &bStart, &bEnd, &bDur,
 			&bAddr, &bStatus, &bResched, &bNotes,
@@ -743,7 +758,9 @@ func (r *pgOrderRepo) TransitionBookingStatus(ctx context.Context, bookingID uui
 
 		// Synchronize parent order status strictly using supported orders_status_check values.
 		if toStatus == "confirmed" || toStatus == "in_service" || toStatus == "completed" || toStatus == "cancelled" || toStatus == "rejected" {
-			_, _ = tx.ExecContext(ctx, `UPDATE public.orders SET status = $2, updated_at = $3 WHERE id = $1`, orderID, toStatus, now)
+			if _, err := tx.ExecContext(ctx, `UPDATE public.orders SET status = $2, updated_at = $3 WHERE id = $1`, orderID, toStatus, now); err != nil {
+				return fmt.Errorf("failed to sync parent order status on booking transition: %w", err)
+			}
 		}
 
 		histQuery := `
@@ -896,6 +913,51 @@ func (r *pgOrderRepo) GetStatusHistory(ctx context.Context, orderID uuid.UUID) (
 		list = append(list, h)
 	}
 	return list, nil
+}
+
+func (r *pgOrderRepo) ListSubOrdersByMasterOrderID(ctx context.Context, masterOrderID uuid.UUID) ([]*models.AdminOrder, error) {
+	return r.queryOrdersByColumn(ctx, "o.master_order_id", masterOrderID)
+}
+
+func (r *pgOrderRepo) ListExpiredReservedOrders(ctx context.Context, now time.Time) ([]*models.AdminOrder, error) {
+	query := `
+		SELECT o.id, o.customer_id, o.vendor_id, o.listing_id, o.status,
+		       COALESCE(o.stock_state, 'none'), o.master_order_id,
+		       o.payment_expires_at, o.vendor_response_due_at,
+		       COALESCE(mo.payment_status, 'pending')
+		FROM public.orders o
+		LEFT JOIN public.master_orders mo ON mo.id = o.master_order_id
+		WHERE o.stock_state = 'reserved'
+		  AND o.status = 'pending'
+		  AND (
+			(o.payment_expires_at IS NOT NULL AND o.payment_expires_at <= $1 AND COALESCE(mo.payment_status, 'pending') IN ('pending', 'failed'))
+			OR
+			(o.vendor_response_due_at IS NOT NULL AND o.vendor_response_due_at <= $1)
+		  )
+		ORDER BY o.created_at ASC
+	`
+	rows, err := r.q().QueryContext(ctx, query, now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []*models.AdminOrder
+	for rows.Next() {
+		o := &models.AdminOrder{}
+		var payStatus string
+		if err := rows.Scan(
+			&o.ID, &o.CustomerID, &o.VendorID, &o.ListingID, &o.Status,
+			&o.StockState, &o.MasterOrderID,
+			&o.PaymentExpiresAt, &o.VendorResponseDueAt,
+			&payStatus,
+		); err != nil {
+			return nil, err
+		}
+		o.PaymentStatus = payStatus
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 func (r *pgOrderRepo) withTx(ctx context.Context, fn func(tx *sql.Tx) error) error {

@@ -50,7 +50,8 @@ class _PeopleScreenState extends State<PeopleScreen>
     }
 
     try {
-      final list = await _client.getPeople(search: _searchController.text.trim());
+      final list =
+          await _client.getPeople(search: _searchController.text.trim());
       if (mounted) {
         setState(() {
           _people = list;
@@ -74,7 +75,8 @@ class _PeopleScreenState extends State<PeopleScreen>
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+      builder: (_) => const Center(
+          child: CircularProgressIndicator(color: AdminTheme.pine700)),
     );
 
     try {
@@ -95,7 +97,8 @@ class _PeopleScreenState extends State<PeopleScreen>
 
   void _renderDetailsDialog(Person person, Map<String, dynamic> details) {
     final customerOrders = (details['customer_orders'] as List<dynamic>?) ?? [];
-    final vendorApplications = (details['vendor_applications'] as List<dynamic>?) ?? [];
+    final vendorApplications =
+        (details['vendor_applications'] as List<dynamic>?) ?? [];
     final vendorListings = (details['vendor_listings'] as List<dynamic>?) ?? [];
 
     showDialog(
@@ -118,18 +121,23 @@ class _PeopleScreenState extends State<PeopleScreen>
                 _detailRow('Phone Number', person.phone),
                 _detailRow('Email Address', person.email ?? 'Not provided'),
                 _detailRow('System Role', person.role),
-                _detailRow('Registration Completed', person.isRegistrationComplete ? 'Yes' : 'No'),
+                _detailRow('Registration Completed',
+                    person.isRegistrationComplete ? 'Yes' : 'No'),
                 _detailRow('Member Since', person.createdAt),
                 const Divider(height: 24),
                 const Text(
                   'Unified Identity Model Summary:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800),
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: AdminTheme.pine800),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '• Customer Profile: Placed ${customerOrders.length} order(s).\n'
                   '• Vendor Profile: Submitted ${vendorApplications.length} application(s) and published ${vendorListings.length} listing(s).',
-                  style: const TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+                  style: const TextStyle(
+                      fontSize: 12, color: AdminTheme.textSecondary),
                 ),
               ],
             ),
@@ -153,10 +161,16 @@ class _PeopleScreenState extends State<PeopleScreen>
         children: [
           SizedBox(
             width: 160,
-            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AdminTheme.textSecondary)),
+            child: Text(label,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: AdminTheme.textSecondary)),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 13, color: AdminTheme.textPrimary)),
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 13, color: AdminTheme.textPrimary)),
           ),
         ],
       ),
@@ -169,13 +183,19 @@ class _PeopleScreenState extends State<PeopleScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Confirm $action'),
-        content: Text('Are you sure you want to $action account for ${person.fullName.isEmpty ? person.phone : person.fullName}?'),
+        content: Text(
+            'Are you sure you want to $action account for ${person.fullName.isEmpty ? person.phone : person.fullName}?'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: currentSuspended ? AdminTheme.pine700 : AdminTheme.error),
-            child: Text(action.toUpperCase(), style: const TextStyle(color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    currentSuspended ? AdminTheme.pine700 : AdminTheme.error),
+            child: Text(action.toUpperCase(),
+                style: const TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -186,7 +206,9 @@ class _PeopleScreenState extends State<PeopleScreen>
         await _client.setPersonStatus(person.id, !currentSuspended);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('User account ${person.id} successfully updated.')),
+            SnackBar(
+                content:
+                    Text('User account ${person.id} successfully updated.')),
           );
         }
         AdminSyncService.instance.invalidate(const [
@@ -226,7 +248,8 @@ class _PeopleScreenState extends State<PeopleScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Single Person Account Architecture: Unified customers and vendors',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -247,7 +270,8 @@ class _PeopleScreenState extends State<PeopleScreen>
                       hintText: 'Search people by name, phone, or email...',
                       hintStyle: const TextStyle(fontSize: 13),
                       prefixIcon: const Icon(Icons.search, size: 18),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 16),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(color: AdminTheme.border),
@@ -262,7 +286,8 @@ class _PeopleScreenState extends State<PeopleScreen>
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AdminTheme.pine700,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 ),
                 child: const Text('Search'),
               ),
@@ -281,62 +306,105 @@ class _PeopleScreenState extends State<PeopleScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : _people.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No registered people found',
-                              message: 'Registered accounts will appear here automatically.',
+                              message:
+                                  'Registered accounts will appear here automatically.',
                               icon: Icons.person_off_outlined,
                             ),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
+                              headingRowColor: WidgetStateProperty.all(
+                                  AdminTheme.surfaceAlt),
                               columns: const [
-                                DataColumn(label: Text('Full Name', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Phone', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Email', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Role', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Created At', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Full Name',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Phone',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Email',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Role',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Status',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Created At',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Actions',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
                               ],
                               rows: _people.map((person) {
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(person.fullName.isEmpty ? '—' : person.fullName)),
+                                    DataCell(Text(person.fullName.isEmpty
+                                        ? '—'
+                                        : person.fullName)),
                                     DataCell(Text(person.phone)),
                                     DataCell(Text(person.email ?? '—')),
-                                    DataCell(AdminBadge(label: person.role, status: 'info')),
                                     DataCell(AdminBadge(
-                                      label: person.isRegistrationComplete ? 'Active' : 'Incomplete',
-                                      status: person.isRegistrationComplete ? 'active' : 'pending',
+                                        label: person.role, status: 'info')),
+                                    DataCell(AdminBadge(
+                                      label: person.isRegistrationComplete
+                                          ? 'Active'
+                                          : 'Incomplete',
+                                      status: person.isRegistrationComplete
+                                          ? 'active'
+                                          : 'pending',
                                     )),
-                                    DataCell(Text(person.createdAt.length >= 10 ? person.createdAt.substring(0, 10) : person.createdAt)),
+                                    DataCell(Text(person.createdAt.length >= 10
+                                        ? person.createdAt.substring(0, 10)
+                                        : person.createdAt)),
                                     DataCell(
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           IconButton(
-                                            icon: const Icon(Icons.visibility_outlined, size: 18),
+                                            icon: const Icon(
+                                                Icons.visibility_outlined,
+                                                size: 18),
                                             tooltip: 'View Profile & Activity',
                                             color: AdminTheme.info,
-                                            onPressed: () => _showPersonDetails(person),
+                                            onPressed: () =>
+                                                _showPersonDetails(person),
                                           ),
                                           IconButton(
-                                            icon: const Icon(Icons.block_outlined, size: 18),
+                                            icon: const Icon(
+                                                Icons.block_outlined,
+                                                size: 18),
                                             tooltip: 'Suspend Account',
                                             color: AdminTheme.error,
-                                            onPressed: () => _toggleSuspend(person, false),
+                                            onPressed: () =>
+                                                _toggleSuspend(person, false),
                                           ),
                                         ],
                                       ),

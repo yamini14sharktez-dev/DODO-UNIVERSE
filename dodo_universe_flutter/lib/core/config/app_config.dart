@@ -40,7 +40,7 @@ class AppConfig {
       'API_BASE_URL',
       defaultValue: 'http://localhost:8080',
     ),
-    useGoBackend: bool.fromEnvironment('USE_GO_BACKEND', defaultValue: true),
+    useGoBackend: true,
   );
 
   static const AppConfig staging = AppConfig(
@@ -59,7 +59,7 @@ class AppConfig {
       'API_BASE_URL',
       defaultValue: 'https://api-staging.dodouniverse.com',
     ),
-    useGoBackend: bool.fromEnvironment('USE_GO_BACKEND', defaultValue: true),
+    useGoBackend: true,
   );
 
   static const AppConfig production = AppConfig(
@@ -78,7 +78,7 @@ class AppConfig {
       'API_BASE_URL',
       defaultValue: 'https://api.dodouniverse.com',
     ),
-    useGoBackend: bool.fromEnvironment('USE_GO_BACKEND', defaultValue: true),
+    useGoBackend: true,
   );
 
   static AppConfig current() {

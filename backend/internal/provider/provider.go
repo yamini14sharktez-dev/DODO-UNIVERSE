@@ -52,6 +52,9 @@ type Service interface {
 
 	// Vendor Direct Listing & Image Management
 	UpdateListing(ctx context.Context, vendorID, listingID uuid.UUID, req *UpdateVendorListingRequest) (*models.ProductListing, error)
+	AdjustListingStock(ctx context.Context, vendorID, listingID uuid.UUID, req *models.AdjustStockRequest) (*models.ProductListing, error)
+	ListListingStockLedger(ctx context.Context, vendorID, listingID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error)
+	ListVendorStockLedger(ctx context.Context, vendorID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error)
 	DeleteListing(ctx context.Context, vendorID, listingID uuid.UUID) error
 	AddListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
 	RemoveListingImage(ctx context.Context, vendorID, listingID uuid.UUID, imageURL string) ([]string, error)
@@ -68,9 +71,9 @@ type Service interface {
 }
 
 var (
-	ErrForbiddenDocumentAccess     = errors.New("forbidden: you do not have access to this document")
-	ErrForbiddenVendorCategory     = errors.New("forbidden: you do not own this vendor category")
-	ErrVendorCategoryHasChildren   = errors.New("cannot delete category while it still has nested subcategories; move or delete child categories first")
+	ErrForbiddenDocumentAccess   = errors.New("forbidden: you do not have access to this document")
+	ErrForbiddenVendorCategory   = errors.New("forbidden: you do not own this vendor category")
+	ErrVendorCategoryHasChildren = errors.New("cannot delete category while it still has nested subcategories; move or delete child categories first")
 )
 
 type providerService struct {
@@ -200,6 +203,9 @@ type CreateListingRequest struct {
 	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
 	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
 	AvailableStock    *float64        `json:"available_stock,omitempty"`
+	StockTrackingMode string          `json:"stock_tracking_mode,omitempty"`
+	LowStockThreshold *float64        `json:"low_stock_threshold,omitempty"`
+	QuantityStep      float64         `json:"quantity_step,omitempty"`
 	HasTransportation bool            `json:"has_transportation"`
 	TransportationFee float64         `json:"transportation_fee"`
 	ServiceRules      json.RawMessage `json:"service_rules"`
@@ -224,26 +230,30 @@ type UpdateListingRequest struct {
 }
 
 type UpdateVendorListingRequest struct {
-	VendorCategoryID    *uuid.UUID      `json:"vendor_category_id,omitempty"`
-	ClearVendorCategory bool            `json:"clear_vendor_category,omitempty"`
-	Title               string          `json:"title"`
-	Description       string          `json:"description"`
-	ListingType       string          `json:"listing_type"`
-	Action            string          `json:"action"` // save_draft | submit
-	UnitPrice         float64         `json:"unit_price"`
-	RegularPrice      float64         `json:"regular_price"`
-	DiscountType      string          `json:"discount_type"`
-	DiscountValue     float64         `json:"discount_value"`
-	FinalPrice        float64         `json:"final_price"`
-	PricingUnit       string          `json:"pricing_unit"`
-	MinOrderQuantity  float64         `json:"min_order_quantity"`
-	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
-	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
-	AvailableStock    *float64        `json:"available_stock,omitempty"`
-	HasTransportation bool            `json:"has_transportation"`
-	TransportationFee float64         `json:"transportation_fee"`
-	ServiceRules      json.RawMessage `json:"service_rules,omitempty"`
-	Images            []string        `json:"images,omitempty"`
+	VendorCategoryID       *uuid.UUID      `json:"vendor_category_id,omitempty"`
+	ClearVendorCategory    bool            `json:"clear_vendor_category,omitempty"`
+	Title                  string          `json:"title"`
+	Description            string          `json:"description"`
+	ListingType            string          `json:"listing_type"`
+	Action                 string          `json:"action"` // save_draft | submit
+	UnitPrice              float64         `json:"unit_price"`
+	RegularPrice           float64         `json:"regular_price"`
+	DiscountType           string          `json:"discount_type"`
+	DiscountValue          float64         `json:"discount_value"`
+	FinalPrice             float64         `json:"final_price"`
+	PricingUnit            string          `json:"pricing_unit"`
+	MinOrderQuantity       float64         `json:"min_order_quantity"`
+	MaxOrderQuantity       *float64        `json:"max_order_quantity,omitempty"`
+	MinOrderValue          *float64        `json:"min_order_value,omitempty"`
+	AvailableStock         *float64        `json:"available_stock,omitempty"`
+	StockTrackingMode      string          `json:"stock_tracking_mode,omitempty"`
+	LowStockThreshold      *float64        `json:"low_stock_threshold,omitempty"`
+	ClearLowStockThreshold bool            `json:"clear_low_stock_threshold,omitempty"`
+	QuantityStep           float64         `json:"quantity_step,omitempty"`
+	HasTransportation      bool            `json:"has_transportation"`
+	TransportationFee      float64         `json:"transportation_fee"`
+	ServiceRules           json.RawMessage `json:"service_rules,omitempty"`
+	Images                 []string        `json:"images,omitempty"`
 }
 
 type VendorCategoryRequest struct {
@@ -882,6 +892,27 @@ func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, r
 	if req.MinOrderQuantity <= 0 {
 		req.MinOrderQuantity = 1.0
 	}
+	stockMode := strings.ToLower(strings.TrimSpace(req.StockTrackingMode))
+	if stockMode == "" {
+		derived, derr := models.DefaultStockTrackingModeForListingType(listingType)
+		if derr != nil {
+			return nil, derr
+		}
+		stockMode = derived
+	} else if !models.IsValidStockTrackingMode(stockMode) {
+		return nil, fmt.Errorf("invalid stock_tracking_mode %q", req.StockTrackingMode)
+	}
+	ltLower := strings.ToLower(strings.TrimSpace(listingType))
+	if (ltLower == "appointment_booking" || ltLower == "bookable_service" || ltLower == "direct_enquiry" || ltLower == "custom_quote") && stockMode != models.StockModeUntracked {
+		return nil, fmt.Errorf("listing type %q must use stock_tracking_mode=%q", listingType, models.StockModeUntracked)
+	}
+	qStep := req.QuantityStep
+	if qStep <= 0 {
+		qStep = 1.0
+	}
+	if err := validateListingInventoryBounds(pUnit, req.MinOrderQuantity, req.MaxOrderQuantity, req.AvailableStock, req.LowStockThreshold, qStep); err != nil {
+		return nil, err
+	}
 
 	regPrice := req.RegularPrice
 	if regPrice <= 0 && req.UnitPrice > 0 {
@@ -914,33 +945,54 @@ func (s *providerService) CreateListing(ctx context.Context, userID uuid.UUID, r
 	}
 
 	listing := &models.ProductListing{
-		VendorID:          userID,
-		CategoryID:        req.CategoryID,
+		VendorID:           userID,
+		CategoryID:         req.CategoryID,
 		VendorCategoryID:   req.VendorCategoryID,
 		VendorCategoryName: vendorCategoryName,
 		Title:              strings.TrimSpace(req.Title),
-		Description:       req.Description,
-		ListingType:       listingType,
-		UnitPrice:         uPrice,
-		RegularPrice:      regPrice,
-		DiscountType:      discType,
-		DiscountValue:     discVal,
-		FinalPrice:        finPrice,
-		PricingUnit:       pUnit,
-		MinOrderQuantity:  req.MinOrderQuantity,
-		MaxOrderQuantity:  req.MaxOrderQuantity,
-		MinOrderValue:     req.MinOrderValue,
-		AvailableStock:    req.AvailableStock,
-		HasTransportation: req.HasTransportation,
-		TransportationFee: req.TransportationFee,
-		IsActive:          false,
-		ApprovalStatus:    approvalStatus,
-		ServiceRules:      req.ServiceRules,
-		Images:            req.Images,
+		Description:        req.Description,
+		ListingType:        listingType,
+		UnitPrice:          uPrice,
+		RegularPrice:       regPrice,
+		DiscountType:       discType,
+		DiscountValue:      discVal,
+		FinalPrice:         finPrice,
+		PricingUnit:        pUnit,
+		MinOrderQuantity:   req.MinOrderQuantity,
+		MaxOrderQuantity:   req.MaxOrderQuantity,
+		MinOrderValue:      req.MinOrderValue,
+		AvailableStock:     req.AvailableStock,
+		StockTrackingMode:  stockMode,
+		LowStockThreshold:  req.LowStockThreshold,
+		QuantityStep:       qStep,
+		StockVersion:       1,
+		HasTransportation:  req.HasTransportation,
+		TransportationFee:  req.TransportationFee,
+		IsActive:           false,
+		ApprovalStatus:     approvalStatus,
+		ServiceRules:       req.ServiceRules,
+		Images:             req.Images,
 	}
 
 	if err := s.store.Vendor().CreateListing(ctx, listing); err != nil {
 		return nil, err
+	}
+
+	if stockMode == models.StockModeTracked && listing.AvailableStock != nil && s.store.Inventory() != nil {
+		avail := *listing.AvailableStock
+		actor := userID
+		_ = s.store.Inventory().AppendLedgerEntry(ctx, &models.InventoryLedgerEntry{
+			ListingID:         listing.ID,
+			VendorID:          userID,
+			ActorType:         "vendor",
+			ActorID:           &actor,
+			ChangeType:        models.LedgerChangeInitialSet,
+			StockTrackingMode: stockMode,
+			Unit:              listing.PricingUnit,
+			DeltaAvailable:    avail,
+			AvailableAfter:    &avail,
+			Reason:            "Initial stock configured during listing creation",
+		})
 	}
 
 	if approvalStatus == "pending" {
@@ -1018,6 +1070,13 @@ func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID
 		current.UnitPrice = req.UnitPrice
 		current.FinalPrice = req.UnitPrice
 	}
+	var prevAvail *float64
+	if current.AvailableStock != nil {
+		v := *current.AvailableStock
+		prevAvail = &v
+	}
+	stockChanged := false
+
 	if req.PricingUnit != "" {
 		current.PricingUnit = req.PricingUnit
 	}
@@ -1031,7 +1090,34 @@ func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID
 		current.MinOrderValue = req.MinOrderValue
 	}
 	if req.AvailableStock != nil {
+		if prevAvail == nil || *prevAvail != *req.AvailableStock {
+			stockChanged = true
+		}
 		current.AvailableStock = req.AvailableStock
+	}
+	if strings.TrimSpace(req.StockTrackingMode) != "" {
+		mode := strings.ToLower(strings.TrimSpace(req.StockTrackingMode))
+		if !models.IsValidStockTrackingMode(mode) {
+			return nil, fmt.Errorf("invalid stock_tracking_mode %q", req.StockTrackingMode)
+		}
+		ltLower := strings.ToLower(strings.TrimSpace(current.ListingType))
+		if (ltLower == "appointment_booking" || ltLower == "bookable_service" || ltLower == "direct_enquiry" || ltLower == "custom_quote") && mode != models.StockModeUntracked {
+			return nil, fmt.Errorf("listing type %q must use stock_tracking_mode=%q", current.ListingType, models.StockModeUntracked)
+		}
+		current.StockTrackingMode = mode
+	}
+	if req.ClearLowStockThreshold {
+		current.LowStockThreshold = nil
+	} else if req.LowStockThreshold != nil {
+		current.LowStockThreshold = req.LowStockThreshold
+	}
+	if req.QuantityStep > 0 {
+		current.QuantityStep = req.QuantityStep
+	} else if current.QuantityStep <= 0 {
+		current.QuantityStep = 1.0
+	}
+	if err := validateListingInventoryBounds(current.PricingUnit, current.MinOrderQuantity, current.MaxOrderQuantity, current.AvailableStock, current.LowStockThreshold, current.QuantityStep); err != nil {
+		return nil, err
 	}
 	current.HasTransportation = req.HasTransportation
 	current.TransportationFee = req.TransportationFee
@@ -1072,6 +1158,29 @@ func (s *providerService) UpdateListing(ctx context.Context, vendorID, listingID
 
 	if err := s.store.Admin().UpdateListing(ctx, listingID, current); err != nil {
 		return nil, err
+	}
+	if stockChanged && current.AvailableStock != nil && s.store.Inventory() != nil {
+		before := 0.0
+		if prevAvail != nil {
+			before = *prevAvail
+		}
+		after := *current.AvailableStock
+		actor := vendorID
+		_ = s.store.Inventory().AppendLedgerEntry(ctx, &models.InventoryLedgerEntry{
+			ListingID:         current.ID,
+			VendorID:          vendorID,
+			ActorType:         "vendor",
+			ActorID:           &actor,
+			ChangeType:        models.LedgerChangeVendorAdjust,
+			StockTrackingMode: models.EffectiveStockTrackingMode(current),
+			Unit:              current.PricingUnit,
+			DeltaAvailable:    after - before,
+			AvailableBefore:   prevAvail,
+			AvailableAfter:    &after,
+			ReservedBefore:    current.ReservedStock,
+			ReservedAfter:     current.ReservedStock,
+			Reason:            "Updated via listing editor",
+		})
 	}
 	if current.ApprovalStatus == "pending" && action == "submit" {
 		_ = s.store.Admin().UpdateListingApprovalWithNotes(ctx, listingID, "pending", "")
@@ -1475,6 +1584,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("PUT /api/v1/vendor/listings/{id}/vendor-category", authMiddleware(globalGate(http.HandlerFunc(h.HandleAssignListingVendorCategory))))
 	mux.Handle("POST /api/v1/vendor/listings", authMiddleware(globalGate(http.HandlerFunc(h.HandleCreateListing))))
 	mux.Handle("PUT /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleUpdateVendorListing))))
+	mux.Handle("POST /api/v1/vendor/listings/{id}/stock-adjust", authMiddleware(globalGate(http.HandlerFunc(h.HandleAdjustVendorListingStock))))
+	mux.Handle("GET /api/v1/vendor/listings/{id}/stock-ledger", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingStockLedger))))
+	mux.Handle("GET /api/v1/vendor/inventory/ledger", authMiddleware(globalGate(http.HandlerFunc(h.HandleListVendorStockLedger))))
 	mux.Handle("DELETE /api/v1/vendor/listings/{id}", authMiddleware(globalGate(http.HandlerFunc(h.HandleDeleteVendorListing))))
 	mux.Handle("POST /api/v1/vendor/listings/{id}/images", authMiddleware(globalGate(http.HandlerFunc(h.HandleAddVendorListingImage))))
 	mux.Handle("PUT /api/v1/vendor/listings/{id}/images/reorder", authMiddleware(globalGate(http.HandlerFunc(h.HandleReorderVendorListingImages))))
@@ -2788,3 +2900,161 @@ func (h *Handler) HandleAssignListingVendorCategory(w http.ResponseWriter, r *ht
 	response.OK(w, listing)
 }
 
+func validateListingInventoryBounds(pricingUnit string, moq float64, maxOrd, avail, lowThresh *float64, qStep float64) error {
+	if avail != nil && *avail < 0 {
+		return errors.New("available stock cannot be negative")
+	}
+	if lowThresh != nil && *lowThresh < 0 {
+		return errors.New("low-stock threshold cannot be negative")
+	}
+	if qStep <= 0 {
+		return errors.New("quantity_step must be greater than zero")
+	}
+	if moq <= 0 {
+		return errors.New("minimum order quantity must be greater than zero")
+	}
+	if maxOrd != nil && *maxOrd > 0 && *maxOrd < moq {
+		return errors.New("maximum order quantity cannot be less than minimum order quantity")
+	}
+	u := strings.ToLower(strings.TrimSpace(pricingUnit))
+	if u == "lot" || u == "lots" {
+		if moq != float64(int64(moq)) {
+			return errors.New("lot-based listings require a whole-number minimum lot quantity")
+		}
+		if qStep != float64(int64(qStep)) {
+			return errors.New("lot-based listings require a whole-number lot step increment")
+		}
+		if avail != nil && *avail != float64(int64(*avail)) {
+			return errors.New("lot-based listings require whole-number available lots")
+		}
+	}
+	return nil
+}
+
+func (s *providerService) AdjustListingStock(ctx context.Context, vendorID, listingID uuid.UUID, req *models.AdjustStockRequest) (*models.ProductListing, error) {
+	if req == nil {
+		return nil, errors.New("stock adjustment request is required")
+	}
+	if s.store == nil || s.store.Inventory() == nil {
+		return nil, errors.New("inventory repository not configured")
+	}
+	updated, err := s.store.Inventory().AdjustListingStock(ctx, database.AdjustListingStockParams{
+		ListingID:              listingID,
+		ActorID:                vendorID,
+		ActorType:              "vendor",
+		Mode:                   req.Mode,
+		Delta:                  req.Delta,
+		AvailableStock:         req.AvailableStock,
+		StockTrackingMode:      req.StockTrackingMode,
+		LowStockThreshold:      req.LowStockThreshold,
+		ClearLowStockThreshold: req.ClearLowStockThreshold,
+		QuantityStep:           req.QuantityStep,
+		ExpectedVersion:        req.ExpectedVersion,
+		Reason:                 req.Reason,
+		IdempotencyKey:         req.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.populateListingVendorCategoryPaths(ctx, vendorID, updated)
+	return updated, nil
+}
+
+func (s *providerService) ListListingStockLedger(ctx context.Context, vendorID, listingID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error) {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil || listing == nil {
+		return nil, database.ErrNotFound
+	}
+	if listing.VendorID != vendorID {
+		return nil, database.ErrUnauthorizedStockAccess
+	}
+	return s.store.Inventory().ListLedgerEntries(ctx, listingID, limit, offset)
+}
+
+func (s *providerService) ListVendorStockLedger(ctx context.Context, vendorID uuid.UUID, limit, offset int) ([]*models.InventoryLedgerEntry, error) {
+	return s.store.Inventory().ListVendorLedgerEntries(ctx, vendorID, limit, offset)
+}
+
+func (h *Handler) HandleAdjustVendorListingStock(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	var req models.AdjustStockRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	updated, err := h.service.AdjustListingStock(r.Context(), vendorID, listingID, &req)
+	if err != nil {
+		switch {
+		case errors.Is(err, database.ErrUnauthorizedStockAccess):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Listing not found")
+		case errors.Is(err, database.ErrStockVersionConflict):
+			response.Error(w, http.StatusConflict, "STOCK_VERSION_CONFLICT", err.Error())
+		case errors.Is(err, database.ErrNegativeStock):
+			response.BadRequest(w, err.Error(), "NEGATIVE_STOCK_NOT_ALLOWED")
+		case errors.Is(err, database.ErrInvalidTrackingMode):
+			response.BadRequest(w, err.Error(), "INVALID_TRACKING_MODE")
+		default:
+			response.BadRequest(w, err.Error(), "STOCK_ADJUSTMENT_FAILED")
+		}
+		return
+	}
+	response.OK(w, updated)
+}
+
+func (h *Handler) HandleListListingStockLedger(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	entries, err := h.service.ListListingStockLedger(r.Context(), vendorID, listingID, limit, offset)
+	if err != nil {
+		switch {
+		case errors.Is(err, database.ErrUnauthorizedStockAccess):
+			response.Forbidden(w, err.Error())
+		case errors.Is(err, database.ErrNotFound):
+			response.NotFound(w, "Listing not found")
+		default:
+			response.InternalServerError(w, err.Error())
+		}
+		return
+	}
+	response.OK(w, map[string]interface{}{"entries": entries})
+}
+
+func (h *Handler) HandleListVendorStockLedger(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	entries, err := h.service.ListVendorStockLedger(r.Context(), vendorID, limit, offset)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{"entries": entries})
+}

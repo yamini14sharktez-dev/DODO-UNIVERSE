@@ -389,13 +389,13 @@ func TestPackageRepository_Lifecycle(t *testing.T) {
 		lat, lng := 17.4485, 78.3742
 
 		req := &models.OrderAdditionalRequest{
-			OrderID:        orderID,
-			RequestedBy:    driverID,
-			RequestType:    models.RequestTypeBreakdownAssistance,
-			Description:    "Rear tire puncture on Outer Ring Road, requires mobile mechanic",
-			Status:         models.RequestStatusRequested,
-			Latitude:       &lat,
-			Longitude:      &lng,
+			OrderID:     orderID,
+			RequestedBy: driverID,
+			RequestType: models.RequestTypeBreakdownAssistance,
+			Description: "Rear tire puncture on Outer Ring Road, requires mobile mechanic",
+			Status:      models.RequestStatusRequested,
+			Latitude:    &lat,
+			Longitude:   &lng,
 		}
 
 		if err := pkgRepo.CreateAdditionalRequest(ctx, req); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -66,35 +67,44 @@ type PublicVendorCategory struct {
 
 // PublicCatalogListing exposes only customer-safe listing data (never admin review_notes or deleted_at).
 type PublicCatalogListing struct {
-	ID                 uuid.UUID       `json:"id"`
-	VendorID           uuid.UUID       `json:"vendor_id"`
-	VendorName         string          `json:"vendor_name,omitempty"`
-	CategoryID         uuid.UUID       `json:"category_id"`
-	CategoryName       string          `json:"category_name,omitempty"`
-	VendorCategoryID   *uuid.UUID      `json:"vendor_category_id,omitempty"`
-	VendorCategoryName string          `json:"vendor_category_name,omitempty"`
-	VendorCategoryPath string          `json:"vendor_category_path,omitempty"`
-	Title             string          `json:"title"`
-	Description       string          `json:"description,omitempty"`
-	ListingType       string          `json:"listing_type"`
-	UnitPrice         float64         `json:"unit_price"`
-	RegularPrice      float64         `json:"regular_price"`
-	DiscountType      string          `json:"discount_type"`
-	DiscountValue     float64         `json:"discount_value"`
-	FinalPrice        float64         `json:"final_price"`
-	PricingUnit       string          `json:"pricing_unit"`
-	MinOrderQuantity  float64         `json:"min_order_quantity"`
-	MaxOrderQuantity  *float64        `json:"max_order_quantity,omitempty"`
-	MinOrderValue     *float64        `json:"min_order_value,omitempty"`
-	AvailableStock    *float64        `json:"available_stock,omitempty"`
-	HasTransportation bool            `json:"has_transportation"`
-	TransportationFee float64         `json:"transportation_fee"`
-	ServiceRules      json.RawMessage `json:"service_rules,omitempty"`
-	Images            []string        `json:"images"`
-	IsAvailable       bool            `json:"is_available"`
-	DistanceKM        *float64        `json:"distance_km,omitempty"`
-	WithinRadius      *bool           `json:"within_radius,omitempty"`
-	EffectiveRadiusKM *float64        `json:"effective_radius_km,omitempty"`
+	ID                         uuid.UUID       `json:"id"`
+	VendorID                   uuid.UUID       `json:"vendor_id"`
+	VendorName                 string          `json:"vendor_name,omitempty"`
+	CategoryID                 uuid.UUID       `json:"category_id"`
+	CategoryName               string          `json:"category_name,omitempty"`
+	VendorCategoryID           *uuid.UUID      `json:"vendor_category_id,omitempty"`
+	VendorCategoryName         string          `json:"vendor_category_name,omitempty"`
+	VendorCategoryPath         string          `json:"vendor_category_path,omitempty"`
+	Title                      string          `json:"title"`
+	Description                string          `json:"description,omitempty"`
+	ListingType                string          `json:"listing_type"`
+	UnitPrice                  float64         `json:"unit_price"`
+	RegularPrice               float64         `json:"regular_price"`
+	DiscountType               string          `json:"discount_type"`
+	DiscountValue              float64         `json:"discount_value"`
+	FinalPrice                 float64         `json:"final_price"`
+	PricingUnit                string          `json:"pricing_unit"`
+	MinOrderQuantity           float64         `json:"min_order_quantity"`
+	MaxOrderQuantity           *float64        `json:"max_order_quantity,omitempty"`
+	MinOrderValue              *float64        `json:"min_order_value,omitempty"`
+	AvailableStock             *float64        `json:"available_stock,omitempty"`
+	StockTrackingMode          string          `json:"stock_tracking_mode,omitempty"`
+	ReservedStock              float64         `json:"reserved_stock,omitempty"`
+	LowStockThreshold          *float64        `json:"low_stock_threshold,omitempty"`
+	EffectiveLowStockThreshold float64         `json:"effective_low_stock_threshold,omitempty"`
+	QuantityStep               float64         `json:"quantity_step,omitempty"`
+	StockVersion               int             `json:"stock_version,omitempty"`
+	AvailabilityStatus         string          `json:"availability_status,omitempty"`
+	AvailabilityLabel          string          `json:"availability_label,omitempty"`
+	IsOrderable                bool            `json:"is_orderable"`
+	HasTransportation          bool            `json:"has_transportation"`
+	TransportationFee          float64         `json:"transportation_fee"`
+	ServiceRules               json.RawMessage `json:"service_rules,omitempty"`
+	Images                     []string        `json:"images"`
+	IsAvailable                bool            `json:"is_available"`
+	DistanceKM                 *float64        `json:"distance_km,omitempty"`
+	WithinRadius               *bool           `json:"within_radius,omitempty"`
+	EffectiveRadiusKM          *float64        `json:"effective_radius_km,omitempty"`
 }
 
 type VendorCatalogResponse struct {
@@ -136,6 +146,7 @@ type Service interface {
 	GetVendorCatalogue(ctx context.Context, vendorID uuid.UUID, categoryID *uuid.UUID, query string, lat, lng *float64) (*VendorPublicCatalogueResponse, error)
 	ListPublicHomeSections(ctx context.Context, lat, lng *float64) (*models.HomeServiceSectionsResponse, error)
 	ListPublicBanners(ctx context.Context) (*models.PublicPromotionalBannersResponse, error)
+	FindAlternativeVendors(ctx context.Context, req *AlternativeVendorsRequest) (*AlternativeVendorsResponse, error)
 }
 
 type serviceMgmt struct {
@@ -361,10 +372,19 @@ func listingAvailabilityAndRadius(l *models.ProductListing) (available bool, lis
 		}
 	}
 
-	// Stock gating applies only to inventory-tracked goods (never bookable/enquiry/installation services).
+	// Explicit stock tracking mode handling:
+	// - "unlimited" -> always available regardless of available_stock
+	// - "untracked" -> booking/enquiry flow, never gated by unit stock
+	// - "tracked"   -> requires available_stock > 0; NULL is NEVER treated as unlimited (except legacy product_installation with nil stock when stock_tracking_mode wasn't set)
+	mode := models.EffectiveStockTrackingMode(l)
+	if mode == models.StockModeUnlimited || mode == models.StockModeUntracked {
+		return true, listingRadiusKM
+	}
+	if l.AvailableStock != nil && *l.AvailableStock <= 0 {
+		return false, 0
+	}
 	lt := strings.ToLower(strings.TrimSpace(l.ListingType))
-	isStockTracked := lt == "direct_order" || lt == "product" || lt == "product_category" || lt == "rental"
-	if isStockTracked && l.AvailableStock != nil && *l.AvailableStock <= 0 {
+	if l.AvailableStock == nil && (lt == "direct_order" || lt == "product" || lt == "product_category" || lt == "rental" || lt == "product_only") {
 		return false, 0
 	}
 
@@ -487,36 +507,100 @@ func toPublicCatalogListing(l *models.ProductListing, vCats map[uuid.UUID]*model
 		vcName = leaf.Name
 		vcPath = path
 	}
+	qStep := l.QuantityStep
+	if qStep <= 0 {
+		qStep = 1.0
+	}
+	sVer := l.StockVersion
+	if sVer <= 0 {
+		sVer = 1
+	}
+	mode := models.EffectiveStockTrackingMode(l)
+	effThresh := models.ComputeEffectiveLowStockThreshold(mode, l.ListingType, l.PricingUnit, l.MinOrderQuantity, l.AvailableStock, l.LowStockThreshold, nil)
+	availStatus, availLabel, orderable := computePublicAvailability(l, mode, effThresh)
+
 	return PublicCatalogListing{
-		ID:                 l.ID,
-		VendorID:           l.VendorID,
-		VendorName:         l.VendorName,
-		CategoryID:         l.CategoryID,
-		CategoryName:       l.CategoryName,
-		VendorCategoryID:   vcID,
-		VendorCategoryName: vcName,
-		VendorCategoryPath: vcPath,
-		Title:              l.Title,
-		Description:        l.Description,
-		ListingType:        l.ListingType,
-		UnitPrice:          l.UnitPrice,
-		RegularPrice:       l.RegularPrice,
-		DiscountType:       l.DiscountType,
-		DiscountValue:      l.DiscountValue,
-		FinalPrice:         l.FinalPrice,
-		PricingUnit:        l.PricingUnit,
-		MinOrderQuantity:   l.MinOrderQuantity,
-		MaxOrderQuantity:   l.MaxOrderQuantity,
-		MinOrderValue:      l.MinOrderValue,
-		AvailableStock:     l.AvailableStock,
-		HasTransportation:  l.HasTransportation,
-		TransportationFee:  l.TransportationFee,
-		ServiceRules:       l.ServiceRules,
-		Images:             imgs,
-		IsAvailable:        true,
-		DistanceKM:         distPtr,
-		WithinRadius:       withinPtr,
-		EffectiveRadiusKM:  effRadPtr,
+		ID:                         l.ID,
+		VendorID:                   l.VendorID,
+		VendorName:                 l.VendorName,
+		CategoryID:                 l.CategoryID,
+		CategoryName:               l.CategoryName,
+		VendorCategoryID:           vcID,
+		VendorCategoryName:         vcName,
+		VendorCategoryPath:         vcPath,
+		Title:                      l.Title,
+		Description:                l.Description,
+		ListingType:                l.ListingType,
+		UnitPrice:                  l.UnitPrice,
+		RegularPrice:               l.RegularPrice,
+		DiscountType:               l.DiscountType,
+		DiscountValue:              l.DiscountValue,
+		FinalPrice:                 l.FinalPrice,
+		PricingUnit:                l.PricingUnit,
+		MinOrderQuantity:           l.MinOrderQuantity,
+		MaxOrderQuantity:           l.MaxOrderQuantity,
+		MinOrderValue:              l.MinOrderValue,
+		AvailableStock:             l.AvailableStock,
+		StockTrackingMode:          mode,
+		ReservedStock:              l.ReservedStock,
+		LowStockThreshold:          l.LowStockThreshold,
+		EffectiveLowStockThreshold: effThresh,
+		QuantityStep:               qStep,
+		StockVersion:               sVer,
+		AvailabilityStatus:         availStatus,
+		AvailabilityLabel:          availLabel,
+		IsOrderable:                orderable,
+		HasTransportation:          l.HasTransportation,
+		TransportationFee:          l.TransportationFee,
+		ServiceRules:               l.ServiceRules,
+		Images:                     imgs,
+		IsAvailable:                orderable,
+		DistanceKM:                 distPtr,
+		WithinRadius:               withinPtr,
+		EffectiveRadiusKM:          effRadPtr,
+	}
+}
+
+func computePublicAvailability(l *models.ProductListing, mode string, effThresh float64) (status, label string, orderable bool) {
+	if l == nil || l.DeletedAt != nil || !l.IsActive || !strings.EqualFold(l.ApprovalStatus, "approved") {
+		return "unavailable", "Currently Unavailable", false
+	}
+	if len(l.ServiceRules) > 0 {
+		var rules map[string]interface{}
+		if json.Unmarshal(l.ServiceRules, &rules) == nil {
+			if rawAvail, exists := rules["is_available"]; exists {
+				if b, ok := rawAvail.(bool); ok && !b {
+					return "unavailable", "Currently Paused", false
+				}
+			}
+		}
+	}
+
+	switch mode {
+	case models.StockModeUnlimited:
+		return "unlimited", "Available (Made to Order)", true
+	case models.StockModeUntracked:
+		lt := strings.ToLower(strings.TrimSpace(l.ListingType))
+		if lt == "appointment_booking" || lt == "bookable_service" {
+			return "booking_slots", "Slot Availability", true
+		}
+		return "enquiry", "Accepting Enquiries", true
+	default: // StockModeTracked
+		if l.AvailableStock == nil {
+			return "stock_not_configured", "Stock Not Updated", false
+		}
+		avail := *l.AvailableStock
+		if avail <= 0 {
+			return "out_of_stock", "Out of Stock", false
+		}
+		unit := strings.TrimSpace(l.PricingUnit)
+		if unit == "" {
+			unit = "unit"
+		}
+		if effThresh > 0 && avail <= effThresh {
+			return "low_stock", fmt.Sprintf("Only %.0f %s left", avail, unit), true
+		}
+		return "in_stock", fmt.Sprintf("In Stock – %.0f %s available", avail, unit), true
 	}
 }
 
@@ -604,6 +688,17 @@ func (s *serviceMgmt) loadApprovedCatalogData(ctx context.Context) (
 		}
 	}
 
+	// Optional dual-gate lookup when vendor_applications exist for the store
+	vendorAppsByKey := make(map[string]string)
+	if apps, _, appErr := s.store.Admin().ListVendorApplications(ctx, "", 2000, 0); appErr == nil && len(apps) > 0 {
+		for _, a := range apps {
+			if a != nil && a.CategoryID != nil {
+				key := a.UserID.String() + "|" + a.CategoryID.String()
+				vendorAppsByKey[key] = strings.ToLower(strings.TrimSpace(a.Status))
+			}
+		}
+	}
+
 	eligibleListings := make([]*models.ProductListing, 0, len(rawListings))
 	for _, l := range rawListings {
 		avail, _ := listingAvailabilityAndRadius(l)
@@ -615,6 +710,16 @@ func (s *serviceMgmt) loadApprovedCatalogData(ctx context.Context) (
 		}
 		if _, ok := approvedVendors[l.VendorID]; !ok {
 			continue
+		}
+		if len(vendorAppsByKey) > 0 {
+			chain := ancestors[l.CategoryID]
+			if len(chain) > 0 {
+				rootServiceID := chain[len(chain)-1]
+				appStatus, hasApp := vendorAppsByKey[l.VendorID.String()+"|"+rootServiceID.String()]
+				if hasApp && appStatus != "approved" {
+					continue
+				}
+			}
 		}
 		eligibleListings = append(eligibleListings, l)
 	}
@@ -1138,6 +1243,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/catalog/vendors", h.HandleListCatalogVendors)
 	mux.HandleFunc("GET /api/v1/catalog/vendors/{id}/listings", h.HandleGetVendorCatalogue)
 	mux.HandleFunc("GET /api/v1/catalog/search", h.HandleSearchCatalog)
+	mux.HandleFunc("POST /api/v1/catalog/alternative-vendors", h.HandleFindAlternativeVendors)
 	mux.HandleFunc("GET /api/v1/catalog/home-sections", h.HandleListPublicHomeSections)
 	mux.HandleFunc("GET /api/v1/catalog/banners", h.HandleListPublicBanners)
 }

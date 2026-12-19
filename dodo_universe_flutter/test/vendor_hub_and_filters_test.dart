@@ -617,6 +617,7 @@ void main() {
         'VendorListingsScreen supports quick Stock update and Stock/Max Order in Edit dialog preserving transport fee',
         (tester) async {
       final List<Map<String, dynamic>> putBodies = [];
+      final List<Map<String, dynamic>> stockAdjustBodies = [];
       double currentStock = 1000;
 
       final mockHttp = MockClient((request) async {
@@ -680,6 +681,20 @@ void main() {
             200,
           );
         }
+        if (path.endsWith('/api/v1/vendor/listings/l-live/stock-adjust') &&
+            request.method == 'POST') {
+          final decoded = jsonDecode(request.body) as Map<String, dynamic>;
+          stockAdjustBodies.add(decoded);
+          if (decoded['available_stock'] != null) {
+            currentStock = (decoded['available_stock'] as num).toDouble();
+          }
+          return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {'id': 'l-live', 'available_stock': currentStock}
+              }),
+              200);
+        }
         if (path.endsWith('/api/v1/vendor/listings/l-live') &&
             request.method == 'PUT') {
           final decoded = jsonDecode(request.body) as Map<String, dynamic>;
@@ -727,20 +742,23 @@ void main() {
       await tester.ensureVisible(find.text('Stock'));
       await tester.tap(find.text('Stock'));
       await tester.pumpAndSettle();
-      expect(find.text('Update Stock: Red Clay Bricks Live'), findsOneWidget);
-      expect(find.text('Current stock: 1000 piece'), findsOneWidget);
-      expect(find.text('Saves immediately — no Admin re-approval needed.'),
-          findsOneWidget);
+      expect(find.text('Manage Stock: Red Clay Bricks Live'), findsOneWidget);
+      expect(find.text('Available: 1000 piece'), findsOneWidget);
+      expect(find.text('Reserved in Orders: 0 piece'), findsOneWidget);
 
-      await tester.enterText(
-          find.widgetWithText(TextField, 'Available Stock (piece) *'), '3500');
-      await tester.tap(find.text('Save Stock'));
+      await tester.tap(find.text('Set Exact'));
       await tester.pumpAndSettle();
 
-      expect(putBodies.length, 1);
-      expect(putBodies.first['available_stock'], 3500.0);
-      expect(putBodies.first['has_transportation'], isTrue);
-      expect(putBodies.first['transportation_fee'], 450.0);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'New Available Stock (piece)'),
+          '3500');
+      await tester.ensureVisible(find.text('Save Inventory'));
+      await tester.tap(find.text('Save Inventory'));
+      await tester.pumpAndSettle();
+
+      expect(stockAdjustBodies.length, 1);
+      expect(stockAdjustBodies.first['mode'], 'set_available');
+      expect(stockAdjustBodies.first['available_stock'], 3500.0);
 
       // 2. Open Edit dialog on narrow 360px viewport and verify Stock & Max Order fields
       await tester.ensureVisible(find.text('Edit'));
@@ -756,11 +774,11 @@ void main() {
       await tester.tap(find.text('Save Changes'));
       await tester.pumpAndSettle();
 
-      expect(putBodies.length, 2);
-      expect(putBodies[1]['available_stock'], 4200.0);
-      expect(putBodies[1]['max_order_quantity'], 2000.0);
-      expect(putBodies[1]['has_transportation'], isTrue);
-      expect(putBodies[1]['transportation_fee'], 450.0);
+      expect(putBodies.length, 1);
+      expect(putBodies.first['available_stock'], 4200.0);
+      expect(putBodies.first['max_order_quantity'], 2000.0);
+      expect(putBodies.first['has_transportation'], isTrue);
+      expect(putBodies.first['transportation_fee'], 450.0);
       expect(tester.takeException(), isNull);
     });
   });

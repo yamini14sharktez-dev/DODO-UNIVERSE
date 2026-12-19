@@ -1028,7 +1028,7 @@ func TestProvider_UpdateBusinessLocation(t *testing.T) {
 	}
 
 	var resp struct {
-		Success bool                           `json:"success"`
+		Success bool                            `json:"success"`
 		Data    models.GlobalVendorRegistration `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)

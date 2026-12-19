@@ -91,7 +91,10 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
                 _row('Created At', req.createdAt),
                 const Divider(height: 20),
                 const Text('Customer Request Parameters (Dynamic Form JSON):',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AdminTheme.pine800)),
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
@@ -102,16 +105,24 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
                     border: Border.all(color: AdminTheme.border),
                   ),
                   child: Text(
-                    req.details.isEmpty ? 'No extra parameters provided.' : req.details.toString(),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    req.details.isEmpty
+                        ? 'No extra parameters provided.'
+                        : req.details.toString(),
+                    style:
+                        const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   ),
                 ),
                 const SizedBox(height: 16),
                 Text('Vendor Bids Received (${req.quotations.length}):',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AdminTheme.pine800)),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AdminTheme.pine800)),
                 const SizedBox(height: 8),
                 if (req.quotations.isEmpty)
-                  const Text('No vendor quotations submitted yet.', style: TextStyle(color: AdminTheme.textSecondary, fontSize: 12))
+                  const Text('No vendor quotations submitted yet.',
+                      style: TextStyle(
+                          color: AdminTheme.textSecondary, fontSize: 12))
                 else
                   ...req.quotations.map((q) => Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -121,14 +132,17 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: AdminTheme.border),
                         ),
-                        child: Text(q.toString(), style: const TextStyle(fontSize: 12)),
+                        child: Text(q.toString(),
+                            style: const TextStyle(fontSize: 12)),
                       )),
               ],
             ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close')),
         ],
       ),
     );
@@ -139,8 +153,17 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          SizedBox(width: 140, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AdminTheme.textSecondary))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12, color: AdminTheme.textPrimary))),
+          SizedBox(
+              width: 140,
+              child: Text(label,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      color: AdminTheme.textSecondary))),
+          Expanded(
+              child: Text(value,
+                  style: const TextStyle(
+                      fontSize: 12, color: AdminTheme.textPrimary))),
         ],
       ),
     );
@@ -169,7 +192,8 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
                   const SizedBox(height: 4),
                   const Text(
                     'Customer RFQ inquiries, customized service specifications, and vendor competitive bids',
-                    style: TextStyle(color: AdminTheme.textSecondary, fontSize: 13),
+                    style: TextStyle(
+                        color: AdminTheme.textSecondary, fontSize: 13),
                   ),
                 ],
               ),
@@ -201,47 +225,84 @@ class _RequestsQuotesScreenState extends State<RequestsQuotesScreen>
             child: _isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(48),
-                    child: Center(child: CircularProgressIndicator(color: AdminTheme.pine700)),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AdminTheme.pine700)),
                   )
                 : _error != null
                     ? Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Center(child: Text(_error!, style: const TextStyle(color: AdminTheme.error))),
+                        child: Center(
+                            child: Text(_error!,
+                                style:
+                                    const TextStyle(color: AdminTheme.error))),
                       )
                     : _requests.isEmpty
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
                               title: 'No quotation requests found',
-                              message: 'Inquiries submitted by customers will be visible here.',
+                              message:
+                                  'Inquiries submitted by customers will be visible here.',
                               icon: Icons.request_quote_outlined,
                             ),
                           )
                         : SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: WidgetStateProperty.all(AdminTheme.surfaceAlt),
+                              headingRowColor: WidgetStateProperty.all(
+                                  AdminTheme.surfaceAlt),
                               columns: const [
-                                DataColumn(label: Text('Inquiry Title', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Customer', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Category', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Bids', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Created Date', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('Actions', style: TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Inquiry Title',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Customer',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Category',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Status',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Bids',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Created Date',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
+                                DataColumn(
+                                    label: Text('Actions',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold))),
                               ],
                               rows: _requests.map((req) {
                                 return DataRow(
                                   cells: [
-                                    DataCell(Text(req.title, style: const TextStyle(fontWeight: FontWeight.w600))),
-                                    DataCell(Text(req.customerName ?? req.customerId)),
+                                    DataCell(Text(req.title,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600))),
+                                    DataCell(Text(
+                                        req.customerName ?? req.customerId)),
                                     DataCell(Text(req.categoryName ?? '—')),
-                                    DataCell(AdminBadge(label: req.status.toUpperCase(), status: req.status)),
+                                    DataCell(AdminBadge(
+                                        label: req.status.toUpperCase(),
+                                        status: req.status)),
                                     DataCell(Text('${req.quotations.length}')),
-                                    DataCell(Text(req.createdAt.length >= 10 ? req.createdAt.substring(0, 10) : req.createdAt)),
+                                    DataCell(Text(req.createdAt.length >= 10
+                                        ? req.createdAt.substring(0, 10)
+                                        : req.createdAt)),
                                     DataCell(
                                       IconButton(
-                                        icon: const Icon(Icons.visibility_outlined, size: 18),
+                                        icon: const Icon(
+                                            Icons.visibility_outlined,
+                                            size: 18),
                                         tooltip: 'Inspect Request & Bids',
                                         color: AdminTheme.pine700,
                                         onPressed: () => _inspectRequest(req),

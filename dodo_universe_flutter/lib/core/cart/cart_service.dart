@@ -9,6 +9,14 @@ class CartItem {
   double quantity;
   final double unitPrice;
   final double moq;
+  final double? maxOrderQuantity;
+  double? availableStock;
+  final String stockTrackingMode;
+  final double quantityStep;
+  final String? categoryId;
+  final String listingType;
+  final String? rentalStartAt;
+  final String? rentalEndAt;
   final String pricingUnit;
   final Set<String> selectedComponentIds;
   final List<Map<String, dynamic>> selectedComponents;
@@ -25,6 +33,14 @@ class CartItem {
     required this.quantity,
     required this.unitPrice,
     this.moq = 1.0,
+    this.maxOrderQuantity,
+    this.availableStock,
+    this.stockTrackingMode = 'tracked',
+    this.quantityStep = 1.0,
+    this.categoryId,
+    this.listingType = 'direct_order',
+    this.rentalStartAt,
+    this.rentalEndAt,
     required this.pricingUnit,
     required this.selectedComponentIds,
     required this.selectedComponents,
@@ -33,6 +49,16 @@ class CartItem {
     this.latestQuote,
   });
 
+  double? get effectiveMaxQuantity {
+    double? cap = maxOrderQuantity;
+    if (stockTrackingMode == 'tracked' && availableStock != null) {
+      if (cap == null || availableStock! < cap) {
+        cap = availableStock;
+      }
+    }
+    return cap;
+  }
+
   Map<String, dynamic> toCheckoutJson() {
     return {
       'listing_id': listingId,
@@ -40,6 +66,8 @@ class CartItem {
       'selected_component_ids': selectedComponentIds.toList(),
       'customer_inputs': customerInputs,
       'delivery_distance_km': deliveryDistanceKm,
+      if (rentalStartAt != null) 'rental_start_at': rentalStartAt,
+      if (rentalEndAt != null) 'rental_end_at': rentalEndAt,
     };
   }
 }
@@ -71,11 +99,22 @@ class CartService extends ChangeNotifier {
     // Check if identical item already exists (same listing & same selected components)
     final existingIdx = _items.indexWhere((it) =>
         it.listingId == item.listingId &&
-        setEquals(it.selectedComponentIds, item.selectedComponentIds));
+        setEquals(it.selectedComponentIds, item.selectedComponentIds) &&
+        it.rentalStartAt == item.rentalStartAt &&
+        it.rentalEndAt == item.rentalEndAt);
 
     if (existingIdx >= 0) {
-      _items[existingIdx].quantity += item.quantity;
-      _items[existingIdx].latestQuote = item.latestQuote;
+      final existing = _items[existingIdx];
+      var mergedQty = existing.quantity + item.quantity;
+      if (item.availableStock != null) {
+        existing.availableStock = item.availableStock;
+      }
+      final cap = existing.effectiveMaxQuantity ?? item.effectiveMaxQuantity;
+      if (cap != null && cap > 0 && mergedQty > cap) {
+        mergedQty = cap;
+      }
+      existing.quantity = mergedQty;
+      existing.latestQuote = item.latestQuote;
     } else {
       _items.add(item);
     }
@@ -88,7 +127,13 @@ class CartService extends ChangeNotifier {
       if (newQuantity <= 0) {
         _items.removeAt(idx);
       } else {
-        _items[idx].quantity = newQuantity;
+        final item = _items[idx];
+        var clamped = newQuantity < item.moq ? item.moq : newQuantity;
+        final cap = item.effectiveMaxQuantity;
+        if (cap != null && cap > 0 && clamped > cap) {
+          clamped = cap;
+        }
+        item.quantity = clamped;
       }
       notifyListeners();
     }
@@ -101,13 +146,29 @@ class CartService extends ChangeNotifier {
       if (newQuantity <= 0) {
         _items.removeAt(idx);
       } else {
-        _items[idx].quantity = newQuantity;
+        final item = _items[idx];
+        var clamped = newQuantity < item.moq ? item.moq : newQuantity;
+        final cap = item.effectiveMaxQuantity;
+        if (cap != null && cap > 0 && clamped > cap) {
+          clamped = cap;
+        }
+        item.quantity = clamped;
         if (newQuote != null) {
-          _items[idx].latestQuote = newQuote;
+          item.latestQuote = newQuote;
         }
       }
       notifyListeners();
     }
+  }
+
+  void replaceItem(String oldItemId, CartItem replacement) {
+    final idx = _items.indexWhere((it) => it.id == oldItemId);
+    if (idx >= 0) {
+      _items[idx] = replacement;
+    } else {
+      _items.add(replacement);
+    }
+    notifyListeners();
   }
 
   void removeItem(String itemId) {

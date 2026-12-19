@@ -48,7 +48,11 @@ double? _toDouble(dynamic value) {
     }
   }
 
-  for (final nestedKey in const ['delivery_address', 'service_address', 'address']) {
+  for (final nestedKey in const [
+    'delivery_address',
+    'service_address',
+    'address'
+  ]) {
     final nested = _asMap(map[nestedKey]);
     if (nested.isNotEmpty) {
       final found = extractCoordinates(nested);
@@ -78,18 +82,22 @@ List<({String label, String value})> extractReadableAddressLines(dynamic raw) {
   }
 
   addIfPresent('Formatted Address', ['formatted_address', 'full_address']);
-  addIfPresent('Street / Locality', ['street', 'address_line1', 'address_line_1', 'line1']);
-  addIfPresent('Landmark / Area', ['landmark', 'address_line2', 'address_line_2', 'area']);
+  addIfPresent('Street / Locality',
+      ['street', 'address_line1', 'address_line_1', 'line1']);
+  addIfPresent('Landmark / Area',
+      ['landmark', 'address_line2', 'address_line_2', 'area']);
   addIfPresent('City', ['city', 'town', 'district']);
   addIfPresent('State', ['state']);
   addIfPresent('Pin Code', ['postal_code', 'pincode', 'pin_code', 'zip']);
-  addIfPresent('Coverage Radius', ['coverage_radius_km', 'radius_km'], suffix: ' km');
+  addIfPresent('Coverage Radius', ['coverage_radius_km', 'radius_km'],
+      suffix: ' km');
 
   final coords = extractCoordinates(root);
   if (coords != null) {
     lines.add((
       label: 'Coordinates',
-      value: '${coords.lat.toStringAsFixed(5)}, ${coords.lng.toStringAsFixed(5)}',
+      value:
+          '${coords.lat.toStringAsFixed(5)}, ${coords.lng.toStringAsFixed(5)}',
     ));
   }
   return lines;
@@ -135,8 +143,8 @@ class LocationPreviewActions extends StatelessWidget {
           ),
         ),
         OutlinedButton.icon(
-          onPressed: () => _openUrl(
-              context, buildGoogleStreetViewUrl(lat, lng), 'Google Street View'),
+          onPressed: () => _openUrl(context, buildGoogleStreetViewUrl(lat, lng),
+              'Google Street View'),
           icon: const Icon(Icons.streetview_outlined, size: 16),
           label: const Text('Open Street View'),
           style: OutlinedButton.styleFrom(
