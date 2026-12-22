@@ -185,6 +185,67 @@ class LocationGeocodingService {
       return cached.result;
     }
 
+    // Try direct OpenStreetMap Nominatim first from the client's IP so shared
+    // cloud-hosting IPs (e.g. Render) never trigger Nominatim rate-limits or
+    // fall back to generic city hub addresses.
+    try {
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse?'
+        'lat=$lat&lon=$lng&format=json&addressdetails=1',
+      );
+      final response = await http
+          .get(uri, headers: _nominatimHeaders)
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final addr = data['address'] as Map<String, dynamic>? ?? {};
+        final shopBuilding =
+            (addr['building'] ?? addr['house_number'] ?? addr['amenity'] ?? '')
+                .toString();
+        final streetParts = <String>[];
+        for (final key in const [
+          'road',
+          'neighbourhood',
+          'residential',
+          'suburb',
+          'quarter',
+        ]) {
+          final v = addr[key]?.toString().trim() ?? '';
+          if (v.isNotEmpty && !streetParts.contains(v)) {
+            streetParts.add(v);
+          }
+        }
+        final city = (addr['city'] ??
+                addr['town'] ??
+                addr['village'] ??
+                addr['state_district'] ??
+                addr['county'] ??
+                '')
+            .toString();
+        final state = (addr['state'] ?? '').toString();
+        final pinCode = (addr['postcode'] ?? '').toString();
+        final formatted = data['display_name']?.toString() ?? '';
+        if (formatted.isNotEmpty || streetParts.isNotEmpty || city.isNotEmpty) {
+          final parsed = ReverseGeocodeAddress(
+            shopBuilding: shopBuilding,
+            street: streetParts.join(', '),
+            city: city,
+            state: state,
+            pinCode: pinCode,
+            country: addr['country']?.toString() ?? 'India',
+            formattedAddress: formatted,
+            lat: lat,
+            lng: lng,
+          );
+          _reverseCache[cacheKey] =
+              _CachedReverse(parsed, DateTime.now().add(_cacheTtl));
+          return parsed;
+        }
+      }
+    } catch (_) {
+      // Fallback to Go backend proxy if direct Nominatim is unreachable.
+    }
+
     try {
       final res =
           await GoAuthService.instance.apiClient.reverseGeocode(lat, lng);
@@ -205,51 +266,9 @@ class LocationGeocodingService {
         return parsed;
       }
     } catch (_) {
-      // Fallback to direct Nominatim reverse geocoding.
-    }
-
-    final uri = Uri.parse(
-      'https://nominatim.openstreetmap.org/reverse?'
-      'lat=$lat&lon=$lng&format=json&addressdetails=1',
-    );
-    final response = await http
-        .get(uri, headers: _nominatimHeaders)
-        .timeout(const Duration(seconds: 6));
-    if (response.statusCode != 200) {
       return null;
     }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final addr = data['address'] as Map<String, dynamic>? ?? {};
-    final shopBuilding =
-        (addr['building'] ?? addr['house_number'] ?? addr['amenity'] ?? '')
-            .toString();
-    final streetParts = <String>[
-      if (addr['road'] != null) addr['road'].toString(),
-      if (addr['suburb'] != null) addr['suburb'].toString(),
-      if (addr['neighbourhood'] != null) addr['neighbourhood'].toString(),
-    ];
-    final city = (addr['city'] ??
-            addr['town'] ??
-            addr['village'] ??
-            addr['state_district'] ??
-            addr['county'] ??
-            '')
-        .toString();
-    final state = (addr['state'] ?? '').toString();
-    final pinCode = (addr['postcode'] ?? '').toString();
-    final parsed = ReverseGeocodeAddress(
-      shopBuilding: shopBuilding,
-      street: streetParts.join(', '),
-      city: city,
-      state: state,
-      pinCode: pinCode,
-      country: addr['country']?.toString() ?? 'India',
-      formattedAddress: data['display_name']?.toString() ?? '',
-      lat: lat,
-      lng: lng,
-    );
-    _reverseCache[cacheKey] =
-        _CachedReverse(parsed, DateTime.now().add(_cacheTtl));
-    return parsed;
+
+    return null;
   }
 }
