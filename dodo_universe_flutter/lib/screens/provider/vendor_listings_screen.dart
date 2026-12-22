@@ -1982,180 +1982,180 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               width: dialogWidth,
               child: SingleChildScrollView(
                 child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (dialogError != null)
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                          color: AppTheme.errorBg,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppTheme.errorBorder)),
-                      child: Text(dialogError!,
-                          style: const TextStyle(
-                              color: AppTheme.errorRed, fontSize: 12)),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dialogError != null)
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                            color: AppTheme.errorBg,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: AppTheme.errorBorder)),
+                        child: Text(dialogError!,
+                            style: const TextStyle(
+                                color: AppTheme.errorRed, fontSize: 12)),
+                      ),
+                    TextField(
+                        controller: titleCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Service / Item Title')),
+                    const SizedBox(height: 12),
+                    TextField(
+                        controller: descCtrl,
+                        maxLines: 2,
+                        decoration:
+                            const InputDecoration(labelText: 'Description')),
+                    const SizedBox(height: 12),
+                    ResponsiveRowColumn(
+                      breakpoint: 340,
+                      spacing: 12,
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: priceCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: const InputDecoration(
+                                    labelText: 'Unit Price (₹)'))),
+                        Expanded(
+                            child: TextField(
+                                controller: unitCtrl,
+                                decoration:
+                                    const InputDecoration(labelText: 'Unit'))),
+                      ],
                     ),
-                  TextField(
-                      controller: titleCtrl,
+                    const SizedBox(height: 12),
+                    ResponsiveRowColumn(
+                      breakpoint: 340,
+                      spacing: 12,
+                      children: [
+                        Expanded(
+                            child: TextField(
+                                controller: moqCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: const InputDecoration(
+                                    labelText: 'Minimum Order (MOQ)'))),
+                        Expanded(
+                            child: TextField(
+                                controller: maxOrderCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: const InputDecoration(
+                                    labelText: 'Max Order (Optional)'))),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: stockCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
-                          labelText: 'Service / Item Title')),
-                  const SizedBox(height: 12),
-                  TextField(
-                      controller: descCtrl,
-                      maxLines: 2,
-                      decoration:
-                          const InputDecoration(labelText: 'Description')),
-                  const SizedBox(height: 12),
-                  ResponsiveRowColumn(
-                    breakpoint: 340,
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                          child: TextField(
-                              controller: priceCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Unit Price (₹)'))),
-                      Expanded(
-                          child: TextField(
-                              controller: unitCtrl,
-                              decoration:
-                                  const InputDecoration(labelText: 'Unit'))),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ResponsiveRowColumn(
-                    breakpoint: 340,
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                          child: TextField(
-                              controller: moqCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Minimum Order (MOQ)'))),
-                      Expanded(
-                          child: TextField(
-                              controller: maxOrderCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              decoration: const InputDecoration(
-                                  labelText: 'Max Order (Optional)'))),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: stockCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Available Stock',
-                      hintText: 'e.g. 5000 (updates immediately)',
+                        labelText: 'Available Stock',
+                        hintText: 'e.g. 5000 (updates immediately)',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: isSaving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  foregroundColor: Colors.white),
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      if (titleCtrl.text.trim().isEmpty ||
-                          priceCtrl.text.trim().isEmpty) {
-                        setDialogState(() =>
-                            dialogError = 'Title and Price are required.');
-                        return;
-                      }
-                      final parsedStock = stockCtrl.text.trim().isEmpty
-                          ? null
-                          : double.tryParse(stockCtrl.text.trim());
-                      if (stockCtrl.text.trim().isNotEmpty &&
-                          (parsedStock == null || parsedStock < 0)) {
-                        setDialogState(() => dialogError =
-                            'Available Stock must be 0 or greater.');
-                        return;
-                      }
-                      final parsedMax = maxOrderCtrl.text.trim().isEmpty
-                          ? null
-                          : double.tryParse(maxOrderCtrl.text.trim());
-                      if (maxOrderCtrl.text.trim().isNotEmpty &&
-                          (parsedMax == null || parsedMax <= 0)) {
-                        setDialogState(() =>
-                            dialogError = 'Max Order must be greater than 0.');
-                        return;
-                      }
-                      setDialogState(() {
-                        isSaving = true;
-                        dialogError = null;
-                      });
-                      try {
-                        final body = <String, dynamic>{
-                          'title': titleCtrl.text.trim(),
-                          'description': descCtrl.text.trim(),
-                          'unit_price':
-                              double.tryParse(priceCtrl.text.trim()) ?? 0.0,
-                          'pricing_unit': unitCtrl.text.trim().isEmpty
-                              ? 'piece'
-                              : unitCtrl.text.trim(),
-                          'min_order_quantity':
-                              double.tryParse(moqCtrl.text.trim()) ?? 1.0,
-                          if (parsedMax != null)
-                            'max_order_quantity': parsedMax,
-                          if (parsedStock != null)
-                            'available_stock': parsedStock,
-                          'has_transportation':
-                              listing['has_transportation'] == true,
-                          'transportation_fee':
-                              (listing['transportation_fee'] as num?)
-                                      ?.toDouble() ??
-                                  0.0,
-                        };
-                        await _api.updateVendorListing(listingId, body);
-                        DataSyncService.instance.invalidate(const [
-                          SyncTopic.vendorListings,
-                          SyncTopic.vendorOverview,
-                          SyncTopic.catalog,
-                        ]);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        messenger.showSnackBar(
-                          const SnackBar(
-                              content: Text('Item updated successfully!'),
-                              backgroundColor: AppTheme.successGreen),
-                        );
-                        _loadData();
-                      } catch (e) {
+            actions: [
+              TextButton(
+                  onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.white),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (titleCtrl.text.trim().isEmpty ||
+                            priceCtrl.text.trim().isEmpty) {
+                          setDialogState(() =>
+                              dialogError = 'Title and Price are required.');
+                          return;
+                        }
+                        final parsedStock = stockCtrl.text.trim().isEmpty
+                            ? null
+                            : double.tryParse(stockCtrl.text.trim());
+                        if (stockCtrl.text.trim().isNotEmpty &&
+                            (parsedStock == null || parsedStock < 0)) {
+                          setDialogState(() => dialogError =
+                              'Available Stock must be 0 or greater.');
+                          return;
+                        }
+                        final parsedMax = maxOrderCtrl.text.trim().isEmpty
+                            ? null
+                            : double.tryParse(maxOrderCtrl.text.trim());
+                        if (maxOrderCtrl.text.trim().isNotEmpty &&
+                            (parsedMax == null || parsedMax <= 0)) {
+                          setDialogState(() => dialogError =
+                              'Max Order must be greater than 0.');
+                          return;
+                        }
                         setDialogState(() {
-                          isSaving = false;
-                          dialogError =
-                              e.toString().replaceAll('Exception: ', '');
+                          isSaving = true;
+                          dialogError = null;
                         });
-                      }
-                    },
-              child: isSaving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Text('Save Changes'),
-            ),
-          ],
-        );
+                        try {
+                          final body = <String, dynamic>{
+                            'title': titleCtrl.text.trim(),
+                            'description': descCtrl.text.trim(),
+                            'unit_price':
+                                double.tryParse(priceCtrl.text.trim()) ?? 0.0,
+                            'pricing_unit': unitCtrl.text.trim().isEmpty
+                                ? 'piece'
+                                : unitCtrl.text.trim(),
+                            'min_order_quantity':
+                                double.tryParse(moqCtrl.text.trim()) ?? 1.0,
+                            if (parsedMax != null)
+                              'max_order_quantity': parsedMax,
+                            if (parsedStock != null)
+                              'available_stock': parsedStock,
+                            'has_transportation':
+                                listing['has_transportation'] == true,
+                            'transportation_fee':
+                                (listing['transportation_fee'] as num?)
+                                        ?.toDouble() ??
+                                    0.0,
+                          };
+                          await _api.updateVendorListing(listingId, body);
+                          DataSyncService.instance.invalidate(const [
+                            SyncTopic.vendorListings,
+                            SyncTopic.vendorOverview,
+                            SyncTopic.catalog,
+                          ]);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          messenger.showSnackBar(
+                            const SnackBar(
+                                content: Text('Item updated successfully!'),
+                                backgroundColor: AppTheme.successGreen),
+                          );
+                          _loadData();
+                        } catch (e) {
+                          setDialogState(() {
+                            isSaving = false;
+                            dialogError =
+                                e.toString().replaceAll('Exception: ', '');
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Text('Save Changes'),
+              ),
+            ],
+          );
         },
       ),
     );

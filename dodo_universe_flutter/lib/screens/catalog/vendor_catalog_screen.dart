@@ -1082,7 +1082,9 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _selectedCategoryName,
+                                _searchQuery.isNotEmpty
+                                    ? 'Search: "$_searchQuery"'
+                                    : _selectedCategoryName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -1147,8 +1149,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                       if (!isDesktop) ...[
                         const SizedBox(width: 6),
                         OutlinedButton.icon(
-                          icon:
-                              const Icon(Icons.filter_list_rounded, size: 16),
+                          icon: const Icon(Icons.filter_list_rounded, size: 16),
                           label: const Text('Filter',
                               style: TextStyle(fontSize: 12)),
                           style: OutlinedButton.styleFrom(

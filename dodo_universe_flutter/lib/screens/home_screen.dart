@@ -133,10 +133,9 @@ class _HomeScreenState extends State<HomeScreen>
       DataSyncService.instance.updateAddressesCache(parsed);
     }
     if (!mounted) return;
-    final currentFallback =
-        _selectedAddress?['is_current_location'] == true
-            ? _selectedAddress
-            : null;
+    final currentFallback = _selectedAddress?['is_current_location'] == true
+        ? _selectedAddress
+        : null;
     final nextSelected = (_preferCurrentLocation && currentFallback != null)
         ? currentFallback
         : (def ?? currentFallback);
@@ -154,9 +153,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   String get _locationLabel {
     final addr = _selectedAddress;
-    if (addr == null) {
-      return _isDetectingLocation ? 'Detecting location...' : 'Set location';
-    }
+    if (addr == null) return 'Set location';
     final label = addr['label']?.toString().trim() ?? '';
     final place = formatCompactPlaceLabel(addr);
     if (label.isNotEmpty && place.isNotEmpty) return '$label • $place';
