@@ -1601,7 +1601,11 @@ func (h *Handler) HandleGetMasterOrder(w http.ResponseWriter, r *http.Request) {
 
 type ListingComponentDetail struct {
 	*models.VendorListingComponent
-	RequirementFields []*models.ComponentRequirementField `json:"requirement_fields"`
+	RequirementFields     []*models.ComponentRequirementField `json:"requirement_fields"`
+	IsMandatory           bool                                `json:"is_mandatory"`
+	IsDefaultSelected     bool                                `json:"is_default_selected"`
+	AllowCustomerArranged bool                                `json:"allow_customer_arranged"`
+	AllowExclusion        bool                                `json:"allow_exclusion"`
 }
 
 func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context, listingID uuid.UUID) ([]*ListingComponentDetail, error) {
@@ -1609,12 +1613,38 @@ func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+
+	mappingByCompID := make(map[uuid.UUID]*models.ServiceComponentMapping)
+	if listing, lerr := s.getListing(ctx, listingID); lerr == nil && listing != nil && listing.CategoryID != uuid.Nil {
+		if mappings, merr := database.ResolveActiveComponentsForCategory(ctx, s.store, listing.CategoryID); merr == nil {
+			for _, m := range mappings {
+				if m != nil {
+					mappingByCompID[m.ComponentID] = m
+				}
+			}
+		}
+	}
+
 	res := make([]*ListingComponentDetail, 0, len(comps))
 	for _, c := range comps {
 		fields, _ := s.store.Packages().ListRequirementFields(ctx, c.ComponentID)
+		isMandatory := false
+		isDefault := false
+		allowCust := c.OfferingMode == models.OfferingModeCustomerArranged || c.ProvisionMode == models.ProvisionModeCustomerArranged
+		allowExcl := c.OfferingMode != models.OfferingModeIncludedInBase
+		if m, ok := mappingByCompID[c.ComponentID]; ok && m != nil {
+			isMandatory = m.IsMandatory
+			isDefault = m.IsDefaultSelected
+			allowCust = m.AllowCustomerArranged
+			allowExcl = m.AllowExclusion && !m.IsMandatory
+		}
 		res = append(res, &ListingComponentDetail{
 			VendorListingComponent: c,
 			RequirementFields:      fields,
+			IsMandatory:            isMandatory,
+			IsDefaultSelected:      isDefault,
+			AllowCustomerArranged:  allowCust,
+			AllowExclusion:         allowExcl,
 		})
 	}
 	return res, nil

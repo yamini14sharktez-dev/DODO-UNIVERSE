@@ -1973,12 +1973,15 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text('Edit: ${listing['title']}'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              child: Column(
+        builder: (context, setDialogState) {
+          final dialogWidth =
+              (MediaQuery.sizeOf(context).width - 64).clamp(260.0, 480.0);
+          return AlertDialog(
+            title: Text('Edit: ${listing['title']}'),
+            content: SizedBox(
+              width: dialogWidth,
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2152,7 +2155,8 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                   : const Text('Save Changes'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
   }

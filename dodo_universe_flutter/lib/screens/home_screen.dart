@@ -4,12 +4,14 @@ import '../core/auth/auth_service.dart';
 import '../core/auth/go_auth_service.dart';
 import '../core/auth/guest_auth_guard.dart';
 import '../core/cart/cart_service.dart';
+import '../core/location/current_location_service.dart';
 import '../core/location/external_map_launcher.dart';
 import '../core/sync/auto_refresh_mixin.dart';
 import '../core/sync/data_sync_service.dart';
 import '../core/theme/app_theme.dart';
 import '../core/widgets/header_location_and_search.dart';
 import '../core/widgets/marketplace_footer.dart';
+import '../core/widgets/shared_location_picker.dart';
 import 'account/account_screen.dart';
 import 'auth/auth_gate.dart';
 import 'auth/login_screen.dart';
@@ -48,6 +50,8 @@ class _HomeScreenState extends State<HomeScreen>
   int _addressSyncVersion = 0;
   List<Map<String, dynamic>> _savedAddresses = [];
   Map<String, dynamic>? _selectedAddress;
+  bool _preferCurrentLocation = false;
+  bool _isDetectingLocation = false;
   final TextEditingController _headerSearchCtrl = TextEditingController();
 
   @override
@@ -74,7 +78,28 @@ class _HomeScreenState extends State<HomeScreen>
     if (_isAuthenticated) {
       _loadNotificationSummary();
       _loadSavedAddresses();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _detectCurrentLocationIfNeeded();
+      });
     }
+  }
+
+  Future<void> _detectCurrentLocationIfNeeded() async {
+    if (_selectedAddress != null || _isDetectingLocation) return;
+    if (mounted) {
+      setState(() => _isDetectingLocation = true);
+    }
+    final outcome = await CurrentLocationService.instance
+        .detectCurrentLocation(silent: true);
+    if (!mounted) return;
+    setState(() {
+      _isDetectingLocation = false;
+      if (outcome.isSuccess && _selectedAddress == null) {
+        _selectedAddress = outcome.result!.toAddressMap();
+        _addressSyncVersion++;
+      }
+    });
   }
 
   @override
@@ -108,18 +133,30 @@ class _HomeScreenState extends State<HomeScreen>
       DataSyncService.instance.updateAddressesCache(parsed);
     }
     if (!mounted) return;
+    final currentFallback =
+        _selectedAddress?['is_current_location'] == true
+            ? _selectedAddress
+            : null;
+    final nextSelected = (_preferCurrentLocation && currentFallback != null)
+        ? currentFallback
+        : (def ?? currentFallback);
     setState(() {
       _savedAddresses = parsed;
-      _selectedAddress = def;
+      _selectedAddress = nextSelected;
       if (bumpSyncVersion) {
         _addressSyncVersion++;
       }
     });
+    if (nextSelected == null) {
+      _detectCurrentLocationIfNeeded();
+    }
   }
 
   String get _locationLabel {
     final addr = _selectedAddress;
-    if (addr == null) return 'Set location';
+    if (addr == null) {
+      return _isDetectingLocation ? 'Detecting location...' : 'Set location';
+    }
     final label = addr['label']?.toString().trim() ?? '';
     final place = formatCompactPlaceLabel(addr);
     if (label.isNotEmpty && place.isNotEmpty) return '$label • $place';
@@ -436,19 +473,35 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _openLocationSelector() async {
     if (!_isAuthenticated) {
-      final ok = await GuestAuthGuard.requireAuth(
+      final chosen = await showGuestLocationPicker(
         context,
-        authService: _auth,
-        actionDescription: 'save and select your delivery address',
+        initialAddress: _selectedAddress,
       );
-      if (!ok || !mounted) return;
+      if (chosen != null && mounted) {
+        setState(() {
+          _selectedAddress = chosen;
+          _addressSyncVersion++;
+        });
+      }
+      return;
     }
     final isWide = MediaQuery.sizeOf(context).width >= 700;
     final sheet = SavedAddressSelectorSheet(
       apiClient: GoAuthService.instance.apiClient,
       initialAddresses: _savedAddresses,
       selectedAddressId: _selectedAddress?['id']?.toString(),
-      onAddressesUpdated: _applyAddresses,
+      onAddressesUpdated: (updated) {
+        _preferCurrentLocation = false;
+        _applyAddresses(updated);
+      },
+      onCurrentLocationSelected: (loc) {
+        if (!mounted) return;
+        setState(() {
+          _preferCurrentLocation = true;
+          _selectedAddress = loc;
+          _addressSyncVersion++;
+        });
+      },
     );
     if (isWide) {
       showDialog(

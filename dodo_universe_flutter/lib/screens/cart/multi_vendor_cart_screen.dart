@@ -667,6 +667,8 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
         listingId: item.listingId,
         quantity: newQuantity,
         selectedComponentIds: item.selectedComponentIds.toList(),
+        customerArrangedComponentIds:
+            item.customerArrangedComponentIds.toList(),
         customerInputs: item.customerInputs,
         deliveryDistanceKm: item.deliveryDistanceKm,
       );
@@ -1277,11 +1279,84 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     );
   }
 
+  String _extractComponentLabel(Map<String, dynamic> c) {
+    final nested = c['component'] is Map ? c['component'] as Map : null;
+    final rawLabel = (c['display_name'] ??
+            c['name'] ??
+            nested?['display_name'] ??
+            nested?['component_key'] ??
+            c['component_key'] ??
+            c['code'])
+        ?.toString()
+        .trim();
+    if (rawLabel == null || rawLabel.isEmpty) return 'Service';
+    if (!rawLabel.contains(' ') && rawLabel.contains('_')) {
+      return _humanizeSlug(rawLabel);
+    }
+    return rawLabel;
+  }
+
+  String _humanizeSlug(String slug) {
+    final cleaned = slug.trim();
+    if (cleaned.isEmpty) return 'Service';
+    if (cleaned.toLowerCase() == 'loading_component') return 'Loading Services';
+    if (cleaned.toLowerCase() == 'unloading_component') {
+      return 'Unloading Services';
+    }
+    return cleaned
+        .split('_')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+  }
+
+  String _friendlyCostLabel(
+      CartItem item, Map<String, dynamic>? quote, String slug) {
+    final namesMap = quote?['component_display_names'] is Map
+        ? quote!['component_display_names'] as Map
+        : null;
+    final mapped = namesMap?[slug]?.toString().trim();
+    if (mapped != null && mapped.isNotEmpty) return mapped;
+
+    final target = slug.toLowerCase().trim();
+    for (final c in item.selectedComponents) {
+      final nested = c['component'] is Map ? c['component'] as Map : null;
+      final cKey =
+          (c['component_key'] ?? c['code'] ?? nested?['component_key'] ?? '')
+              .toString()
+              .toLowerCase()
+              .trim();
+      if (cKey == target) {
+        return _extractComponentLabel(c);
+      }
+    }
+    return _humanizeSlug(slug);
+  }
+
   Widget _buildCartItemTile(CartItem item, {bool showDivider = true}) {
     final quote = item.latestQuote;
     final itemTotal = (quote?['grand_total'] as num?)?.toDouble() ??
         (item.quantity * item.unitPrice);
     final compCosts = quote?['component_costs'] as Map<String, dynamic>? ?? {};
+    final custArrangedComps = item.selectedComponents
+        .where((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')
+        .toList();
+    final custArrangedKeys = <String>{};
+    for (final c in custArrangedComps) {
+      final nested = c['component'] is Map ? c['component'] as Map : null;
+      final cKey =
+          (c['component_key'] ?? c['code'] ?? nested?['component_key'] ?? '')
+              .toString()
+              .toLowerCase()
+              .trim();
+      if (cKey.isNotEmpty) custArrangedKeys.add(cKey);
+    }
+    final paidOrIncludedCosts = compCosts.entries.where((e) {
+      final k = e.key.toLowerCase().trim();
+      final val = (e.value as num).toDouble();
+      if (custArrangedKeys.contains(k) && val <= 0) return false;
+      return true;
+    }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1436,15 +1511,17 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             ),
           ],
         ),
-        if (compCosts.isNotEmpty ||
-            item.selectedComponents
-                .any((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')) ...[
+        if (paidOrIncludedCosts.isNotEmpty ||
+            custArrangedComps.isNotEmpty ||
+            item.excludedComponents.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              ...compCosts.entries.map((e) {
+              ...paidOrIncludedCosts.map((e) {
+                final friendly = _friendlyCostLabel(item, quote, e.key);
+                final costVal = (e.value as num).toDouble();
                 return Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1453,7 +1530,9 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    '+ ${e.key}: ₹${(e.value as num).toStringAsFixed(2)}',
+                    costVal > 0
+                        ? '+ $friendly: ₹${costVal.toStringAsFixed(2)}'
+                        : '✓ $friendly: Included (₹0)',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -1462,43 +1541,44 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                   ),
                 );
               }),
-              ...item.selectedComponents
-                  .where((c) => c['provision_mode'] == 'CUSTOMER_ARRANGED')
-                  .map(
-                    (c) => Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceMuted,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppTheme.borderSubtle),
-                      ),
-                      child: Builder(builder: (_) {
-                        final nested = c['component'] is Map
-                            ? c['component'] as Map
-                            : null;
-                        final rawLabel = (c['display_name'] ??
-                                c['name'] ??
-                                nested?['display_name'] ??
-                                nested?['component_key'] ??
-                                c['component_key'] ??
-                                c['code'])
-                            ?.toString()
-                            .trim();
-                        final label = (rawLabel != null && rawLabel.isNotEmpty)
-                            ? rawLabel
-                            : 'Service';
-                        return Text(
-                          '• $label: Self-Arranged (₹0)',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
-                          ),
-                        );
-                      }),
+              ...custArrangedComps.map(
+                (c) => Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceMuted,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Text(
+                    '• ${_extractComponentLabel(c)}: Self-Arranged (₹0)',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textSecondary,
                     ),
                   ),
+                ),
+              ),
+              ...item.excludedComponents.map(
+                (c) => Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.backgroundLight,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppTheme.borderSubtle),
+                  ),
+                  child: Text(
+                    '• ${_extractComponentLabel(c)}: Not Needed',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ],

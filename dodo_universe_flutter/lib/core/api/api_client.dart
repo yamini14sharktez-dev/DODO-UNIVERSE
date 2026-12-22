@@ -1129,6 +1129,7 @@ class ApiClient {
     String? listingId,
     double? quantity,
     List<String>? selectedComponentIds,
+    List<String>? customerArrangedComponentIds,
     Map<String, dynamic>? customerInputs,
     double? deliveryDistanceKm,
   }) async {
@@ -1139,6 +1140,9 @@ class ApiClient {
       'listing_id': listingId ?? '',
       'quantity': quantity ?? 1.0,
       'selected_component_ids': selectedComponentIds ?? [],
+      if (customerArrangedComponentIds != null &&
+          customerArrangedComponentIds.isNotEmpty)
+        'customer_arranged_component_ids': customerArrangedComponentIds,
       'customer_inputs': customerInputs ?? {},
       'delivery_distance_km': deliveryDistanceKm ?? 0.0,
     });

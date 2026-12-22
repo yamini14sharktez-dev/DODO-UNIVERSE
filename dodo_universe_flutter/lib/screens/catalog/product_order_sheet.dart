@@ -47,6 +47,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   bool _loadingComponents = true;
   List<Map<String, dynamic>> _availableComponents = [];
   final Set<String> _selectedComponentIds = {};
+  final Set<String> _customerArrangedComponentIds = {};
   final Map<String, dynamic> _customerInputs = {};
 
   bool _quoting = false;
@@ -250,6 +251,41 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   String _componentId(Map<String, dynamic> c) =>
       c['component_id']?.toString() ?? (c['id']?.toString() ?? '');
 
+  String _componentKey(Map<String, dynamic> c) {
+    final innerComp = c['component'] is Map ? c['component'] as Map : const {};
+    return (c['code'] ?? c['component_key'] ?? innerComp['component_key'] ?? '')
+        .toString();
+  }
+
+  String _componentDisplayName(Map<String, dynamic> c) {
+    final innerComp = c['component'] is Map ? c['component'] as Map : const {};
+    final raw = (c['name'] ??
+            c['display_name'] ??
+            innerComp['display_name'] ??
+            _componentKey(c))
+        .toString()
+        .trim();
+    return raw.isNotEmpty ? raw : 'Service';
+  }
+
+  bool _isFixedCustomerArranged(Map<String, dynamic> c) {
+    final mode = _offeringMode(c);
+    return mode == 'CUSTOMER_ARRANGED' ||
+        c['provision_mode'] == 'CUSTOMER_ARRANGED';
+  }
+
+  bool _isCustomerArrangedSelected(Map<String, dynamic> c) =>
+      _isFixedCustomerArranged(c) ||
+      _customerArrangedComponentIds.contains(_componentId(c));
+
+  bool _isVendorSelected(Map<String, dynamic> c) {
+    if (_isCustomerArrangedSelected(c)) return false;
+    final mode = _offeringMode(c);
+    return mode == 'INCLUDED_IN_BASE' ||
+        c['is_mandatory'] == true ||
+        _selectedComponentIds.contains(_componentId(c));
+  }
+
   String _offeringMode(Map<String, dynamic> c) {
     final isMandatory = c['is_mandatory'] == true;
     return c['offering_mode']?.toString() ??
@@ -275,6 +311,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           .toList();
 
       final selected = <String>{};
+      final custArranged = <String>{};
       final available = <Map<String, dynamic>>[];
 
       for (final c in comps) {
@@ -291,10 +328,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         final isCustomerArranged = mode == 'CUSTOMER_ARRANGED' ||
             c['provision_mode'] == 'CUSTOMER_ARRANGED';
 
+        if (isCustomerArranged && id.isNotEmpty) {
+          custArranged.add(id);
+        }
+
         if (isIncluded ||
             isCustomerArranged ||
             c['is_mandatory'] == true ||
-            c['is_default_selected'] == true) {
+            c['is_default_selected'] == true ||
+            (mode == 'OPTIONAL_ADDON' && c['allow_exclusion'] == false)) {
           if (id.isNotEmpty) selected.add(id);
         }
       }
@@ -303,6 +345,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         setState(() {
           _availableComponents = available;
           _selectedComponentIds.addAll(selected);
+          _customerArrangedComponentIds.addAll(custArranged);
           _loadingComponents = false;
         });
         _scheduleQuoteCalculation();
@@ -326,11 +369,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       final compId = _componentId(comp);
       final mode = _offeringMode(comp);
       if (mode == 'NOT_OFFERED' || comp['is_offered'] == false) continue;
-      final isAlwaysOn = mode == 'INCLUDED_IN_BASE' ||
-          mode == 'CUSTOMER_ARRANGED' ||
-          comp['provision_mode'] == 'CUSTOMER_ARRANGED' ||
-          comp['is_mandatory'] == true;
-      if (isAlwaysOn || _selectedComponentIds.contains(compId)) {
+      if (_isVendorSelected(comp) || _isCustomerArrangedSelected(comp)) {
         activeIds.add(compId);
       }
     }
@@ -360,6 +399,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         listingId: listingId,
         quantity: _quantity,
         selectedComponentIds: _selectedComponentIds.toList(),
+        customerArrangedComponentIds: _customerArrangedComponentIds.toList(),
         customerInputs: _activeCustomerInputs,
         deliveryDistanceKm: _distanceKm,
       );
@@ -389,9 +429,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     }
     setState(() {
       if (val == true) {
+        _customerArrangedComponentIds.remove(compId);
         _selectedComponentIds.add(compId);
       } else {
         _selectedComponentIds.remove(compId);
+        _customerArrangedComponentIds.remove(compId);
       }
     });
     _scheduleQuoteCalculation();
@@ -410,8 +452,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       final offeringMode = _offeringMode(comp);
       if (offeringMode == 'NOT_OFFERED') continue;
 
-      final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
-          comp['provision_mode'] == 'CUSTOMER_ARRANGED';
+      final isCustomerArranged = _isCustomerArrangedSelected(comp);
       final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
       final isSelected = _selectedComponentIds.contains(compId);
       if (!isIncluded && !isCustomerArranged && !isSelected) continue;
@@ -505,9 +546,29 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     final vendorName = _activeListing['vendor_name']?.toString() ?? 'Vendor';
     final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
 
-    final selComps = _availableComponents
-        .where((c) => _selectedComponentIds.contains(_componentId(c)))
-        .toList();
+    final selComps = <Map<String, dynamic>>[];
+    final exclComps = <Map<String, dynamic>>[];
+    for (final c in _availableComponents) {
+      final isCustArr = _isCustomerArrangedSelected(c);
+      final isVendorSel = _isVendorSelected(c);
+      final display = _componentDisplayName(c);
+      final key = _componentKey(c);
+      final id = _componentId(c);
+
+      if (isCustArr || isVendorSel) {
+        final copy = Map<String, dynamic>.from(c);
+        copy['display_name'] = display;
+        copy['provision_mode'] =
+            isCustArr ? 'CUSTOMER_ARRANGED' : 'VENDOR_PROVIDED';
+        selComps.add(copy);
+      } else {
+        exclComps.add({
+          'component_id': id,
+          'component_key': key,
+          'display_name': display,
+        });
+      }
+    }
 
     return CartItem(
       id: '${listingId}_${DateTime.now().millisecondsSinceEpoch}',
@@ -526,7 +587,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       listingType: _activeListing['listing_type']?.toString() ?? 'direct_order',
       pricingUnit: pricingUnit,
       selectedComponentIds: Set.from(_selectedComponentIds),
+      customerArrangedComponentIds: Set.from(_customerArrangedComponentIds),
       selectedComponents: selComps,
+      excludedComponents: exclComps,
       customerInputs: _activeCustomerInputs,
       deliveryDistanceKm: _distanceKm,
       latestQuote: _liveQuote,
@@ -575,6 +638,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       _currentStep = 0;
       _liveQuote = null;
       _selectedComponentIds.clear();
+      _customerArrangedComponentIds.clear();
       _availableComponents = [];
       _loadingComponents = true;
       _initFromListing(_activeListing, resetQty: false);
@@ -587,9 +651,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
-    Navigator.of(context).pop();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    navigator.pop();
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       SnackBar(
         content: Text('${item.listingTitle} added to cart'),
         backgroundColor: AppTheme.primaryGreen,
@@ -597,7 +663,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           label: 'View Cart',
           textColor: Colors.white,
           onPressed: () {
-            Navigator.of(context).push(
+            if (!navigator.mounted) return;
+            navigator.push(
               MaterialPageRoute(builder: (_) => const MultiVendorCartScreen()),
             );
           },
@@ -611,9 +678,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
-    Navigator.of(context).pop();
+    final navigator = Navigator.of(context);
+    navigator.pop();
 
-    Navigator.of(context).push(
+    navigator.push(
       MaterialPageRoute(builder: (_) => const MultiVendorCartScreen()),
     );
   }
@@ -793,7 +861,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                '${_selectedComponentIds.length} selected',
+                                _buildComponentCountSummary(),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.textSecondary,
@@ -1045,9 +1113,22 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  String _buildComponentCountSummary() {
+    var active = 0;
+    var skipped = 0;
+    for (final c in _availableComponents) {
+      if (_isVendorSelected(c) || _isCustomerArrangedSelected(c)) {
+        active++;
+      } else {
+        skipped++;
+      }
+    }
+    if (skipped == 0) return '$active included';
+    return '$active included • $skipped skipped';
+  }
+
   Widget _buildDistanceOnlyCard() {
     final hasVendorTransport = _availableComponents.any((c) {
-      final id = _componentId(c);
       final innerComp = c['component'] is Map ? c['component'] as Map : null;
       final code =
           (c['code'] ?? c['component_key'] ?? innerComp?['component_key'] ?? '')
@@ -1055,17 +1136,12 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               .toLowerCase();
       final pType =
           (c['pricing_type'] ?? innerComp?['pricing_type'] ?? '').toString();
-      final mode = _offeringMode(c);
-      final provMode = c['provision_mode']?.toString() ?? 'VENDOR_PROVIDED';
-      final isSelected =
-          mode == 'INCLUDED_IN_BASE' || _selectedComponentIds.contains(id);
       final isDistanceBased = code.contains('transport') ||
           code.contains('deliver') ||
           pType == 'distance_matrix';
       return isDistanceBased &&
-          provMode != 'CUSTOMER_ARRANGED' &&
-          mode != 'CUSTOMER_ARRANGED' &&
-          isSelected;
+          _isVendorSelected(c) &&
+          !_isCustomerArrangedSelected(c);
     });
     if (!hasVendorTransport) return const SizedBox.shrink();
 
@@ -1509,8 +1585,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     }
 
     final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
-    final isCustomerArranged = offeringMode == 'CUSTOMER_ARRANGED' ||
-        comp['provision_mode'] == 'CUSTOMER_ARRANGED';
+    final isFixedCustArr = _isFixedCustomerArranged(comp);
+    final isCustomerArranged = _isCustomerArrangedSelected(comp);
     final isSelected = isIncluded ||
         isCustomerArranged ||
         _selectedComponentIds.contains(compId);
@@ -1641,8 +1717,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       );
     }
 
-    // 2. CUSTOMER ARRANGED
-    if (isCustomerArranged) {
+    // 2. CUSTOMER ARRANGED (fixed by vendor, not per-order switched)
+    if (isFixedCustArr) {
       return Container(
         margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
@@ -1736,7 +1812,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         (_liveQuote?['component_costs'] as Map<String, dynamic>?) ?? {};
     final quotedCost = (compCosts[code] as num?)?.toDouble();
 
-    if (quotedCost != null && quotedCost > 0) {
+    if (isCustomerArranged) {
+      priceTag = '₹0 • Self-Arranged';
+    } else if (quotedCost != null && quotedCost > 0) {
       priceTag = '+₹${quotedCost.toStringAsFixed(0)}';
     } else if (rate.toDouble() > 0) {
       if (pType == 'distance_matrix' || pType == 'per_km') {
@@ -1748,6 +1826,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       }
     } else if (baseFee > 0) {
       priceTag = '+₹${baseFee.toStringAsFixed(0)}';
+    } else if (!isSelected && !isMandatory) {
+      priceTag = 'Skipped';
     }
 
     return Container(
@@ -1756,7 +1836,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         color: AppTheme.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? AppTheme.borderFocused : AppTheme.borderSubtle,
+          color: isCustomerArranged
+              ? AppTheme.black
+              : (isSelected ? AppTheme.borderFocused : AppTheme.borderSubtle),
           width: isSelected ? 1.5 : 1.0,
         ),
       ),
@@ -1825,7 +1907,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             Material(
               type: MaterialType.transparency,
               child: SwitchListTile(
-                value: isSelected,
+                value: isSelected && !isCustomerArranged,
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                 title: Row(
@@ -1844,9 +1926,17 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     ),
                     const SizedBox(width: 8),
                     _statusPill(
-                      priceTag,
-                      isSelected ? AppTheme.successBg : AppTheme.surfaceMuted,
-                      isSelected ? AppTheme.successGreen : AppTheme.textPrimary,
+                      isSelected || isCustomerArranged ? priceTag : 'Optional',
+                      isCustomerArranged
+                          ? AppTheme.surfaceMuted
+                          : (isSelected
+                              ? AppTheme.successBg
+                              : AppTheme.surfaceMuted),
+                      isCustomerArranged
+                          ? AppTheme.textPrimary
+                          : (isSelected
+                              ? AppTheme.successGreen
+                              : AppTheme.textSecondary),
                     ),
                   ],
                 ),
@@ -1865,7 +1955,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                     _onComponentToggled(compId, val, isMandatory, offeringMode),
               ),
             ),
-          if (isSelected && fields.isNotEmpty) ...[
+          if ((isSelected || isCustomerArranged) && fields.isNotEmpty) ...[
             const Divider(height: 1, color: AppTheme.borderSubtle),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),

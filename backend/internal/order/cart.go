@@ -17,13 +17,14 @@ import (
 
 // Cart & Quote Request/Response DTOs
 type CartItemQuoteRequest struct {
-	ListingID            uuid.UUID              `json:"listing_id"`
-	Quantity             float64                `json:"quantity"`
-	SelectedComponentIDs []uuid.UUID            `json:"selected_component_ids"`
-	CustomerInputs       map[string]interface{} `json:"customer_inputs"`
-	DeliveryDistanceKM   float64                `json:"delivery_distance_km"`
-	RentalStartAt        *time.Time             `json:"rental_start_at,omitempty"`
-	RentalEndAt          *time.Time             `json:"rental_end_at,omitempty"`
+	ListingID                    uuid.UUID              `json:"listing_id"`
+	Quantity                     float64                `json:"quantity"`
+	SelectedComponentIDs         []uuid.UUID            `json:"selected_component_ids"`
+	CustomerArrangedComponentIDs []uuid.UUID            `json:"customer_arranged_component_ids,omitempty"`
+	CustomerInputs               map[string]interface{} `json:"customer_inputs"`
+	DeliveryDistanceKM           float64                `json:"delivery_distance_km"`
+	RentalStartAt                *time.Time             `json:"rental_start_at,omitempty"`
+	RentalEndAt                  *time.Time             `json:"rental_end_at,omitempty"`
 }
 
 type PriceLineItem struct {
@@ -44,9 +45,10 @@ type ItemizedPriceBreakdown struct {
 	Quantity           float64            `json:"quantity"`
 	PricingUnit        string             `json:"pricing_unit,omitempty"`
 	UnitPrice          float64            `json:"unit_price,omitempty"`
-	BaseMaterialPrice  float64            `json:"base_material_price"`
-	ComponentCosts     map[string]float64 `json:"component_costs"` // slug -> cost
-	Surcharges         map[string]float64 `json:"surcharges"`
+	BaseMaterialPrice     float64            `json:"base_material_price"`
+	ComponentCosts        map[string]float64 `json:"component_costs"` // slug -> cost
+	ComponentDisplayNames map[string]string  `json:"component_display_names,omitempty"`
+	Surcharges            map[string]float64 `json:"surcharges"`
 	SubTotal           float64            `json:"subtotal"`
 	TaxAmount          float64            `json:"tax_amount"`
 	PlatformFee        float64            `json:"platform_fee"`
@@ -74,13 +76,14 @@ type CartRevalidationResponse struct {
 }
 
 type CheckoutItemRequest struct {
-	ListingID            uuid.UUID              `json:"listing_id"`
-	Quantity             float64                `json:"quantity"`
-	SelectedComponentIDs []uuid.UUID            `json:"selected_component_ids"`
-	CustomerInputs       map[string]interface{} `json:"customer_inputs"`
-	DeliveryDistanceKM   float64                `json:"delivery_distance_km"`
-	RentalStartAt        *time.Time             `json:"rental_start_at,omitempty"`
-	RentalEndAt          *time.Time             `json:"rental_end_at,omitempty"`
+	ListingID                    uuid.UUID              `json:"listing_id"`
+	Quantity                     float64                `json:"quantity"`
+	SelectedComponentIDs         []uuid.UUID            `json:"selected_component_ids"`
+	CustomerArrangedComponentIDs []uuid.UUID            `json:"customer_arranged_component_ids,omitempty"`
+	CustomerInputs               map[string]interface{} `json:"customer_inputs"`
+	DeliveryDistanceKM           float64                `json:"delivery_distance_km"`
+	RentalStartAt                *time.Time             `json:"rental_start_at,omitempty"`
+	RentalEndAt                  *time.Time             `json:"rental_end_at,omitempty"`
 }
 
 type CheckoutRequest struct {
@@ -205,16 +208,34 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 		VendorCategoryPath: vcPath,
 		Quantity:           item.Quantity,
 		PricingUnit:        listing.PricingUnit,
-		UnitPrice:          listing.UnitPrice,
-		ComponentCosts:     make(map[string]float64),
-		Surcharges:         make(map[string]float64),
-		BaseMaterialPrice:  listing.UnitPrice * item.Quantity,
+		UnitPrice:             listing.UnitPrice,
+		ComponentCosts:        make(map[string]float64),
+		ComponentDisplayNames: make(map[string]string),
+		Surcharges:            make(map[string]float64),
+		BaseMaterialPrice:     listing.UnitPrice * item.Quantity,
 	}
 
 	subtotal := breakdown.BaseMaterialPrice
 
-	// Fetch vendor listing components and Admin mandatory component mappings
-	mandatorySet := s.mandatoryComponentIDsForCategory(ctx, listing.CategoryID)
+	// Fetch vendor listing components and Admin component mappings
+	mandatorySet := make(map[uuid.UUID]bool)
+	mappingByCompID := make(map[uuid.UUID]*models.ServiceComponentMapping)
+	if listing.CategoryID != uuid.Nil && s.store != nil && s.store.Packages() != nil {
+		if mappings, merr := database.ResolveActiveComponentsForCategory(ctx, s.store, listing.CategoryID); merr == nil {
+			for _, m := range mappings {
+				if m != nil {
+					mappingByCompID[m.ComponentID] = m
+					if m.IsMandatory {
+						mandatorySet[m.ComponentID] = true
+					}
+				}
+			}
+		}
+	}
+	custArrangedReqSet := make(map[uuid.UUID]bool, len(item.CustomerArrangedComponentIDs))
+	for _, cid := range item.CustomerArrangedComponentIDs {
+		custArrangedReqSet[cid] = true
+	}
 	excludedInputKeys := make(map[string]bool)
 	activeInputKeys := make(map[string]bool)
 
@@ -226,23 +247,35 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 			}
 
 			compSlug := "component"
+			compName := ""
 			pricingType := models.PricingTypeUnitMultiplier
 			if vlc.Component != nil {
 				compSlug = vlc.Component.ComponentKey
+				compName = strings.TrimSpace(vlc.Component.DisplayName)
 				pricingType = vlc.Component.PricingType
 			} else {
 				if comp, err := s.store.Packages().GetServiceComponent(ctx, vlc.ComponentID); err == nil && comp != nil {
 					compSlug = comp.ComponentKey
+					compName = strings.TrimSpace(comp.DisplayName)
 					pricingType = comp.PricingType
 				}
 			}
+			if compName == "" {
+				compName = strings.Title(strings.ReplaceAll(compSlug, "_", " "))
+			}
+
+			mapping := mappingByCompID[vlc.ComponentID]
+			allowCustArrange := mapping == nil || mapping.AllowCustomerArranged
+			userChoseCustArrange := custArrangedReqSet[vlc.ComponentID] && allowCustArrange && vlc.OfferingMode != models.OfferingModeIncludedInBase
 
 			// If component is included in base, customer arranged, or free, vendor charges zero additional fee
 			if vlc.OfferingMode == models.OfferingModeIncludedInBase ||
 				vlc.OfferingMode == models.OfferingModeCustomerArranged ||
 				vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
-				vlc.ProvisionMode == models.ProvisionModeNotApplicable {
+				vlc.ProvisionMode == models.ProvisionModeNotApplicable ||
+				userChoseCustArrange {
 				breakdown.ComponentCosts[compSlug] = 0.0
+				breakdown.ComponentDisplayNames[compSlug] = compName
 				if fields, ferr := s.store.Packages().ListRequirementFields(ctx, vlc.ComponentID); ferr == nil {
 					for _, f := range fields {
 						activeInputKeys[f.FieldKey] = true
@@ -299,6 +332,7 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 			}
 
 			breakdown.ComponentCosts[compSlug] = math.Round(cost*100) / 100
+			breakdown.ComponentDisplayNames[compSlug] = compName
 			subtotal += breakdown.ComponentCosts[compSlug]
 		}
 	}
@@ -345,7 +379,10 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 
 	for slug, cost := range breakdown.ComponentCosts {
 		if cost > 0 {
-			formattedSlug := strings.Title(strings.ReplaceAll(slug, "_", " "))
+			formattedSlug := breakdown.ComponentDisplayNames[slug]
+			if strings.TrimSpace(formattedSlug) == "" {
+				formattedSlug = strings.Title(strings.ReplaceAll(slug, "_", " "))
+			}
 			breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
 				Title:    fmt.Sprintf("Service: %s", formattedSlug),
 				Subtotal: cost,
@@ -530,6 +567,44 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 		for _, v := range vlcList {
 			vlcMap[v.ComponentID] = v
 		}
+		mappingByCompID := make(map[uuid.UUID]*models.ServiceComponentMapping)
+		mandatorySet := make(map[uuid.UUID]bool)
+		if listing.CategoryID != uuid.Nil && s.store != nil && s.store.Packages() != nil {
+			if mappings, merr := database.ResolveActiveComponentsForCategory(ctx, s.store, listing.CategoryID); merr == nil {
+				for _, m := range mappings {
+					if m != nil {
+						mappingByCompID[m.ComponentID] = m
+						if m.IsMandatory {
+							mandatorySet[m.ComponentID] = true
+						}
+					}
+				}
+			}
+		}
+
+		custArrangedSet := make(map[uuid.UUID]bool, len(item.CustomerArrangedComponentIDs))
+		for _, compID := range item.CustomerArrangedComponentIDs {
+			vlc, exists := vlcMap[compID]
+			if !exists || !vlc.IsEnabled {
+				resp.IsValid = false
+				resp.Issues = append(resp.Issues, CartRevalidationIssue{
+					ListingID: item.ListingID,
+					Code:      "COMPONENT_DISABLED",
+					Message:   "A selected service component is no longer offered by the vendor",
+				})
+				continue
+			}
+			if m, hasM := mappingByCompID[compID]; hasM && m != nil && !m.AllowCustomerArranged {
+				resp.IsValid = false
+				resp.Issues = append(resp.Issues, CartRevalidationIssue{
+					ListingID: item.ListingID,
+					Code:      "COMPONENT_DISABLED",
+					Message:   "Self-arrangement is not permitted for one of the selected components",
+				})
+				continue
+			}
+			custArrangedSet[compID] = true
+		}
 
 		for _, compID := range item.SelectedComponentIDs {
 			vlc, exists := vlcMap[compID]
@@ -544,7 +619,7 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			}
 
 			// Delivery radius check only applies when vendor provides the transport!
-			if vlc.ProvisionMode != models.ProvisionModeCustomerArranged {
+			if !custArrangedSet[compID] && vlc.ProvisionMode != models.ProvisionModeCustomerArranged {
 				if vlc.ServiceRadiusKM != nil && *vlc.ServiceRadiusKM > 0 && item.DeliveryDistanceKM > *vlc.ServiceRadiusKM {
 					resp.IsValid = false
 					resp.Issues = append(resp.Issues, CartRevalidationIssue{
@@ -557,7 +632,6 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 		}
 
 		// Check required customer inputs for applicable components (both customer-arranged and selected/included/mandatory vendor-provided)
-		mandatorySet := s.mandatoryComponentIDsForCategory(ctx, listing.CategoryID)
 		selectedSet := make(map[uuid.UUID]bool)
 		for _, sid := range item.SelectedComponentIDs {
 			selectedSet[sid] = true
@@ -566,7 +640,9 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			if vlc.OfferingMode == models.OfferingModeNotOffered || vlc.ProvisionMode == models.ProvisionModeNotApplicable {
 				continue
 			}
-			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged
+			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged ||
+				vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
+				(custArrangedSet[vlc.ComponentID] && vlc.OfferingMode != models.OfferingModeIncludedInBase)
 			isIncluded := vlc.OfferingMode == models.OfferingModeIncludedInBase
 			isSelected := selectedSet[vlc.ComponentID] || mandatorySet[vlc.ComponentID]
 			if !isCustomerArranged && !isIncluded && !isSelected {
@@ -675,13 +751,14 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 		}
 		it.CustomerInputs = inputs
 		quoteReqs[i] = &CartItemQuoteRequest{
-			ListingID:            it.ListingID,
-			Quantity:             it.Quantity,
-			SelectedComponentIDs: it.SelectedComponentIDs,
-			CustomerInputs:       inputs,
-			DeliveryDistanceKM:   it.DeliveryDistanceKM,
-			RentalStartAt:        it.RentalStartAt,
-			RentalEndAt:          it.RentalEndAt,
+			ListingID:                    it.ListingID,
+			Quantity:                     it.Quantity,
+			SelectedComponentIDs:         it.SelectedComponentIDs,
+			CustomerArrangedComponentIDs: it.CustomerArrangedComponentIDs,
+			CustomerInputs:               inputs,
+			DeliveryDistanceKM:           it.DeliveryDistanceKM,
+			RentalStartAt:                it.RentalStartAt,
+			RentalEndAt:                  it.RentalEndAt,
 		}
 	}
 
@@ -880,17 +957,10 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 					Reason:         "Reserved on checkout submission",
 				})
 
-				selComps = append(selComps, &models.OrderSelectedComponent{
-					ID:             uuid.New(),
-					OrderID:        subOrderID,
-					ComponentID:    it.ListingID,
-					ComponentKey:   "material",
-					ProvisionMode:  models.ProvisionModeVendorProvided,
-					UnitPrice:      q.BaseMaterialPrice / it.Quantity,
-					TotalPrice:     q.BaseMaterialPrice,
-					CustomerInputs: inputsJSON,
-				})
-
+				custArrangedReqSet := make(map[uuid.UUID]bool, len(it.CustomerArrangedComponentIDs))
+				for _, cid := range it.CustomerArrangedComponentIDs {
+					custArrangedReqSet[cid] = true
+				}
 				vlcList, _ := s.resolveEffectiveListingComponents(ctx, it.ListingID, uuid.Nil)
 				componentIDByKey := make(map[string]uuid.UUID, len(vlcList))
 				modeByKey := make(map[string]string, len(vlcList))
@@ -898,7 +968,9 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 					if vlc.Component != nil && vlc.ComponentID != uuid.Nil {
 						k := strings.ToLower(strings.TrimSpace(vlc.Component.ComponentKey))
 						componentIDByKey[k] = vlc.ComponentID
-						if vlc.OfferingMode == models.OfferingModeCustomerArranged || vlc.ProvisionMode == models.ProvisionModeCustomerArranged {
+						if vlc.OfferingMode == models.OfferingModeCustomerArranged ||
+							vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
+							(custArrangedReqSet[vlc.ComponentID] && vlc.OfferingMode != models.OfferingModeIncludedInBase) {
 							modeByKey[k] = models.ProvisionModeCustomerArranged
 						} else {
 							modeByKey[k] = models.ProvisionModeVendorProvided
