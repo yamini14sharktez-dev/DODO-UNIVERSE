@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
+import '../location/current_location_service.dart';
 import '../location/external_map_launcher.dart';
 import '../sync/data_sync_service.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +16,7 @@ class SavedAddressSelectorSheet extends StatefulWidget {
   final List<Map<String, dynamic>> initialAddresses;
   final String? selectedAddressId;
   final ValueChanged<List<Map<String, dynamic>>> onAddressesUpdated;
+  final ValueChanged<Map<String, dynamic>>? onCurrentLocationSelected;
 
   const SavedAddressSelectorSheet({
     super.key,
@@ -22,6 +24,7 @@ class SavedAddressSelectorSheet extends StatefulWidget {
     required this.initialAddresses,
     required this.selectedAddressId,
     required this.onAddressesUpdated,
+    this.onCurrentLocationSelected,
   });
 
   @override
@@ -33,6 +36,7 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
   late List<Map<String, dynamic>> _addresses;
   String? _activeId;
   bool _busy = false;
+  bool _locatingCurrent = false;
   bool _loadingList = false;
   bool _showAddForm = false;
   String? _error;
@@ -54,6 +58,46 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
     _addresses = List<Map<String, dynamic>>.from(widget.initialAddresses);
     _activeId = widget.selectedAddressId;
     _refreshOnOpen();
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_busy || _locatingCurrent) return;
+    setState(() {
+      _locatingCurrent = true;
+      _error = null;
+    });
+    final outcome = await CurrentLocationService.instance
+        .detectCurrentLocation(forceRefresh: true);
+    if (!mounted) return;
+    if (!outcome.isSuccess) {
+      setState(() {
+        _locatingCurrent = false;
+        _error = outcome.errorMessage ??
+            'Unable to detect current location. Please allow location access.';
+      });
+      return;
+    }
+    final detected = outcome.result!;
+    setState(() => _locatingCurrent = false);
+
+    if (widget.onCurrentLocationSelected != null) {
+      widget.onCurrentLocationSelected!(detected.toAddressMap());
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() {
+      _showAddForm = true;
+      _selectedLat = detected.latitude;
+      _selectedLng = detected.longitude;
+      _line1Ctrl.text = detected.addressLine1.isNotEmpty
+          ? detected.addressLine1
+          : detected.addressLine2;
+      _line2Ctrl.text = detected.addressLine2;
+      _cityCtrl.text = detected.city;
+      _stateCtrl.text = detected.state;
+      _postalCtrl.text = detected.postalCode;
+    });
   }
 
   Future<void> _refreshOnOpen() async {
@@ -401,6 +445,69 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Material(
+                              color: AppTheme.surfaceMuted,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                  color: _activeId == 'current_location'
+                                      ? AppTheme.primaryGreen
+                                      : AppTheme.borderSubtle,
+                                  width: _activeId == 'current_location'
+                                      ? 1.8
+                                      : 1.0,
+                                ),
+                              ),
+                              child: ListTile(
+                                key: const Key(
+                                    'selector_use_current_location_tile'),
+                                dense: true,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                leading: _locatingCurrent
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: AppTheme.primaryGreen,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.my_location_rounded,
+                                        color: AppTheme.primaryGreen,
+                                      ),
+                                title: Text(
+                                  _locatingCurrent
+                                      ? 'Detecting current location...'
+                                      : 'Use Current Location',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                    color: AppTheme.textPrimary,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'Auto-detect using GPS & OpenStreetMap',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppTheme.textSecondary,
+                                ),
+                                onTap: _busy || _locatingCurrent
+                                    ? null
+                                    : _useCurrentLocation,
+                              ),
+                            ),
+                          ),
                           if (_loadingList && _addresses.isEmpty)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 20),
@@ -436,7 +543,9 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                                       .trim() ??
                                   '${addr['address_line1'] ?? ''}, ${addr['city'] ?? ''}';
                               final isSelected =
-                                  id == _activeId || addr['is_default'] == true;
+                                  _activeId != null && _activeId!.isNotEmpty
+                                      ? id == _activeId
+                                      : addr['is_default'] == true;
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Material(
@@ -600,6 +709,12 @@ class _CatalogSearchResultsSheetState extends State<CatalogSearchResultsSheet> {
           });
         }
         widget.onAddressesUpdated?.call(updated);
+        _runSearch(_ctrl.text);
+      },
+      onCurrentLocationSelected: (loc) {
+        if (mounted) {
+          setState(() => _activeAddress = loc);
+        }
         _runSearch(_ctrl.text);
       },
     );

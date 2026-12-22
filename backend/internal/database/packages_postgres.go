@@ -887,10 +887,10 @@ func (r *pgPackageRepo) UpdateOrderStageStatus(ctx context.Context, stageID uuid
 		SET status = $2,
 		    completed_at = COALESCE($3, completed_at),
 		    completed_by = COALESCE($4, completed_by),
-		    metadata = CASE WHEN $5::text = '{}' THEN metadata ELSE $5 END
+		    metadata = CASE WHEN $5::text = '{}' THEN metadata ELSE $5::jsonb END
 		WHERE id = $1
 	`
-	res, err := r.q().ExecContext(ctx, query, stageID, status, completedAt, completedBy, meta)
+	res, err := r.q().ExecContext(ctx, query, stageID, status, completedAt, completedBy, string(meta))
 	if err != nil {
 		return err
 	}
@@ -995,10 +995,10 @@ func (r *pgPackageRepo) UpdateFulfillmentTripStatus(ctx context.Context, tripID 
 		SET trip_status = $2,
 		    departed_at = COALESCE($3, departed_at),
 		    delivered_at = COALESCE($4, delivered_at),
-		    proof_photos = CASE WHEN $5::text = '[]' THEN proof_photos ELSE $5 END
+		    proof_photos = CASE WHEN $5::text = '[]' THEN proof_photos ELSE $5::jsonb END
 		WHERE id = $1
 	`
-	res, err := r.q().ExecContext(ctx, query, tripID, status, departedAt, deliveredAt, photos)
+	res, err := r.q().ExecContext(ctx, query, tripID, status, departedAt, deliveredAt, string(photos))
 	if err != nil {
 		return err
 	}

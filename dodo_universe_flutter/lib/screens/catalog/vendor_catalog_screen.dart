@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
@@ -8,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../core/widgets/header_location_and_search.dart';
+import '../../core/widgets/shared_location_picker.dart';
 import 'vendor_listings_screen.dart';
 
 /// Filtered Business Catalog screen:
@@ -42,6 +44,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
     with AutoRefreshMixin<VendorCatalogScreen> {
   ApiClient get _api => GoAuthService.instance.apiClient;
   final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
 
   bool _loading = true;
   bool _hasLoadedOnce = false;
@@ -86,8 +89,86 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    final trimmed = value.trim();
+    _searchDebounce?.cancel();
+    setState(() {
+      _searchQuery = trimmed;
+    });
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _loadData(silent: true, reloadCategories: false);
+    });
+  }
+
+  void _submitSearch(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    setState(() {
+      _searchQuery = trimmed;
+    });
+    _loadData(silent: true, reloadCategories: false);
+  }
+
+  Widget _buildSearchBar() {
+    final hint = _selectedCategoryId != null
+        ? 'Search vendors or items in $_selectedCategoryName...'
+        : 'Search vendors or services...';
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _searchCtrl,
+        onChanged: _onSearchChanged,
+        onSubmitted: _submitSearch,
+        textInputAction: TextInputAction.search,
+        style: const TextStyle(fontSize: 13, color: AppTheme.textPrimary),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            size: 18,
+            color: AppTheme.textSecondary,
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: AppTheme.textSecondary,
+                  ),
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    _submitSearch('');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: AppTheme.surfaceMuted,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide: const BorderSide(color: AppTheme.borderSubtle),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide: const BorderSide(color: AppTheme.borderSubtle),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide:
+                const BorderSide(color: AppTheme.borderFocused, width: 1.4),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadData({
@@ -171,11 +252,17 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
 
   Future<void> _openAddressPicker() async {
     if (!GuestAuthGuard.isAuthenticated()) {
-      final ok = await GuestAuthGuard.requireAuth(
+      final chosen = await showGuestLocationPicker(
         context,
-        actionDescription: 'select a saved delivery address',
+        initialAddress: _activeAddress,
       );
-      if (!ok || !mounted) return;
+      if (chosen != null && mounted) {
+        setState(() {
+          _activeAddress = chosen;
+        });
+        _loadData();
+      }
+      return;
     }
     final isWide = MediaQuery.sizeOf(context).width >= 700;
     final sheet = SavedAddressSelectorSheet(
@@ -194,6 +281,12 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
           });
         }
         widget.onAddressesUpdated?.call(updated);
+        _loadData();
+      },
+      onCurrentLocationSelected: (loc) {
+        if (mounted) {
+          setState(() => _activeAddress = loc);
+        }
         _loadData();
       },
     );
@@ -934,6 +1027,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
+    final showInlineSearch = width >= 768;
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
@@ -943,118 +1037,152 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
             // Sub-header breadcrumb bar
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: width < 600 ? 12 : 20,
+                vertical: 12,
+              ),
               decoration: const BoxDecoration(
                 color: AppTheme.surfaceWhite,
                 border: Border(
                   bottom: BorderSide(color: AppTheme.borderSubtle),
                 ),
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded,
-                        color: AppTheme.textPrimary),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  if (_selectedCategoryId != null) ...[
-                    const SizedBox(width: 4),
-                    CategoryVisuals.buildThumbnail(
-                      item: _categories.firstWhere(
-                        (c) => c['id']?.toString() == _selectedCategoryId,
-                        orElse: () => widget.initialCategory ?? const {},
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded,
+                            color: AppTheme.textPrimary),
+                        onPressed: () => Navigator.pop(context),
                       ),
-                      fallbackTitle: _selectedCategoryName,
-                      size: 36,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    const SizedBox(width: 10),
-                  ] else
-                    const SizedBox(width: 6),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _searchQuery.isNotEmpty
-                              ? 'Search: "$_searchQuery"'
-                              : _selectedCategoryName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                            color: AppTheme.textPrimary,
+                      if (_selectedCategoryId != null) ...[
+                        const SizedBox(width: 4),
+                        CategoryVisuals.buildThumbnail(
+                          item: _categories.firstWhere(
+                            (c) => c['id']?.toString() == _selectedCategoryId,
+                            orElse: () => widget.initialCategory ?? const {},
+                          ),
+                          fallbackTitle: _selectedCategoryName,
+                          size: 36,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        const SizedBox(width: 10),
+                      ] else
+                        const SizedBox(width: 6),
+                      Flexible(
+                        flex: showInlineSearch ? 0 : 1,
+                        fit: showInlineSearch ? FlexFit.loose : FlexFit.tight,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: showInlineSearch ? 220 : double.infinity,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _searchQuery.isNotEmpty
+                                    ? 'Search: "$_searchQuery"'
+                                    : _selectedCategoryName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_vendors.length} ${_vendors.length == 1 ? 'vendor' : 'vendors'} available',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${_vendors.length} ${_vendors.length == 1 ? 'vendor' : 'vendors'} available',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
+                      ),
+                      if (showInlineSearch) ...[
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              child: _buildSearchBar(),
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 16),
                       ],
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    icon: Icon(
-                      _locationVerified
-                          ? Icons.location_on_rounded
-                          : Icons.location_searching_rounded,
-                      size: 16,
-                      color: AppTheme.textSecondary,
-                    ),
-                    label: Text(
-                      _activeAddress?['label']?.toString().trim().isNotEmpty ==
-                              true
-                          ? _activeAddress!['label'].toString()
-                          : (isDesktop
-                              ? (_locationVerified
-                                  ? 'Address Set'
-                                  : 'Verify Address')
-                              : 'Address'),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                    ),
-                    onPressed: _openAddressPicker,
-                  ),
-                  if (!isDesktop) ...[
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.filter_list_rounded, size: 16),
-                      label:
-                          const Text('Filter', style: TextStyle(fontSize: 12)),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
+                      OutlinedButton.icon(
+                        icon: Icon(
+                          _locationVerified
+                              ? Icons.location_on_rounded
+                              : Icons.location_searching_rounded,
+                          size: 16,
+                          color: AppTheme.textSecondary,
+                        ),
+                        label: Text(
+                          _activeAddress?['label']
+                                      ?.toString()
+                                      .trim()
+                                      .isNotEmpty ==
+                                  true
+                              ? _activeAddress!['label'].toString()
+                              : (isDesktop
+                                  ? (_locationVerified
+                                      ? 'Address Set'
+                                      : 'Verify Address')
+                                  : 'Address'),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                        ),
+                        onPressed: _openAddressPicker,
                       ),
-                      onPressed: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: AppTheme.surfaceWhite,
-                          builder: (_) => StatefulBuilder(
-                            builder: (ctx, modalSetState) => SafeArea(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: SingleChildScrollView(
-                                  child: _buildFilterPanel(
-                                    modalSetState: modalSetState,
-                                    closeModalOnSelect: true,
+                      if (!isDesktop) ...[
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.filter_list_rounded, size: 16),
+                          label: const Text('Filter',
+                              style: TextStyle(fontSize: 12)),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                          ),
+                          onPressed: () {
+                            showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: AppTheme.surfaceWhite,
+                              builder: (_) => StatefulBuilder(
+                                builder: (ctx, modalSetState) => SafeArea(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: SingleChildScrollView(
+                                      child: _buildFilterPanel(
+                                        modalSetState: modalSetState,
+                                        closeModalOnSelect: true,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (!showInlineSearch) ...[
+                    const SizedBox(height: 10),
+                    _buildSearchBar(),
                   ],
                 ],
               ),

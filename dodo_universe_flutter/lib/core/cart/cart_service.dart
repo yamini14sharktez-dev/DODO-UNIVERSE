@@ -19,7 +19,9 @@ class CartItem {
   final String? rentalEndAt;
   final String pricingUnit;
   final Set<String> selectedComponentIds;
+  final Set<String> customerArrangedComponentIds;
   final List<Map<String, dynamic>> selectedComponents;
+  final List<Map<String, dynamic>> excludedComponents;
   final Map<String, dynamic> customerInputs;
   double deliveryDistanceKm;
   Map<String, dynamic>? latestQuote;
@@ -43,7 +45,9 @@ class CartItem {
     this.rentalEndAt,
     required this.pricingUnit,
     required this.selectedComponentIds,
+    this.customerArrangedComponentIds = const {},
     required this.selectedComponents,
+    this.excludedComponents = const [],
     required this.customerInputs,
     this.deliveryDistanceKm = 10.0,
     this.latestQuote,
@@ -64,6 +68,9 @@ class CartItem {
       'listing_id': listingId,
       'quantity': quantity,
       'selected_component_ids': selectedComponentIds.toList(),
+      if (customerArrangedComponentIds.isNotEmpty)
+        'customer_arranged_component_ids':
+            customerArrangedComponentIds.toList(),
       'customer_inputs': customerInputs,
       'delivery_distance_km': deliveryDistanceKm,
       if (rentalStartAt != null) 'rental_start_at': rentalStartAt,
@@ -100,6 +107,8 @@ class CartService extends ChangeNotifier {
     final existingIdx = _items.indexWhere((it) =>
         it.listingId == item.listingId &&
         setEquals(it.selectedComponentIds, item.selectedComponentIds) &&
+        setEquals(it.customerArrangedComponentIds,
+            item.customerArrangedComponentIds) &&
         it.rentalStartAt == item.rentalStartAt &&
         it.rentalEndAt == item.rentalEndAt);
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import '../location/current_location_service.dart';
 import '../location/external_map_launcher.dart';
 import '../location/location_geocoding_service.dart';
 import '../theme/app_theme.dart';
@@ -74,6 +75,7 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
   bool _isSearching = false;
   bool _hasSearched = false;
   bool _isReverseGeocoding = false;
+  bool _isLocating = false;
   String? _searchError;
   Timer? _searchDebounce;
   Timer? _reverseDebounce;
@@ -82,12 +84,17 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
   void initState() {
     super.initState();
     _mapCtrl = MapController();
-    _lat = (widget.initialLat != null && widget.initialLat != 0)
+    final cachedCurrent = CurrentLocationService.instance.cachedResult;
+    final hasInitial = widget.initialLat != null &&
+        widget.initialLat != 0 &&
+        widget.initialLng != null &&
+        widget.initialLng != 0;
+    _lat = hasInitial
         ? widget.initialLat!
-        : _defaultLat;
-    _lng = (widget.initialLng != null && widget.initialLng != 0)
+        : (cachedCurrent?.latitude ?? _defaultLat);
+    _lng = hasInitial
         ? widget.initialLng!
-        : _defaultLng;
+        : (cachedCurrent?.longitude ?? _defaultLng);
     _radiusKm = widget.initialRadiusKm;
   }
 
@@ -167,6 +174,57 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
         postalCode: item.pinCode,
         country: item.country,
         formattedAddress: item.subtitle,
+        coverageRadiusKm: _radiusKm,
+      ),
+    );
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_isLocating) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isLocating = true;
+      _searchError = null;
+      _suggestions = [];
+    });
+
+    final outcome = await CurrentLocationService.instance
+        .detectCurrentLocation(forceRefresh: true);
+    if (!mounted) return;
+
+    if (!outcome.isSuccess) {
+      setState(() {
+        _isLocating = false;
+        _searchError = outcome.errorMessage ??
+            'Unable to detect current location. You can tap the map directly.';
+      });
+      return;
+    }
+
+    final detected = outcome.result!;
+    setState(() {
+      _isLocating = false;
+      _lat = detected.latitude;
+      _lng = detected.longitude;
+      _zoom = 15.5;
+      _hasSearched = false;
+      if (detected.formattedAddress.isNotEmpty) {
+        _searchCtrl.text = detected.formattedAddress;
+      }
+    });
+    _mapCtrl.move(LatLng(_lat, _lng), _zoom);
+
+    widget.onLocationChanged(
+      LocationPickResult(
+        latitude: detected.latitude,
+        longitude: detected.longitude,
+        addressLine1: detected.addressLine1,
+        addressLine2: detected.addressLine2,
+        city: detected.city,
+        state: detected.state,
+        postalCode: detected.postalCode,
+        country: detected.country,
+        formattedAddress: detected.formattedAddress,
         coverageRadiusKm: _radiusKm,
       ),
     );
@@ -256,6 +314,46 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
               borderSide: const BorderSide(color: AppTheme.primaryGreen),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            key: const Key('use_current_location_button'),
+            onPressed: _isLocating ? null : _useCurrentLocation,
+            icon: _isLocating
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppTheme.primaryGreen,
+                    ),
+                  )
+                : const Icon(
+                    Icons.my_location_rounded,
+                    size: 16,
+                    color: AppTheme.primaryGreen,
+                  ),
+            label: Text(
+              _isLocating
+                  ? 'Detecting current location...'
+                  : 'Use Current Location',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: const BorderSide(color: AppTheme.borderSubtle),
+              backgroundColor: AppTheme.white,
             ),
           ),
         ),
@@ -387,6 +485,13 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
                   top: 8,
                   child: Column(
                     children: [
+                      _mapZoomButton(
+                        _isLocating
+                            ? Icons.hourglass_top_rounded
+                            : Icons.my_location_rounded,
+                        _useCurrentLocation,
+                      ),
+                      const SizedBox(height: 4),
                       _mapZoomButton(Icons.add, () {
                         setState(() => _zoom = (_zoom + 1).clamp(4, 18));
                         _mapCtrl.move(LatLng(_lat, _lng), _zoom);
@@ -414,9 +519,11 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
                         border: Border.all(color: AppTheme.borderSubtle),
                       ),
                       child: Text(
-                        _isReverseGeocoding
-                            ? 'Updating address...'
-                            : 'Tap map to adjust pin (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})',
+                        _isLocating
+                            ? 'Detecting current location...'
+                            : (_isReverseGeocoding
+                                ? 'Updating address...'
+                                : 'Tap map to adjust pin (${_lat.toStringAsFixed(4)}, ${_lng.toStringAsFixed(4)})'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -502,4 +609,165 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
       ),
     );
   }
+}
+
+/// Opens a responsive guest-friendly OpenStreetMap location picker without
+/// requiring authentication. Returns a standard address map if confirmed.
+Future<Map<String, dynamic>?> showGuestLocationPicker(
+  BuildContext context, {
+  Map<String, dynamic>? initialAddress,
+}) async {
+  final isWide = MediaQuery.sizeOf(context).width >= 700;
+  final initLat = (initialAddress?['latitude'] as num?)?.toDouble();
+  final initLng = (initialAddress?['longitude'] as num?)?.toDouble();
+
+  LocationPickResult? picked;
+  if (initLat != null && initLng != null && (initLat != 0 || initLng != 0)) {
+    picked = LocationPickResult(
+      latitude: initLat,
+      longitude: initLng,
+      addressLine1: initialAddress?['address_line1']?.toString() ?? '',
+      addressLine2: initialAddress?['address_line2']?.toString() ?? '',
+      city: initialAddress?['city']?.toString() ?? '',
+      state: initialAddress?['state']?.toString() ?? '',
+      postalCode: initialAddress?['postal_code']?.toString() ?? '',
+      country: initialAddress?['country']?.toString() ?? 'India',
+      formattedAddress: initialAddress?['full_address']?.toString() ?? '',
+    );
+  }
+
+  Widget buildSheet(BuildContext sheetCtx) {
+    return StatefulBuilder(
+      builder: (ctx, setModalState) {
+        final summary = picked != null
+            ? (picked!.formattedAddress.isNotEmpty
+                ? picked!.formattedAddress
+                : [picked!.addressLine2, picked!.city, picked!.state]
+                    .where((s) => s.trim().isNotEmpty)
+                    .join(', '))
+            : '';
+        return Container(
+          constraints: const BoxConstraints(maxWidth: 520),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceWhite,
+            borderRadius: isWide
+                ? BorderRadius.circular(16)
+                : const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_rounded,
+                        color: AppTheme.primaryGreen, size: 22),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Select Your Location',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SharedLocationPicker(
+                  initialLat: initLat,
+                  initialLng: initLng,
+                  onLocationChanged: (res) {
+                    setModalState(() => picked = res);
+                  },
+                ),
+                if (summary.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceMuted,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Text(
+                      summary,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.black,
+                    foregroundColor: AppTheme.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: picked == null
+                      ? null
+                      : () {
+                          final p = picked!;
+                          final result = CurrentLocationResult(
+                            latitude: p.latitude,
+                            longitude: p.longitude,
+                            addressLine1: p.addressLine1,
+                            addressLine2: p.addressLine2,
+                            city: p.city,
+                            state: p.state,
+                            postalCode: p.postalCode,
+                            country: p.country,
+                            formattedAddress: p.formattedAddress,
+                          );
+                          CurrentLocationService.instance
+                              .setCachedResult(result);
+                          Navigator.of(sheetCtx).pop(result.toAddressMap());
+                        },
+                  child: const Text(
+                    'Use This Location',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  if (isWide) {
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogCtx) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: buildSheet(dialogCtx),
+      ),
+    );
+  }
+  return showModalBottomSheet<Map<String, dynamic>>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetCtx) => Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
+      ),
+      child: buildSheet(sheetCtx),
+    ),
+  );
 }

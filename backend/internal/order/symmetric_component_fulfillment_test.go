@@ -173,6 +173,9 @@ func TestSymmetricComponentFulfillmentDetailsAndNotifications(t *testing.T) {
 	}
 	var foundTrans bool
 	for _, c := range comps {
+		if c.ComponentID == listingID {
+			t.Fatalf("order_selected_components must never use listingID %s as component_id (violates FK to service_components)", listingID)
+		}
 		if c.ComponentID == transID {
 			foundTrans = true
 			if len(c.RequirementFields) != 2 {

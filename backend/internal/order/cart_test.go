@@ -608,3 +608,174 @@ func TestOrderService_CartAndCheckoutSplit(t *testing.T) {
 		}
 	})
 }
+
+func TestOrderService_PerOrderCustomerSelfArrangementOnOptionalAddon(t *testing.T) {
+	ctx := context.Background()
+	store := database.NewMemoryStore()
+	svc := NewService(store)
+
+	catID := uuid.New()
+	listingID := uuid.New()
+	custID := uuid.New()
+	vendorID := uuid.New()
+
+	_ = store.Vendor().SaveGlobalVendorDraft(ctx, &models.GlobalVendorRegistration{
+		UserID:       vendorID,
+		BusinessName: "Premium Brick Works",
+		Status:       "approved",
+	})
+	loadingCompID := uuid.New()
+	if existing, gerr := store.Packages().GetServiceComponentByKey(ctx, "loading_component"); gerr == nil && existing != nil {
+		loadingCompID = existing.ID
+	} else if err := store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+		ID:           loadingCompID,
+		ComponentKey: "loading_component",
+		DisplayName:  "Loading Services",
+		PricingType:  models.PricingTypeFixedFlat,
+		IsActive:     true,
+	}); err != nil {
+		t.Fatalf("CreateServiceComponent failed: %v", err)
+	}
+	lockedCompID := uuid.New()
+	if err := store.Packages().CreateServiceComponent(ctx, &models.ServiceComponent{
+		ID:           lockedCompID,
+		ComponentKey: "special_crane",
+		DisplayName:  "Special Crane",
+		PricingType:  models.PricingTypeFixedFlat,
+		IsActive:     true,
+	}); err != nil {
+		t.Fatalf("CreateServiceComponent failed: %v", err)
+	}
+	_ = store.Packages().MapComponentToService(ctx, &models.ServiceComponentMapping{
+		ID:                    uuid.New(),
+		MainServiceID:         catID,
+		ComponentID:           loadingCompID,
+		AllowVendorOptional:   true,
+		AllowCustomerArranged: true,
+		AllowExclusion:        true,
+	})
+	_ = store.Packages().MapComponentToService(ctx, &models.ServiceComponentMapping{
+		ID:                    uuid.New(),
+		MainServiceID:         catID,
+		ComponentID:           lockedCompID,
+		AllowVendorOptional:   true,
+		AllowCustomerArranged: false,
+		AllowExclusion:        true,
+	})
+	_ = store.Packages().CreateRequirementField(ctx, &models.ComponentRequirementField{
+		ID:          uuid.New(),
+		ComponentID: loadingCompID,
+		FieldKey:    "driver_name",
+		FieldLabel:  "Driver Name",
+		FieldType:   "text",
+		IsRequired:  true,
+		AppliesTo:   models.AppliesToResponsibleParty,
+	})
+
+	stockAvail := 500.0
+	_ = store.Vendor().CreateListing(ctx, &models.ProductListing{
+		ID:             listingID,
+		VendorID:       vendorID,
+		CategoryID:     catID,
+		Title:          "Premium Bricks",
+		ListingType:    "direct_order",
+		PricingUnit:    "piece",
+		UnitPrice:      20.0,
+		FinalPrice:     20.0,
+		AvailableStock: &stockAvail,
+		ApprovalStatus: "approved",
+		IsActive:       true,
+	})
+	_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+		ID:            uuid.New(),
+		ListingID:     listingID,
+		ComponentID:   loadingCompID,
+		IsEnabled:     true,
+		OfferingMode:  models.OfferingModeOptionalAddon,
+		ProvisionMode: models.ProvisionModeVendorProvided,
+		PricingConfig: []byte(`{"base_fee": 350}`),
+	})
+	_ = store.Packages().SaveVendorListingComponent(ctx, &models.VendorListingComponent{
+		ID:            uuid.New(),
+		ListingID:     listingID,
+		ComponentID:   lockedCompID,
+		IsEnabled:     true,
+		OfferingMode:  models.OfferingModeOptionalAddon,
+		ProvisionMode: models.ProvisionModeVendorProvided,
+		PricingConfig: []byte(`{"base_fee": 500}`),
+	})
+
+	// 1. GetListingComponentsWithRequirements exposes permission flags cleanly
+	details, err := svc.GetListingComponentsWithRequirements(ctx, listingID)
+	if err != nil {
+		t.Fatalf("GetListingComponentsWithRequirements failed: %v", err)
+	}
+	if len(details) != 2 {
+		t.Fatalf("expected 2 component details, got %d", len(details))
+	}
+	var foundLoadingAllow bool
+	for _, d := range details {
+		if d.ComponentID == loadingCompID && d.AllowCustomerArranged {
+			foundLoadingAllow = true
+		}
+	}
+	if !foundLoadingAllow {
+		t.Fatalf("expected AllowCustomerArranged=true on loading component")
+	}
+
+	// 2. Customer selects loading as Self-Arranged -> ₹0 cost, display name populated, requires driver_name
+	q, err := svc.CalculateQuote(ctx, &CartItemQuoteRequest{
+		ListingID:                    listingID,
+		Quantity:                     10,
+		CustomerArrangedComponentIDs: []uuid.UUID{loadingCompID},
+	})
+	if err != nil {
+		t.Fatalf("CalculateQuote failed: %v", err)
+	}
+	if q.ComponentCosts["loading_component"] != 0 {
+		t.Fatalf("expected 0 vendor fee when customer self-arranges loading, got %.2f", q.ComponentCosts["loading_component"])
+	}
+	if q.ComponentDisplayNames["loading_component"] != "Loading Services" {
+		t.Fatalf("expected ComponentDisplayNames['loading_component']=='Loading Services', got %q", q.ComponentDisplayNames["loading_component"])
+	}
+
+	revalMissing, _ := svc.RevalidateCart(ctx, []*CartItemQuoteRequest{{
+		ListingID:                    listingID,
+		Quantity:                     10,
+		CustomerArrangedComponentIDs: []uuid.UUID{loadingCompID},
+	}})
+	if revalMissing.IsValid {
+		t.Fatalf("expected REQUIRED_FIELD_MISSING when driver_name omitted for self-arranged component")
+	}
+
+	// 3. Passing AllowCustomerArranged=false component in CustomerArrangedComponentIDs must fail revalidation
+	revalDisallowed, _ := svc.RevalidateCart(ctx, []*CartItemQuoteRequest{{
+		ListingID:                    listingID,
+		Quantity:                     10,
+		CustomerArrangedComponentIDs: []uuid.UUID{lockedCompID},
+	}})
+	if revalDisallowed.IsValid {
+		t.Fatalf("expected validation failure when self-arranging disallowed component")
+	}
+
+	// 4. Checkout with valid driver_name saves ProvisionMode=CUSTOMER_ARRANGED and skips vendor loading cost
+	coResp, err := svc.ProcessCheckout(ctx, custID, &CheckoutRequest{
+		PaymentMethod: "COD",
+		Items: []*CheckoutItemRequest{{
+			ListingID:                    listingID,
+			Quantity:                     10,
+			CustomerArrangedComponentIDs: []uuid.UUID{loadingCompID},
+			CustomerInputs:               map[string]interface{}{"driver_name": "Ramesh"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ProcessCheckout failed: %v", err)
+	}
+	if len(coResp.SubOrders) != 1 {
+		t.Fatalf("expected 1 suborder, got %d", len(coResp.SubOrders))
+	}
+	savedComps, _ := store.Packages().ListOrderSelectedComponents(ctx, coResp.SubOrders[0].ID)
+	if len(savedComps) != 1 || savedComps[0].ProvisionMode != models.ProvisionModeCustomerArranged || savedComps[0].TotalPrice != 0 {
+		t.Fatalf("expected saved CUSTOMER_ARRANGED component at 0 cost, got %+v", savedComps)
+	}
+}
