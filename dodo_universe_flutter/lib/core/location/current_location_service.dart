@@ -116,7 +116,7 @@ class CurrentLocationService {
       return _inFlight!;
     }
 
-    final future = _performDetection();
+    final future = _performDetection(forceRefresh: forceRefresh);
     _inFlight = future;
     try {
       return await future;
@@ -127,7 +127,9 @@ class CurrentLocationService {
     }
   }
 
-  Future<CurrentLocationFetchOutcome> _performDetection() async {
+  Future<CurrentLocationFetchOutcome> _performDetection({
+    bool forceRefresh = false,
+  }) async {
     try {
       final ({double lat, double lng}) coords;
       if (testPositionFetcher != null) {
@@ -137,8 +139,9 @@ class CurrentLocationService {
         // permission prompt (if needed) and resolves immediately once the user
         // clicks Allow, avoiding double geolocation requests or premature timeouts.
         final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.low,
+          locationSettings: LocationSettings(
+            accuracy:
+                forceRefresh ? LocationAccuracy.high : LocationAccuracy.medium,
           ),
         );
         coords = (lat: pos.latitude, lng: pos.longitude);
@@ -165,12 +168,22 @@ class CurrentLocationService {
           );
         }
 
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 15),
-          ),
-        );
+        Position pos;
+        try {
+          pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 15),
+            ),
+          );
+        } on TimeoutException {
+          pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 10),
+            ),
+          );
+        }
         coords = (lat: pos.latitude, lng: pos.longitude);
       }
 
