@@ -61,6 +61,67 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
   String? _errorSuggestions;
   String _filterSuggestions = '';
 
+  // Cached lookup maps for human-readable service application details
+  final Map<String, String> _categoryNameCache = {};
+  final Map<String, Map<String, String>> _formFieldLabelCache = {};
+  bool _categoriesLoaded = false;
+
+  void _indexCategoryTree(List<ServiceCategoryItem> items) {
+    for (final item in items) {
+      if (item.id.isNotEmpty && item.name.isNotEmpty) {
+        _categoryNameCache[item.id] = item.name;
+      }
+      if (item.children.isNotEmpty) {
+        _indexCategoryTree(item.children);
+      }
+    }
+  }
+
+  Future<void> _ensureApplicationMetadataLoaded(String? categoryId) async {
+    final futures = <Future<void>>[];
+
+    if (!_categoriesLoaded) {
+      futures.add(() async {
+        try {
+          final cats = await _client.getCategories();
+          _indexCategoryTree(cats);
+          _categoriesLoaded = true;
+        } catch (_) {
+          // Graceful fallback: keep humanized values if categories fail to load.
+        }
+      }());
+    }
+
+    final catId = categoryId?.trim() ?? '';
+    if (catId.isNotEmpty && !_formFieldLabelCache.containsKey(catId)) {
+      futures.add(() async {
+        try {
+          final res = await _client.getFormDefinition(catId);
+          final labels = <String, String>{};
+          final rawSchema = res['schema'];
+          if (rawSchema is Map && rawSchema['fields'] is List) {
+            for (final rawField in rawSchema['fields'] as List) {
+              if (rawField is Map) {
+                final id = (rawField['id'] ?? '').toString().trim();
+                final label = (rawField['label'] ?? '').toString().trim();
+                if (id.isNotEmpty && label.isNotEmpty) {
+                  labels[id] = label;
+                }
+              }
+            }
+          }
+          _formFieldLabelCache[catId] = labels;
+        } catch (_) {
+          _formFieldLabelCache[catId] = const {};
+        }
+      }());
+    }
+
+    if (futures.isNotEmpty) {
+      await Future.wait(futures);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -228,7 +289,10 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                       reg.operatingLocations.isEmpty
                           ? 'None'
                           : reg.operatingLocations.join(', ')),
-                  _detailRow('Submitted At', reg.submittedAt ?? reg.createdAt),
+                  _detailRow(
+                      'Submitted At',
+                      _formatReadableDateTime(
+                          reg.submittedAt ?? reg.createdAt)),
                   if (reg.rejectionReason != null &&
                       reg.rejectionReason!.isNotEmpty)
                     _detailRow('Rejection Reason', reg.rejectionReason!),
@@ -709,150 +773,414 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
   // ---------------------------------------------------------------------------
 
   void _inspectServiceApplication(VendorApplicationItem app) {
+    final catId = app.categoryId?.trim() ?? '';
+    final needsMetadata = app.submittedData.isNotEmpty &&
+        (!_categoriesLoaded ||
+            (catId.isNotEmpty && !_formFieldLabelCache.containsKey(catId)));
+    bool metadataRequested = false;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.verified_user_outlined, color: AdminTheme.pine700),
-            const SizedBox(width: 8),
-            Text(app.businessName.isEmpty
-                ? 'Service Qualification'
-                : app.businessName),
-          ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          if (needsMetadata && !metadataRequested) {
+            metadataRequested = true;
+            _ensureApplicationMetadataLoaded(app.categoryId).then((_) {
+              if (dialogCtx.mounted) {
+                setDialogState(() {});
+              }
+            });
+          }
+
+          final fieldLabels = catId.isNotEmpty
+              ? (_formFieldLabelCache[catId] ?? const <String, String>{})
+              : const <String, String>{};
+          final isResolvingMetadata = app.submittedData.isNotEmpty &&
+              (!_categoriesLoaded ||
+                  (catId.isNotEmpty &&
+                      !_formFieldLabelCache.containsKey(catId)));
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.verified_user_outlined,
+                    color: AdminTheme.pine700),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    app.businessName.isEmpty
+                        ? 'Service Qualification'
+                        : app.businessName,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _detailRow('Application ID', app.id),
+                      _detailRow('Applicant Name', app.userFullName),
+                      _detailRow('Applicant Phone', app.userPhone),
+                      _detailRow(
+                          'Applicant Email', app.userEmail ?? 'Not provided'),
+                      _detailRow(
+                          'Business Type', app.businessType ?? 'Not specified'),
+                      _detailRow('Current Status', app.status.toUpperCase()),
+                      _detailRow('Submitted At',
+                          _formatReadableDateTime(app.createdAt)),
+                      if (app.rejectionReason != null)
+                        _detailRow('Rejection Reason', app.rejectionReason!),
+                      if (app.infoRequestNotes != null)
+                        _detailRow(
+                            'Admin Request Notes', app.infoRequestNotes!),
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          const Text(
+                            'Submitted Application Details',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: AdminTheme.pine800),
+                          ),
+                          if (isResolvingMetadata) ...[
+                            const SizedBox(width: 8),
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      _buildSubmittedDetailsCard(
+                        app.submittedData,
+                        fieldLabels: fieldLabels,
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Attached Documents:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AdminTheme.pine800),
+                      ),
+                      const SizedBox(height: 8),
+                      if (app.documents.isEmpty)
+                        const Text('No documents attached.')
+                      else
+                        ...app.documents.map(_buildDocumentTile),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Close')),
+              if (app.status == 'approved') ...[
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: AdminTheme.error),
+                  icon: const Icon(Icons.block, size: 16),
+                  label: const Text('Revoke Qualification'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _revokeService(app);
+                  },
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AdminTheme.error,
+                    side: const BorderSide(color: AdminTheme.errorBorder),
+                  ),
+                  icon: const Icon(Icons.delete_outline, size: 16),
+                  label: const Text('Delete Record'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _deleteService(app);
+                  },
+                ),
+              ],
+              if (app.status == 'rejected') ...[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AdminTheme.success),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _approveService(app);
+                  },
+                  child: const Text('Re-Approve Qualification',
+                      style: TextStyle(color: Colors.white)),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AdminTheme.error,
+                    side: const BorderSide(color: AdminTheme.errorBorder),
+                  ),
+                  icon: const Icon(Icons.delete_outline, size: 16),
+                  label: const Text('Delete Record'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _deleteService(app);
+                  },
+                ),
+              ],
+              if (app.status == 'pending' ||
+                  app.status == 'under_review' ||
+                  app.status == 'info_requested') ...[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                      backgroundColor: AdminTheme.success),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _approveService(app);
+                  },
+                  child: const Text('Approve Qualification',
+                      style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSubmittedDetailsCard(
+    Map<String, dynamic> data, {
+    required Map<String, String> fieldLabels,
+  }) {
+    if (data.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AdminTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AdminTheme.border),
         ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _detailRow('Application ID', app.id),
-                  _detailRow('Applicant Name', app.userFullName),
-                  _detailRow('Applicant Phone', app.userPhone),
-                  _detailRow(
-                      'Applicant Email', app.userEmail ?? 'Not provided'),
-                  _detailRow(
-                      'Business Type', app.businessType ?? 'Not specified'),
-                  _detailRow('Current Status', app.status.toUpperCase()),
-                  _detailRow('Submitted At', app.createdAt),
-                  if (app.rejectionReason != null)
-                    _detailRow('Rejection Reason', app.rejectionReason!),
-                  if (app.infoRequestNotes != null)
-                    _detailRow('Admin Request Notes', app.infoRequestNotes!),
-                  const Divider(height: 24),
-                  const Text(
-                    'Submitted Form Payload (JSONB):',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AdminTheme.pine800),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AdminTheme.surfaceAlt,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AdminTheme.border),
-                    ),
-                    child: Text(
-                      app.submittedData.isEmpty
-                          ? 'No extra form parameters provided.'
-                          : app.submittedData.toString(),
-                      style: const TextStyle(
-                          fontFamily: 'monospace', fontSize: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Attached Documents:',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AdminTheme.pine800),
-                  ),
-                  const SizedBox(height: 8),
-                  if (app.documents.isEmpty)
-                    const Text('No documents attached.')
-                  else
-                    ...app.documents.map(_buildDocumentTile),
-                ],
-              ),
-            ),
-          ),
+        child: const Text(
+          'No extra form details provided.',
+          style: TextStyle(fontSize: 13, color: AdminTheme.textSecondary),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          if (app.status == 'approved') ...[
-            OutlinedButton.icon(
-              style:
-                  OutlinedButton.styleFrom(foregroundColor: AdminTheme.error),
-              icon: const Icon(Icons.block, size: 16),
-              label: const Text('Revoke Qualification'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _revokeService(app);
-              },
+      );
+    }
+
+    final rawSubcategories = data['selected_subcategories'];
+    final subcategoryIds = rawSubcategories is List
+        ? rawSubcategories
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : <String>[];
+
+    final otherEntries =
+        data.entries.where((e) => e.key != 'selected_subcategories').toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AdminTheme.surfaceAlt,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AdminTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final entry in otherEntries)
+            _buildFormattedPayloadEntry(
+              _resolvePayloadLabel(entry.key, fieldLabels),
+              entry.value,
             ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AdminTheme.error,
-                side: const BorderSide(color: AdminTheme.errorBorder),
+          if (subcategoryIds.isNotEmpty) ...[
+            if (otherEntries.isNotEmpty) const Divider(height: 20),
+            const Text(
+              'Selected Subcategories',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AdminTheme.textSecondary,
               ),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: const Text('Delete Record'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _deleteService(app);
-              },
             ),
-          ],
-          if (app.status == 'rejected') ...[
-            ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _approveService(app);
-              },
-              child: const Text('Re-Approve Qualification',
-                  style: TextStyle(color: Colors.white)),
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AdminTheme.error,
-                side: const BorderSide(color: AdminTheme.errorBorder),
-              ),
-              icon: const Icon(Icons.delete_outline, size: 16),
-              label: const Text('Delete Record'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _deleteService(app);
-              },
-            ),
-          ],
-          if (app.status == 'pending' ||
-              app.status == 'under_review' ||
-              app.status == 'info_requested') ...[
-            ElevatedButton(
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: AdminTheme.success),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _approveService(app);
-              },
-              child: const Text('Approve Qualification',
-                  style: TextStyle(color: Colors.white)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: subcategoryIds.map((id) {
+                final resolvedName = _categoryNameCache[id];
+                final label = (resolvedName != null && resolvedName.isNotEmpty)
+                    ? resolvedName
+                    : _shortenIfUuid(id);
+                return Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AdminTheme.border),
+                  ),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AdminTheme.textPrimary,
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
           ],
         ],
       ),
     );
+  }
+
+  Widget _buildFormattedPayloadEntry(String label, dynamic value) {
+    if (value == null) {
+      return _detailRow(label, '—');
+    }
+    if (value is bool) {
+      return _detailRow(label, value ? 'Yes' : 'No');
+    }
+    if (value is List) {
+      final items = value
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .map((item) => _categoryNameCache[item] ?? _shortenIfUuid(item))
+          .toList();
+      if (items.isEmpty) {
+        return _detailRow(label, 'None');
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: AdminTheme.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: items
+                  .map(
+                    (item) => Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AdminTheme.border),
+                      ),
+                      child: Text(
+                        item,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AdminTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+      );
+    }
+    if (value is Map) {
+      final map = Map<String, dynamic>.from(value);
+      final addressLines = extractReadableAddressLines(map);
+      if (addressLines.isNotEmpty) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: addressLines
+              .map((line) => _detailRow(line.label, line.value))
+              .toList(),
+        );
+      }
+      final formatted = map.entries
+          .map((e) =>
+              '${_humanizeKey(e.key)}: ${e.value?.toString().trim() ?? '—'}')
+          .join(', ');
+      return _detailRow(label, formatted.isEmpty ? '—' : formatted);
+    }
+    final text = value.toString().trim();
+    return _detailRow(label, text.isEmpty ? '—' : text);
+  }
+
+  static String _resolvePayloadLabel(
+      String key, Map<String, String> fieldLabels) {
+    final mapped = fieldLabels[key]?.trim() ?? '';
+    if (mapped.isNotEmpty) return mapped;
+    if (RegExp(r'^field_\d+$').hasMatch(key)) {
+      return 'Custom Field';
+    }
+    return _humanizeKey(key);
+  }
+
+  static String _humanizeKey(String key) {
+    final cleaned = key.trim().replaceAll(RegExp(r'[_\-]+'), ' ');
+    if (cleaned.isEmpty) return 'Detail';
+    return cleaned
+        .split(RegExp(r'\s+'))
+        .map((w) => w.isEmpty
+            ? ''
+            : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}')
+        .join(' ');
+  }
+
+  static String _shortenIfUuid(String value) {
+    final uuidRegex = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+    if (uuidRegex.hasMatch(value)) {
+      return 'Subcategory (${value.substring(0, 8)})';
+    }
+    return value;
+  }
+
+  static String _formatReadableDateTime(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '—';
+    final parsed = DateTime.tryParse(trimmed)?.toLocal();
+    if (parsed == null) return trimmed;
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final hour12 = parsed.hour == 0
+        ? 12
+        : (parsed.hour > 12 ? parsed.hour - 12 : parsed.hour);
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    final period = parsed.hour >= 12 ? 'PM' : 'AM';
+    return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}, $hour12:$minute $period';
   }
 
   Future<void> _approveService(VendorApplicationItem app) async {
@@ -1416,26 +1744,57 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
   }
 
   static Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 170,
-            child: Text(label,
-                style: const TextStyle(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 400;
+        if (isCompact) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
                     fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    color: AdminTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                SelectableText(
+                  value,
+                  style: const TextStyle(
                     fontSize: 13,
-                    color: AdminTheme.textSecondary)),
+                    color: AdminTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 170,
+                child: Text(label,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: AdminTheme.textSecondary)),
+              ),
+              Expanded(
+                child: SelectableText(value,
+                    style: const TextStyle(
+                        fontSize: 13, color: AdminTheme.textPrimary)),
+              ),
+            ],
           ),
-          Expanded(
-            child: SelectableText(value,
-                style: const TextStyle(
-                    fontSize: 13, color: AdminTheme.textPrimary)),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
