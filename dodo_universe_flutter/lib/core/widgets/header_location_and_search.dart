@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../location/current_location_service.dart';
 import '../location/external_map_launcher.dart';
+import '../location/location_geocoding_service.dart';
 import '../sync/data_sync_service.dart';
 import '../theme/app_theme.dart';
 import 'category_visuals.dart';
 import 'empty_state_view.dart';
+import 'location_confirm_map_sheet.dart';
 import 'shared_location_picker.dart';
 
 /// Displays the customer's real saved addresses from the Go backend, allows
@@ -36,10 +39,17 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
   late List<Map<String, dynamic>> _addresses;
   String? _activeId;
   bool _busy = false;
-  bool _locatingCurrent = false;
   bool _loadingList = false;
   bool _showAddForm = false;
   String? _error;
+
+  final _locSearchCtrl = TextEditingController();
+  Timer? _locSearchDebounce;
+  List<LocationSuggestion> _locSuggestions = [];
+  List<CurrentLocationResult> _recentLocations = [];
+  bool _locSearching = false;
+  bool _showAllSaved = false;
+  CurrentLocationResult? _detectedCurrent;
 
   final _labelCtrl = TextEditingController(text: 'Home');
   final _line1Ctrl = TextEditingController();
@@ -57,47 +67,122 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
     super.initState();
     _addresses = List<Map<String, dynamic>>.from(widget.initialAddresses);
     _activeId = widget.selectedAddressId;
+    _detectedCurrent = CurrentLocationService.instance.cachedResult;
+    _recentLocations = CurrentLocationService.instance.recentLocations;
     _refreshOnOpen();
+    _preloadCurrentLocationPreview();
+    CurrentLocationService.instance.loadRecentLocations().then((list) {
+      if (!mounted) return;
+      setState(() => _recentLocations = list);
+    });
   }
 
-  Future<void> _useCurrentLocation() async {
-    if (_busy || _locatingCurrent) return;
-    setState(() {
-      _locatingCurrent = true;
-      _error = null;
-    });
+  Future<void> _preloadCurrentLocationPreview() async {
+    if (_detectedCurrent != null) return;
     final outcome = await CurrentLocationService.instance
-        .detectCurrentLocation(forceRefresh: true);
-    if (!mounted) return;
-    if (!outcome.isSuccess) {
+        .detectCurrentLocation(silent: true);
+    if (!mounted || !outcome.isSuccess) return;
+    setState(() => _detectedCurrent = outcome.result);
+  }
+
+  void _onLocSearchChanged(String raw) {
+    final q = raw.trim();
+    _locSearchDebounce?.cancel();
+    if (q.length < 2) {
       setState(() {
-        _locatingCurrent = false;
-        _error = outcome.errorMessage ??
-            'Unable to detect current location. Please allow location access.';
+        _locSuggestions = [];
+        _locSearching = false;
       });
       return;
     }
-    final detected = outcome.result!;
-    setState(() => _locatingCurrent = false);
+    _locSearchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      if (!mounted) return;
+      setState(() => _locSearching = true);
+      try {
+        final results = await LocationGeocodingService.instance.search(q);
+        if (!mounted) return;
+        setState(() {
+          _locSuggestions = results;
+          _locSearching = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _locSuggestions = [];
+          _locSearching = false;
+        });
+      }
+    });
+  }
 
+  Future<void> _selectSearchSuggestion(LocationSuggestion item) async {
+    final initial = CurrentLocationResult(
+      latitude: item.lat,
+      longitude: item.lng,
+      addressLine1:
+          item.shopBuilding.isNotEmpty ? item.shopBuilding : item.title,
+      addressLine2: item.street,
+      city: item.city,
+      state: item.state,
+      postalCode: item.pinCode,
+      country: item.country,
+      formattedAddress: item.subtitle,
+    );
+    final confirmed = await showLocationConfirmMap(
+      context,
+      initialLocation: initial,
+    );
+    if (!mounted || confirmed == null) return;
     if (widget.onCurrentLocationSelected != null) {
-      widget.onCurrentLocationSelected!(detected.toAddressMap());
+      widget.onCurrentLocationSelected!(confirmed.toAddressMap());
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _showAddForm = true;
+        _selectedLat = confirmed.latitude;
+        _selectedLng = confirmed.longitude;
+        _line1Ctrl.text = confirmed.addressLine1;
+        _line2Ctrl.text = confirmed.addressLine2;
+        _cityCtrl.text = confirmed.city;
+        _stateCtrl.text = confirmed.state;
+        _postalCtrl.text = confirmed.postalCode;
+      });
+    }
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_busy) return;
+    final confirmed = await showLocationConfirmMap(
+      context,
+      autoDetectOnOpen: true,
+    );
+    if (!mounted || confirmed == null) return;
+    setState(() => _detectedCurrent = confirmed);
+    if (widget.onCurrentLocationSelected != null) {
+      widget.onCurrentLocationSelected!(confirmed.toAddressMap());
       Navigator.of(context).pop();
       return;
     }
-
     setState(() {
       _showAddForm = true;
-      _selectedLat = detected.latitude;
-      _selectedLng = detected.longitude;
-      _line1Ctrl.text = detected.addressLine1.isNotEmpty
-          ? detected.addressLine1
-          : detected.addressLine2;
-      _line2Ctrl.text = detected.addressLine2;
-      _cityCtrl.text = detected.city;
-      _stateCtrl.text = detected.state;
-      _postalCtrl.text = detected.postalCode;
+      _selectedLat = confirmed.latitude;
+      _selectedLng = confirmed.longitude;
+      _line1Ctrl.text = confirmed.addressLine1.isNotEmpty
+          ? confirmed.addressLine1
+          : confirmed.addressLine2;
+      _line2Ctrl.text = confirmed.addressLine2;
+      _cityCtrl.text = confirmed.city;
+      _stateCtrl.text = confirmed.state;
+      _postalCtrl.text = confirmed.postalCode;
     });
+  }
+
+  void _selectRecentLocation(CurrentLocationResult loc) {
+    CurrentLocationService.instance.addRecentLocation(loc);
+    if (widget.onCurrentLocationSelected != null) {
+      widget.onCurrentLocationSelected!(loc.toAddressMap());
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _refreshOnOpen() async {
@@ -119,6 +204,8 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
 
   @override
   void dispose() {
+    _locSearchDebounce?.cancel();
+    _locSearchCtrl.dispose();
     _labelCtrl.dispose();
     _line1Ctrl.dispose();
     _line2Ctrl.dispose();
@@ -126,6 +213,32 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
     _stateCtrl.dispose();
     _postalCtrl.dispose();
     super.dispose();
+  }
+
+  double? _distanceKmFor(Map<String, dynamic> addr) {
+    final cur = _detectedCurrent;
+    if (cur == null) return null;
+    final lat = (addr['latitude'] as num?)?.toDouble();
+    final lng = (addr['longitude'] as num?)?.toDouble();
+    if (lat == null || lng == null || (lat == 0 && lng == 0)) return null;
+    return haversineDistanceKm(cur.latitude, cur.longitude, lat, lng);
+  }
+
+  String? _distanceLabelFor(Map<String, dynamic> addr) {
+    final d = _distanceKmFor(addr);
+    if (d == null) return null;
+    return formatDistanceKm(d);
+  }
+
+  List<Map<String, dynamic>> _sortedSavedAddresses() {
+    final list = List<Map<String, dynamic>>.from(_addresses);
+    if (_detectedCurrent == null) return list;
+    list.sort((a, b) {
+      final da = _distanceKmFor(a) ?? double.infinity;
+      final db = _distanceKmFor(b) ?? double.infinity;
+      return da.compareTo(db);
+    });
+    return list;
   }
 
   Future<void> _reloadAddresses({
@@ -138,11 +251,13 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
     if (!mounted) return;
     setState(() {
       _addresses = parsed;
-      final def = parsed.cast<Map<String, dynamic>?>().firstWhere(
-            (a) => a?['is_default'] == true,
-            orElse: () => parsed.isNotEmpty ? parsed.first : null,
-          );
-      _activeId = def?['id']?.toString();
+      if (_activeId != 'current_location') {
+        final def = parsed.cast<Map<String, dynamic>?>().firstWhere(
+              (a) => a?['is_default'] == true,
+              orElse: () => parsed.isNotEmpty ? parsed.first : null,
+            );
+        _activeId = def?['id']?.toString();
+      }
     });
     if (updateSharedCache) {
       DataSyncService.instance.updateAddressesCache(parsed);
@@ -445,185 +560,490 @@ class _SavedAddressSelectorSheetState extends State<SavedAddressSelectorSheet> {
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Search bar for area / street name
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
-                            child: Material(
-                              color: AppTheme.surfaceMuted,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(
-                                  color: _activeId == 'current_location'
-                                      ? AppTheme.primaryGreen
-                                      : AppTheme.borderSubtle,
-                                  width: _activeId == 'current_location'
-                                      ? 1.8
-                                      : 1.0,
-                                ),
+                            child: TextField(
+                              key: const Key('selector_location_search_field'),
+                              controller: _locSearchCtrl,
+                              onChanged: _onLocSearchChanged,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textPrimary,
                               ),
-                              child: ListTile(
-                                key: const Key(
-                                    'selector_use_current_location_tile'),
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                              decoration: InputDecoration(
+                                hintText: 'Search for area, street name...',
+                                hintStyle: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppTheme.textMuted,
                                 ),
-                                leading: _locatingCurrent
-                                    ? const SizedBox(
-                                        width: 20,
-                                        height: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: AppTheme.primaryGreen,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.my_location_rounded,
-                                        color: AppTheme.primaryGreen,
-                                      ),
-                                title: Text(
-                                  _locatingCurrent
-                                      ? 'Detecting current location...'
-                                      : 'Use Current Location',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5,
-                                    color: AppTheme.textPrimary,
-                                  ),
-                                ),
-                                subtitle: const Text(
-                                  'Auto-detect using GPS & OpenStreetMap',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: AppTheme.textSecondary,
-                                  ),
-                                ),
-                                trailing: const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 18,
+                                prefixIcon: const Icon(
+                                  Icons.search_rounded,
+                                  size: 19,
                                   color: AppTheme.textSecondary,
                                 ),
-                                onTap: _busy || _locatingCurrent
-                                    ? null
-                                    : _useCurrentLocation,
+                                suffixIcon: _locSearching
+                                    ? const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppTheme.primaryGreen,
+                                          ),
+                                        ),
+                                      )
+                                    : (_locSearchCtrl.text.isNotEmpty
+                                        ? IconButton(
+                                            icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 18),
+                                            onPressed: () {
+                                              _locSearchCtrl.clear();
+                                              _onLocSearchChanged('');
+                                            },
+                                          )
+                                        : null),
+                                filled: true,
+                                fillColor: AppTheme.surfaceMuted,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                      color: AppTheme.borderSubtle),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                      color: AppTheme.borderSubtle),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                      color: AppTheme.borderFocused),
+                                ),
                               ),
                             ),
                           ),
-                          if (_loadingList && _addresses.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
-                              child: Center(
-                                child: SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                ),
-                              ),
-                            )
-                          else if (_addresses.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Center(
-                                child: Text(
-                                  'No saved addresses yet. Add one below.',
-                                  style: TextStyle(
-                                    color: AppTheme.textSecondary,
-                                    fontSize: 13,
+                          // Swiggy-style side-by-side compact action tiles
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _swiggyActionTile(
+                                    key: const Key(
+                                        'selector_use_current_location_tile'),
+                                    icon: Icons.my_location_rounded,
+                                    label: 'Use Current Location',
+                                    highlighted:
+                                        _activeId == 'current_location',
+                                    onTap: _busy ? null : _useCurrentLocation,
                                   ),
                                 ),
-                              ),
-                            )
-                          else
-                            ..._addresses.map((addr) {
-                              final id = addr['id']?.toString() ?? '';
-                              final label =
-                                  addr['label']?.toString().trim() ?? 'Address';
-                              final full = addr['full_address']
-                                      ?.toString()
-                                      .trim() ??
-                                  '${addr['address_line1'] ?? ''}, ${addr['city'] ?? ''}';
-                              final isSelected =
-                                  _activeId != null && _activeId!.isNotEmpty
-                                      ? id == _activeId
-                                      : addr['is_default'] == true;
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Material(
-                                  color: AppTheme.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: AppTheme.black,
-                                      width: isSelected ? 2.0 : 1.0,
-                                    ),
-                                  ),
-                                  child: ListTile(
-                                    dense: true,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    leading: Icon(
-                                      isSelected
-                                          ? Icons.radio_button_checked
-                                          : Icons.radio_button_off,
-                                      color: isSelected
-                                          ? AppTheme.primaryGreenDark
-                                          : AppTheme.textMuted,
-                                    ),
-                                    title: Text(
-                                      label,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5,
-                                        color: AppTheme.textPrimary,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      full,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppTheme.textSecondary,
-                                      ),
-                                    ),
-                                    onTap: _busy || id.isEmpty
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _swiggyActionTile(
+                                    icon: Icons.add_box_outlined,
+                                    label: 'Add New Address',
+                                    onTap: _busy
                                         ? null
-                                        : () => _selectDefault(id),
+                                        : () => setState(() {
+                                              _showAddForm = true;
+                                              _error = null;
+                                            }),
                                   ),
                                 ),
-                              );
-                            }),
+                              ],
+                            ),
+                          ),
+                          if (_locSuggestions.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Material(
+                                color: AppTheme.white,
+                                clipBehavior: Clip.antiAlias,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: const BorderSide(
+                                      color: AppTheme.borderSubtle),
+                                ),
+                                child: Column(
+                                  children: [
+                                    for (var i = 0;
+                                        i < _locSuggestions.length;
+                                        i++) ...[
+                                      if (i > 0)
+                                        const Divider(
+                                          height: 1,
+                                          color: AppTheme.borderSubtle,
+                                        ),
+                                      ListTile(
+                                        dense: true,
+                                        leading: const Icon(
+                                          Icons.location_on_outlined,
+                                          size: 18,
+                                          color: AppTheme.primaryGreen,
+                                        ),
+                                        title: Text(
+                                          _locSuggestions[i].title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          _locSuggestions[i].subtitle,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                        onTap: () => _selectSearchSuggestion(
+                                            _locSuggestions[i]),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (_locSuggestions.isEmpty &&
+                              _locSearchCtrl.text.trim().length < 2) ...[
+                            if (_addresses.isNotEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 2, bottom: 8),
+                                child: Text(
+                                  'SAVED ADDRESSES',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            if (_loadingList && _addresses.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 20),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  ),
+                                ),
+                              )
+                            else if (_addresses.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: Text(
+                                    'No saved addresses yet. Tap Add New Address above.',
+                                    style: TextStyle(
+                                      color: AppTheme.textSecondary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              _buildSavedAddressesCard(),
+                            if (_recentLocations.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              const Padding(
+                                padding: EdgeInsets.only(left: 2, bottom: 8),
+                                child: Text(
+                                  'RECENTLY SEARCHED',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Material(
+                                color: AppTheme.white,
+                                clipBehavior: Clip.antiAlias,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: const BorderSide(
+                                      color: AppTheme.borderSubtle),
+                                ),
+                                child: Column(
+                                  children: [
+                                    for (var i = 0;
+                                        i < _recentLocations.length;
+                                        i++) ...[
+                                      if (i > 0)
+                                        const Divider(
+                                          height: 1,
+                                          color: AppTheme.borderSubtle,
+                                        ),
+                                      ListTile(
+                                        dense: true,
+                                        leading: Container(
+                                          width: 36,
+                                          height: 36,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.surfaceMuted,
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: const Icon(
+                                            Icons.history_rounded,
+                                            size: 18,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                        title: Text(
+                                          _recentLocations[i].shortTitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                            color: AppTheme.textPrimary,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          _recentLocations[i].formattedSummary,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppTheme.textSecondary,
+                                          ),
+                                        ),
+                                        onTap: () => _selectRecentLocation(
+                                            _recentLocations[i]),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ],
                       ),
               ),
             ),
-            if (!_showAddForm) ...[
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _swiggyActionTile({
+    Key? key,
+    required IconData icon,
+    required String label,
+    bool highlighted = false,
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: AppTheme.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: highlighted ? AppTheme.primaryGreen : AppTheme.borderSubtle,
+          width: highlighted ? 1.8 : 1.0,
+        ),
+      ),
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 20, color: AppTheme.primaryGreen),
               const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                            _showAddForm = true;
-                            _error = null;
-                          }),
-                  icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                  label: const Text('Add New Address'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primaryGreen,
-                    side: const BorderSide(color: AppTheme.primaryGreen),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                  color: AppTheme.textPrimary,
                 ),
               ),
             ],
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSavedAddressesCard() {
+    final sorted = _sortedSavedAddresses();
+    final visibleCount =
+        (!_showAllSaved && sorted.length > 4) ? 4 : sorted.length;
+    final visible = sorted.take(visibleCount).toList();
+
+    return Material(
+      color: AppTheme.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppTheme.borderSubtle),
+            Builder(builder: (_) {
+              final addr = visible[i];
+              final id = addr['id']?.toString() ?? '';
+              final label = addr['label']?.toString().trim() ?? 'Address';
+              final full = addr['full_address']?.toString().trim() ??
+                  '${addr['address_line1'] ?? ''}, ${addr['city'] ?? ''}';
+              final isSelected = _activeId != null && _activeId!.isNotEmpty
+                  ? id == _activeId
+                  : addr['is_default'] == true;
+              final distText = _distanceLabelFor(addr);
+              final lowerLabel = label.toLowerCase();
+              final iconData =
+                  lowerLabel.contains('work') || lowerLabel.contains('office')
+                      ? Icons.work_outline_rounded
+                      : (lowerLabel.contains('home')
+                          ? Icons.home_outlined
+                          : Icons.near_me_outlined);
+              return ListTile(
+                dense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                leading: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceMuted,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        iconData,
+                        size: 18,
+                        color: isSelected
+                            ? AppTheme.primaryGreenDark
+                            : AppTheme.textPrimary,
+                      ),
+                      if (distText != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          distText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (isSelected) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.successBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'SELECTED',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: AppTheme.successGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    full,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+                onTap: _busy || id.isEmpty ? null : () => _selectDefault(id),
+              );
+            }),
+          ],
+          if (sorted.length > 4) ...[
+            const Divider(height: 1, color: AppTheme.borderSubtle),
+            InkWell(
+              borderRadius:
+                  const BorderRadius.vertical(bottom: Radius.circular(14)),
+              onTap: () => setState(() => _showAllSaved = !_showAllSaved),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      _showAllSaved ? 'Show less' : 'View all',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryGreenDark,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _showAllSaved
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: AppTheme.primaryGreenDark,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

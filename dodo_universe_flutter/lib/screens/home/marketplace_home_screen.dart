@@ -1068,7 +1068,6 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
 
   @override
   Widget build(BuildContext context) {
-    final options = widget.options;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -1111,18 +1110,6 @@ class _HomeServiceCardState extends State<_HomeServiceCard> {
                             fontSize: widget.isCompact ? 12.5 : 15,
                             height: 1.25,
                             color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        SizedBox(height: widget.isCompact ? 2 : 3),
-                        Text(
-                          widget.bookingCount > 0
-                              ? '$options ${options == 1 ? 'option' : 'options'} • ${widget.bookingCount} booked'
-                              : '$options ${options == 1 ? 'option' : 'options'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: widget.isCompact ? 11 : 12.5,
-                            color: AppTheme.textSecondary,
                           ),
                         ),
                         const Spacer(),

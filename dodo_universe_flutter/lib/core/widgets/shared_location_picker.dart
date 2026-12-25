@@ -6,6 +6,7 @@ import '../location/current_location_service.dart';
 import '../location/external_map_launcher.dart';
 import '../location/location_geocoding_service.dart';
 import '../theme/app_theme.dart';
+import 'location_confirm_map_sheet.dart';
 
 class LocationPickResult {
   final double latitude;
@@ -611,151 +612,24 @@ class _SharedLocationPickerState extends State<SharedLocationPicker> {
   }
 }
 
-/// Opens a responsive guest-friendly OpenStreetMap location picker without
-/// requiring authentication. Returns a standard address map if confirmed.
+/// Opens a clean, responsive guest-friendly location selector (search bar +
+/// live Use Current Location card, without an embedded map container).
+/// Returns a standard address map if confirmed.
 Future<Map<String, dynamic>?> showGuestLocationPicker(
   BuildContext context, {
   Map<String, dynamic>? initialAddress,
-}) async {
+}) {
   final isWide = MediaQuery.sizeOf(context).width >= 700;
-  final initLat = (initialAddress?['latitude'] as num?)?.toDouble();
-  final initLng = (initialAddress?['longitude'] as num?)?.toDouble();
-
-  LocationPickResult? picked;
-  if (initLat != null && initLng != null && (initLat != 0 || initLng != 0)) {
-    picked = LocationPickResult(
-      latitude: initLat,
-      longitude: initLng,
-      addressLine1: initialAddress?['address_line1']?.toString() ?? '',
-      addressLine2: initialAddress?['address_line2']?.toString() ?? '',
-      city: initialAddress?['city']?.toString() ?? '',
-      state: initialAddress?['state']?.toString() ?? '',
-      postalCode: initialAddress?['postal_code']?.toString() ?? '',
-      country: initialAddress?['country']?.toString() ?? 'India',
-      formattedAddress: initialAddress?['full_address']?.toString() ?? '',
-    );
-  }
-
-  Widget buildSheet(BuildContext sheetCtx) {
-    return StatefulBuilder(
-      builder: (ctx, setModalState) {
-        final summary = picked != null
-            ? (picked!.formattedAddress.isNotEmpty
-                ? picked!.formattedAddress
-                : [picked!.addressLine2, picked!.city, picked!.state]
-                    .where((s) => s.trim().isNotEmpty)
-                    .join(', '))
-            : '';
-        return Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          decoration: BoxDecoration(
-            color: AppTheme.surfaceWhite,
-            borderRadius: isWide
-                ? BorderRadius.circular(16)
-                : const BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.location_on_rounded,
-                        color: AppTheme.primaryGreen, size: 22),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Select Your Location',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20),
-                      onPressed: () => Navigator.of(sheetCtx).pop(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SharedLocationPicker(
-                  initialLat: initLat,
-                  initialLng: initLng,
-                  onLocationChanged: (res) {
-                    setModalState(() => picked = res);
-                  },
-                ),
-                if (summary.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceMuted,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.borderSubtle),
-                    ),
-                    child: Text(
-                      summary,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.black,
-                    foregroundColor: AppTheme.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: picked == null
-                      ? null
-                      : () {
-                          final p = picked!;
-                          final result = CurrentLocationResult(
-                            latitude: p.latitude,
-                            longitude: p.longitude,
-                            addressLine1: p.addressLine1,
-                            addressLine2: p.addressLine2,
-                            city: p.city,
-                            state: p.state,
-                            postalCode: p.postalCode,
-                            country: p.country,
-                            formattedAddress: p.formattedAddress,
-                          );
-                          CurrentLocationService.instance
-                              .setCachedResult(result);
-                          Navigator.of(sheetCtx).pop(result.toAddressMap());
-                        },
-                  child: const Text(
-                    'Use This Location',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
+  final sheet = _GuestLocationPickerSheet(
+    isWide: isWide,
+    initialAddress: initialAddress,
+  );
   if (isWide) {
     return showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (dialogCtx) => Dialog(
+      builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
-        child: buildSheet(dialogCtx),
+        child: sheet,
       ),
     );
   }
@@ -767,7 +641,399 @@ Future<Map<String, dynamic>?> showGuestLocationPicker(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
       ),
-      child: buildSheet(sheetCtx),
+      child: sheet,
     ),
   );
+}
+
+class _GuestLocationPickerSheet extends StatefulWidget {
+  final bool isWide;
+  final Map<String, dynamic>? initialAddress;
+
+  const _GuestLocationPickerSheet({
+    required this.isWide,
+    this.initialAddress,
+  });
+
+  @override
+  State<_GuestLocationPickerSheet> createState() =>
+      _GuestLocationPickerSheetState();
+}
+
+class _GuestLocationPickerSheetState extends State<_GuestLocationPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
+  List<LocationSuggestion> _suggestions = [];
+  List<CurrentLocationResult> _recentLocations = [];
+  bool _isSearching = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _recentLocations = CurrentLocationService.instance.recentLocations;
+    CurrentLocationService.instance.loadRecentLocations().then((list) {
+      if (!mounted) return;
+      setState(() => _recentLocations = list);
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String raw) {
+    final q = raw.trim();
+    _searchDebounce?.cancel();
+    if (q.length < 2) {
+      setState(() {
+        _suggestions = [];
+        _isSearching = false;
+        _errorText = null;
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () async {
+      if (!mounted) return;
+      setState(() {
+        _isSearching = true;
+        _errorText = null;
+      });
+      try {
+        final results = await LocationGeocodingService.instance.search(q);
+        if (!mounted) return;
+        setState(() {
+          _suggestions = results;
+          _isSearching = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _suggestions = [];
+          _isSearching = false;
+          _errorText = 'Unable to search locations right now.';
+        });
+      }
+    });
+  }
+
+  Future<void> _onTapCurrentLocation() async {
+    final confirmed = await showLocationConfirmMap(
+      context,
+      autoDetectOnOpen: true,
+    );
+    if (!mounted || confirmed == null) return;
+    Navigator.of(context).pop(confirmed.toAddressMap());
+  }
+
+  Future<void> _onTapSuggestion(LocationSuggestion item) async {
+    final initial = CurrentLocationResult(
+      latitude: item.lat,
+      longitude: item.lng,
+      addressLine1:
+          item.shopBuilding.isNotEmpty ? item.shopBuilding : item.title,
+      addressLine2: item.street,
+      city: item.city,
+      state: item.state,
+      postalCode: item.pinCode,
+      country: item.country,
+      formattedAddress: item.subtitle,
+    );
+    final confirmed = await showLocationConfirmMap(
+      context,
+      initialLocation: initial,
+    );
+    if (!mounted || confirmed == null) return;
+    Navigator.of(context).pop(confirmed.toAddressMap());
+  }
+
+  void _onTapRecent(CurrentLocationResult loc) {
+    CurrentLocationService.instance.addRecentLocation(loc);
+    Navigator.of(context).pop(loc.toAddressMap());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 480, maxHeight: 580),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceWhite,
+        borderRadius: widget.isWide
+            ? BorderRadius.circular(16)
+            : const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.location_on_rounded,
+                  color: AppTheme.primaryGreen, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Select Your Location',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('guest_location_search_field'),
+            controller: _searchCtrl,
+            onChanged: _onSearchChanged,
+            style: const TextStyle(
+              fontSize: 13.5,
+              color: AppTheme.textPrimary,
+            ),
+            decoration: InputDecoration(
+              hintText: 'Search an area or address',
+              hintStyle: const TextStyle(
+                fontSize: 13.5,
+                color: AppTheme.textMuted,
+              ),
+              suffixIcon: _isSearching
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppTheme.primaryGreen,
+                        ),
+                      ),
+                    )
+                  : (_searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            _onSearchChanged('');
+                          },
+                        )
+                      : const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppTheme.textSecondary,
+                        )),
+              filled: true,
+              fillColor: AppTheme.surfaceMuted,
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppTheme.borderSubtle),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppTheme.borderSubtle),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppTheme.borderFocused),
+              ),
+            ),
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _errorText!,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.errorRed,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Material(
+                    color: AppTheme.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: const BorderSide(color: AppTheme.borderSubtle),
+                    ),
+                    child: InkWell(
+                      key: const Key('guest_use_current_location_tile'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: _onTapCurrentLocation,
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.my_location_rounded,
+                              size: 20,
+                              color: AppTheme.primaryGreen,
+                            ),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Use Current Location',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_suggestions.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Material(
+                        color: AppTheme.white,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: AppTheme.borderSubtle),
+                        ),
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < _suggestions.length; i++) ...[
+                              if (i > 0)
+                                const Divider(
+                                  height: 1,
+                                  color: AppTheme.borderSubtle,
+                                ),
+                              ListTile(
+                                dense: true,
+                                leading: const Icon(
+                                  Icons.location_on_outlined,
+                                  size: 18,
+                                  color: AppTheme.primaryGreen,
+                                ),
+                                title: Text(
+                                  _suggestions[i].title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  _suggestions[i].subtitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.textSecondary,
+                                  ),
+                                ),
+                                onTap: () => _onTapSuggestion(_suggestions[i]),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (_suggestions.isEmpty && _recentLocations.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 2, bottom: 8),
+                      child: Text(
+                        'RECENTLY SEARCHED',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Material(
+                      color: AppTheme.white,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: AppTheme.borderSubtle),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < _recentLocations.length; i++) ...[
+                            if (i > 0)
+                              const Divider(
+                                height: 1,
+                                color: AppTheme.borderSubtle,
+                              ),
+                            ListTile(
+                              dense: true,
+                              leading: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.surfaceMuted,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.history_rounded,
+                                  size: 18,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                              title: Text(
+                                _recentLocations[i].shortTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: AppTheme.textPrimary,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _recentLocations[i].formattedSummary,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textSecondary,
+                                ),
+                              ),
+                              onTap: () => _onTapRecent(_recentLocations[i]),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

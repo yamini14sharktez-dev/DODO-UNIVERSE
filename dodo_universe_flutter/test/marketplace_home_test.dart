@@ -292,8 +292,9 @@ void main() {
       expect(find.text('Vendor Services'), findsNothing);
       expect(find.byType(PromotionalBannerCarousel), findsNothing);
       expect(find.text('Our Services'), findsOneWidget);
-      expect(find.text('2 options'), findsOneWidget);
-      expect(find.text('1 option'), findsOneWidget);
+      expect(find.text('Electrician Services'), findsAtLeastNWidgets(1));
+      expect(find.text('Cleaning Services'), findsAtLeastNWidgets(1));
+      expect(find.textContaining('option'), findsNothing);
 
       if (isDesktop) {
         expect(
@@ -307,7 +308,7 @@ void main() {
     }
 
     // Tap Electrician Services under Our Services
-    await tester.tap(find.text('2 options'));
+    await tester.tap(find.text('Electrician Services').last);
     await tester.pumpAndSettle();
     expect(tappedServiceCat?['id'], 'cat-elec');
   });
@@ -795,7 +796,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Popular near Hyderabad'), findsOneWidget);
-    expect(find.text('2 options • 7 booked'), findsOneWidget);
+    expect(find.textContaining('option'), findsNothing);
+    expect(find.textContaining('booked'), findsNothing);
   });
 
   testWidgets(
@@ -846,7 +848,8 @@ void main() {
 
     expect(find.text('Popular Services'), findsOneWidget);
     expect(find.textContaining('Available near'), findsNothing);
-    expect(find.text('3 options'), findsOneWidget);
+    expect(find.text('Plumbing'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('option'), findsNothing);
     expect(find.textContaining('booked'), findsNothing);
   });
 
