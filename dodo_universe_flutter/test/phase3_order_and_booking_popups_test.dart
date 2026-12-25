@@ -152,11 +152,15 @@ void main() {
       expect(find.text('Loading Crew'), findsOneWidget);
       expect(find.text('Crane Hoist'), findsNothing); // NOT_OFFERED hidden
 
-      // Optional add-on is not selected by default -> quote = 1200
+      // Vendor-offered optional add-on is selected by default -> quote = 1550
+      expect(find.text('₹1550.00'), findsAtLeastNWidgets(1));
+
+      // Toggle optional add-on OFF -> quote updates to 1200, then toggle back ON -> 1550
+      await tester.ensureVisible(find.text('Loading Crew'));
+      await tester.tap(find.text('Loading Crew'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
       expect(find.text('₹1200.00'), findsAtLeastNWidgets(1));
 
-      // Select optional add-on -> quote updates to 1550
-      await tester.ensureVisible(find.text('Loading Crew'));
       await tester.tap(find.text('Loading Crew'));
       await tester.pumpAndSettle(const Duration(milliseconds: 500));
       expect(find.text('₹1550.00'), findsAtLeastNWidgets(1));

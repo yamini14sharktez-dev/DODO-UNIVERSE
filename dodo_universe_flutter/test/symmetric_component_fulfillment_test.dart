@@ -108,11 +108,17 @@ void main() {
 
     await tester.tap(find.textContaining('Continue to Delivery & Extras'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Transportation'));
-    await tester.pumpAndSettle();
 
+    // Vendor-offered Transportation starts toggled ON (Vendor Provides) by default,
+    // so RESPONSIBLE_PARTY fields are hidden from the customer.
     expect(find.text('Driver Name *'), findsNothing);
     expect(find.text('Truck Number *'), findsNothing);
+
+    // Toggling Transportation OFF switches to Customer Self-Arranged and reveals those fields.
+    await tester.tap(find.text('Transportation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Driver Name *'), findsOneWidget);
+    expect(find.text('Truck Number *'), findsOneWidget);
 
     // 2. Vendor fulfillment card shows those exact Admin fields & notifies Customer
     var updated = false;

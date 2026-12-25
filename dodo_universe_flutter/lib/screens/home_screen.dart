@@ -78,27 +78,53 @@ class _HomeScreenState extends State<HomeScreen>
     if (_isAuthenticated) {
       _loadNotificationSummary();
       _loadSavedAddresses();
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _detectCurrentLocationIfNeeded();
-      });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _detectCurrentLocationIfNeeded();
+    });
   }
 
   Future<void> _detectCurrentLocationIfNeeded() async {
-    if (_selectedAddress != null || _isDetectingLocation) return;
+    if (_isDetectingLocation) return;
     if (mounted) {
       setState(() => _isDetectingLocation = true);
     }
     final outcome = await CurrentLocationService.instance
         .detectCurrentLocation(silent: true);
     if (!mounted) return;
+    if (!outcome.isSuccess) {
+      setState(() => _isDetectingLocation = false);
+      return;
+    }
+
+    final detected = outcome.result!;
+    // Like Zomato/Swiggy: if a saved address is right at the user's current
+    // position (<= 300 m), select that saved address; otherwise use the live
+    // GPS location automatically.
+    Map<String, dynamic>? nearbySaved;
+    double bestDist = 0.3;
+    for (final a in _savedAddresses) {
+      final lat = (a['latitude'] as num?)?.toDouble();
+      final lng = (a['longitude'] as num?)?.toDouble();
+      if (lat == null || lng == null || (lat == 0 && lng == 0)) continue;
+      final d =
+          haversineDistanceKm(detected.latitude, detected.longitude, lat, lng);
+      if (d <= bestDist) {
+        bestDist = d;
+        nearbySaved = a;
+      }
+    }
+
     setState(() {
       _isDetectingLocation = false;
-      if (outcome.isSuccess && _selectedAddress == null) {
-        _selectedAddress = outcome.result!.toAddressMap();
-        _addressSyncVersion++;
+      if (nearbySaved != null) {
+        _preferCurrentLocation = false;
+        _selectedAddress = nearbySaved;
+      } else {
+        _preferCurrentLocation = true;
+        _selectedAddress = detected.toAddressMap();
       }
+      _addressSyncVersion++;
     });
   }
 
@@ -154,8 +180,15 @@ class _HomeScreenState extends State<HomeScreen>
   String get _locationLabel {
     final addr = _selectedAddress;
     if (addr == null) return 'Set location';
+    final isCurrent = addr['is_current_location'] == true;
     final label = addr['label']?.toString().trim() ?? '';
     final place = formatCompactPlaceLabel(addr);
+    if (isCurrent) {
+      if (place.isNotEmpty) return place;
+      if (label.isNotEmpty) return label;
+      final full = addr['full_address']?.toString().trim() ?? '';
+      return full.isNotEmpty ? full : 'Current Location';
+    }
     if (label.isNotEmpty && place.isNotEmpty) return '$label • $place';
     if (place.isNotEmpty) return place;
     if (label.isNotEmpty) return label;

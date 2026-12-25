@@ -203,33 +203,18 @@ void main() {
     await tester.tap(find.text('Continue to Delivery & Extras • ₹10000'));
     await tester.pumpAndSettle();
 
-    // Step 2 shows Transport & Unloading OFF initially -> required fields hidden
+    // Step 2 shows vendor-offered Transport & Unloading ON by default
     expect(find.text('Quantity: 1000 piece • ₹10000'), findsOneWidget);
     expect(find.text('Transport'), findsOneWidget);
     expect(find.text('Unloading'), findsOneWidget);
-    expect(find.text('Road Width (ft) *'), findsNothing);
-    expect(find.text('Delivery Floor *'), findsNothing);
-
-    // Toggle Unloading ON -> Delivery Floor appears & quote adds ₹1000
-    await tester.tap(find.text('Unloading'));
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Delivery Floor *'), findsOneWidget);
-    expect(lastQuoteReq?['quantity'], 1000.0);
-    expect(lastQuoteReq?['selected_component_ids'], contains('c-unload'));
-    expect(find.text('Buy Now • ₹11000'), findsOneWidget);
-
-    // Toggle Transport ON -> Road Width & Delivery Distance appear & quote updates
-    await tester.ensureVisible(find.text('Transport'));
-    await tester.tap(find.text('Transport'));
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.pumpAndSettle();
-
     expect(find.text('Delivery Distance'), findsOneWidget);
     expect(find.text('10 km (auto)'), findsOneWidget);
     expect(find.byType(Slider), findsNothing);
     expect(find.text('Road Width (ft) *'), findsOneWidget);
+    expect(find.text('Delivery Floor *'), findsOneWidget);
+    expect(lastQuoteReq?['quantity'], 1000.0);
+    expect(lastQuoteReq?['selected_component_ids'], contains('c-unload'));
+    expect(lastQuoteReq?['selected_component_ids'], contains('c-trans'));
     expect(find.text('Buy Now • ₹11400'), findsOneWidget);
 
     // Verify required validation blocks empty required field
@@ -437,13 +422,15 @@ void main() {
     expect(find.text('Not Needed'), findsNothing);
     expect(find.text('Your Service Selection Summary'), findsNothing);
 
-    // Toggle Transportation ON -> reveals Site Address field
-    await tester.tap(find.text('Transportation'));
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.pumpAndSettle();
-
+    // Both vendor-offered options start ON by default; Transportation shows Site Address
     expect(find.text('Site Address *'), findsOneWidget);
     expect(lastQuoteReq?['selected_component_ids'], contains('c-trans'));
+
+    // Toggle Loading Services OFF so it becomes excluded in cart
+    await tester.ensureVisible(find.text('Loading Services'));
+    await tester.tap(find.text('Loading Services'));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Site Address *'), 'Plot 12');

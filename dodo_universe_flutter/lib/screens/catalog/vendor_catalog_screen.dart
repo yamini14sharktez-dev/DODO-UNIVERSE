@@ -2,14 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/go_auth_service.dart';
-import '../../core/auth/guest_auth_guard.dart';
 import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
 import '../../core/widgets/empty_state_view.dart';
-import '../../core/widgets/header_location_and_search.dart';
-import '../../core/widgets/shared_location_picker.dart';
 import 'vendor_listings_screen.dart';
 
 /// Filtered Business Catalog screen:
@@ -247,69 +244,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
           _loading = false;
         });
       }
-    }
-  }
-
-  Future<void> _openAddressPicker() async {
-    if (!GuestAuthGuard.isAuthenticated()) {
-      final chosen = await showGuestLocationPicker(
-        context,
-        initialAddress: _activeAddress,
-      );
-      if (chosen != null && mounted) {
-        setState(() {
-          _activeAddress = chosen;
-        });
-        _loadData();
-      }
-      return;
-    }
-    final isWide = MediaQuery.sizeOf(context).width >= 700;
-    final sheet = SavedAddressSelectorSheet(
-      apiClient: _api,
-      initialAddresses: _savedAddresses,
-      selectedAddressId: _activeAddress?['id']?.toString(),
-      onAddressesUpdated: (updated) {
-        final def = updated.cast<Map<String, dynamic>?>().firstWhere(
-              (a) => a?['is_default'] == true,
-              orElse: () => updated.isNotEmpty ? updated.first : null,
-            );
-        if (mounted) {
-          setState(() {
-            _savedAddresses = updated;
-            _activeAddress = def;
-          });
-        }
-        widget.onAddressesUpdated?.call(updated);
-        _loadData();
-      },
-      onCurrentLocationSelected: (loc) {
-        if (mounted) {
-          setState(() => _activeAddress = loc);
-        }
-        _loadData();
-      },
-    );
-    if (isWide) {
-      await showDialog(
-        context: context,
-        builder: (_) => Dialog(
-          backgroundColor: Colors.transparent,
-          child: sheet,
-        ),
-      );
-    } else {
-      await showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom,
-          ),
-          child: sheet,
-        ),
-      );
     }
   }
 
@@ -762,40 +696,35 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
             ),
             if (children.isNotEmpty) const SizedBox(height: 10),
           ],
-          if (children.isNotEmpty) ...[
-            const Text(
-              'Subcategories',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textSecondary,
+          if (children.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < children.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.subdirectory_arrow_right_rounded,
+                        size: 15,
+                        color: AppTheme.primaryGreenDark,
+                      ),
+                      label: Text(
+                        children[i]['name']?.toString() ?? 'Subcategory',
+                      ),
+                      onPressed: () => _selectCategory(children[i]),
+                      backgroundColor: AppTheme.surfaceWhite,
+                      side: const BorderSide(color: AppTheme.borderSubtle),
+                      labelStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: children.map((sub) {
-                final subName = sub['name']?.toString() ?? 'Subcategory';
-                return ActionChip(
-                  avatar: const Icon(
-                    Icons.subdirectory_arrow_right_rounded,
-                    size: 15,
-                    color: AppTheme.primaryGreenDark,
-                  ),
-                  label: Text(subName),
-                  onPressed: () => _selectCategory(sub),
-                  backgroundColor: AppTheme.surfaceWhite,
-                  side: const BorderSide(color: AppTheme.borderSubtle),
-                  labelStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimary,
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
         ],
       ),
     );
@@ -1117,35 +1046,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                         ),
                         const SizedBox(width: 16),
                       ],
-                      OutlinedButton.icon(
-                        icon: Icon(
-                          _locationVerified
-                              ? Icons.location_on_rounded
-                              : Icons.location_searching_rounded,
-                          size: 16,
-                          color: AppTheme.textSecondary,
-                        ),
-                        label: Text(
-                          _activeAddress?['label']
-                                      ?.toString()
-                                      .trim()
-                                      .isNotEmpty ==
-                                  true
-                              ? _activeAddress!['label'].toString()
-                              : (isDesktop
-                                  ? (_locationVerified
-                                      ? 'Address Set'
-                                      : 'Verify Address')
-                                  : 'Address'),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                        ),
-                        onPressed: _openAddressPicker,
-                      ),
                       if (!isDesktop) ...[
                         const SizedBox(width: 6),
                         OutlinedButton.icon(

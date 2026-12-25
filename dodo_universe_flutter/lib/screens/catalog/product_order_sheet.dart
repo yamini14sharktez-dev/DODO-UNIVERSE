@@ -294,6 +294,18 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             : (isMandatory ? 'INCLUDED_IN_BASE' : 'OPTIONAL_ADDON'));
   }
 
+  bool _hasCustomerArrangedFields(Map<String, dynamic> c) {
+    final rawFields = (c['requirement_fields'] as List? ?? []).whereType<Map>();
+    for (final f in rawFields) {
+      final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
+      if (appliesTo == 'WHEN_CUSTOMER_ARRANGES' ||
+          appliesTo == 'RESPONSIBLE_PARTY') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Future<void> _loadComponents() async {
     final listingId = _activeListing['id']?.toString() ?? '';
     if (listingId.isEmpty) {
@@ -328,16 +340,20 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         final isCustomerArranged = mode == 'CUSTOMER_ARRANGED' ||
             c['provision_mode'] == 'CUSTOMER_ARRANGED';
 
-        if (isCustomerArranged && id.isNotEmpty) {
-          custArranged.add(id);
-        }
-
-        if (isIncluded ||
-            isCustomerArranged ||
+        final isInitiallyVendorSelected = isIncluded ||
             c['is_mandatory'] == true ||
             c['is_default_selected'] == true ||
-            (mode == 'OPTIONAL_ADDON' && c['allow_exclusion'] == false)) {
-          if (id.isNotEmpty) selected.add(id);
+            (mode == 'OPTIONAL_ADDON' && c['is_default_selected'] != false);
+
+        if (isCustomerArranged && id.isNotEmpty) {
+          custArranged.add(id);
+          selected.add(id);
+        } else if (isInitiallyVendorSelected && id.isNotEmpty) {
+          selected.add(id);
+        } else if (mode == 'OPTIONAL_ADDON' &&
+            _hasCustomerArrangedFields(c) &&
+            id.isNotEmpty) {
+          custArranged.add(id);
         }
       }
 
@@ -420,8 +436,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     }
   }
 
-  void _onComponentToggled(
-      String compId, bool? val, bool isMandatory, String offeringMode) {
+  void _onComponentToggled(Map<String, dynamic> comp, String compId, bool? val,
+      bool isMandatory, String offeringMode) {
     if (isMandatory ||
         offeringMode == 'INCLUDED_IN_BASE' ||
         offeringMode == 'CUSTOMER_ARRANGED') {
@@ -433,7 +449,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         _selectedComponentIds.add(compId);
       } else {
         _selectedComponentIds.remove(compId);
-        _customerArrangedComponentIds.remove(compId);
+        if (_hasCustomerArrangedFields(comp)) {
+          _customerArrangedComponentIds.add(compId);
+        } else {
+          _customerArrangedComponentIds.remove(compId);
+        }
       }
     });
     _scheduleQuoteCalculation();
@@ -799,7 +819,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         label: 'Delivery & Extras',
                         active: _currentStep == 1,
                         completed: false,
-                        onTap: () => setState(() => _currentStep = 1),
+                        onTap: _canProceed
+                            ? () => setState(() => _currentStep = 1)
+                            : null,
                       ),
                     ],
                   ),
@@ -830,9 +852,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                           const SizedBox(height: 14),
                           _buildQuantityAndLotCard(pricingUnit),
                           const SizedBox(height: 12),
-                          if (hasComponents)
+                          if (hasComponents && _canProceed)
                             _buildStepOneSubtotalCard(pricingUnit)
-                          else
+                          else if (!hasComponents && _canProceed)
                             _buildQuotationCard(displayTotal, pricingUnit),
                         ] else ...[
                           _buildStepTwoQuantitySummaryBar(pricingUnit),
@@ -890,30 +912,32 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             child: SafeArea(
               top: false,
               child: isStepOne
-                  ? SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.black,
-                          foregroundColor: AppTheme.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                  ? (!_canProceed
+                      ? _buildBlockedFooterBanner(pricingUnit)
+                      : SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.black,
+                              foregroundColor: AppTheme.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () => setState(() => _currentStep = 1),
+                            icon: const Icon(Icons.arrow_forward_rounded,
+                                size: 18),
+                            label: Text(
+                              'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
                           ),
-                        ),
-                        onPressed: _canProceed
-                            ? () => setState(() => _currentStep = 1)
-                            : null,
-                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                        label: Text(
-                          'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    )
+                        ))
                   : Row(
                       children: [
                         Expanded(
@@ -969,12 +993,87 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  Widget _buildBlockedFooterBanner(String pricingUnit) {
+    final message = _stockBlockedReason ??
+        _qtyValidationError ??
+        'Please enter a valid quantity to continue.';
+
+    double? quickFixQty;
+    if (_stockBlockedReason == null) {
+      if (_quantity < _moq &&
+          (_availableStock == null || _availableStock! >= _moq)) {
+        quickFixQty = _moq;
+      } else if (_maxQty != null && _quantity > _maxQty! && _maxQty! >= _moq) {
+        quickFixQty = _maxQty;
+      }
+    }
+
+    return Container(
+      key: const Key('blocked_footer_error_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: AppTheme.errorBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.errorBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 18,
+            color: AppTheme.errorRed,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.errorRed,
+              ),
+            ),
+          ),
+          if (quickFixQty != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: AppTheme.white,
+                foregroundColor: AppTheme.black,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: const BorderSide(color: AppTheme.borderSubtle),
+                ),
+              ),
+              onPressed: () {
+                setState(() => _isCustomQuantity = true);
+                _setQuantity(quickFixQty!);
+              },
+              child: Text(
+                'Set ${_fmtQty(quickFixQty)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _stepBadge({
     required int stepNumber,
     required String label,
     required bool active,
     required bool completed,
-    required VoidCallback onTap,
+    VoidCallback? onTap,
   }) {
     return InkWell(
       borderRadius: BorderRadius.circular(20),
@@ -1502,59 +1601,86 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ),
           ],
           if (_stockBlockedReason != null || _qtyValidationError != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppTheme.errorBg,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.errorBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          size: 16, color: AppTheme.errorRed),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _stockBlockedReason ?? _qtyValidationError!,
-                          style: const TextStyle(
+            if (!(_availableComponents.isNotEmpty && _currentStep == 0)) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.errorBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.errorBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            size: 16, color: AppTheme.errorRed),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _stockBlockedReason ?? _qtyValidationError!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.errorRed,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_stockTrackingMode == 'tracked' &&
+                        (_stockBlockedReason != null ||
+                            (_availableStock != null &&
+                                _quantity > _availableStock!))) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryGreenDark,
+                          side: const BorderSide(color: AppTheme.primaryGreen),
+                          backgroundColor: AppTheme.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: _openAlternativeVendors,
+                        icon: const Icon(Icons.storefront_outlined, size: 16),
+                        label: const Text(
+                          'Find Alternative Vendors with Stock',
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppTheme.errorRed,
                           ),
                         ),
                       ),
                     ],
-                  ),
-                  if (_stockTrackingMode == 'tracked') ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.primaryGreenDark,
-                        side: const BorderSide(color: AppTheme.primaryGreen),
-                        backgroundColor: AppTheme.white,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: _openAlternativeVendors,
-                      icon: const Icon(Icons.storefront_outlined, size: 16),
-                      label: const Text(
-                        'Find Alternative Vendors with Stock',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
                   ],
-                ],
+                ),
               ),
-            ),
+            ] else if (_stockTrackingMode == 'tracked' &&
+                (_stockBlockedReason != null ||
+                    (_availableStock != null &&
+                        _quantity > _availableStock!))) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.primaryGreenDark,
+                  side: const BorderSide(color: AppTheme.primaryGreen),
+                  backgroundColor: AppTheme.white,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _openAlternativeVendors,
+                icon: const Icon(Icons.storefront_outlined, size: 16),
+                label: const Text(
+                  'Find Alternative Vendors with Stock',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -1951,8 +2077,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                         ),
                       )
                     : null,
-                onChanged: (val) =>
-                    _onComponentToggled(compId, val, isMandatory, offeringMode),
+                onChanged: (val) => _onComponentToggled(
+                    comp, compId, val, isMandatory, offeringMode),
               ),
             ),
           if ((isSelected || isCustomerArranged) && fields.isNotEmpty) ...[
