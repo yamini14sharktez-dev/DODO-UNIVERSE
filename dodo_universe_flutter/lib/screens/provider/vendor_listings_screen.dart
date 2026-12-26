@@ -4858,7 +4858,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 ?.toString()
                 .trim() ??
             '';
-    final desc = item['description']?.toString().trim() ?? '';
     final stock = item['available_stock'];
     final hasTrans = item['has_transportation'] == true;
     final transFee = item['transportation_fee'];
@@ -4881,8 +4880,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
       statusBorder = AppTheme.borderSubtle;
     }
 
-    final typeLabel =
-        isProduct ? 'Product' : (isEnquiry ? 'Enquiry' : 'Bookable');
     final typeIcon = isProduct
         ? Icons.inventory_2_outlined
         : (isEnquiry ? Icons.chat_outlined : Icons.calendar_today_outlined);
