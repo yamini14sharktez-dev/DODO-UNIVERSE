@@ -151,9 +151,12 @@ class GuestAuthGuard {
     if (!context.mounted) return auth.currentUser != null;
 
     if (choice == 'login') {
-      await Navigator.of(context).push(
+      await Navigator.of(context).push<bool>(
         MaterialPageRoute(
-          builder: (_) => LoginScreen(authService: auth),
+          builder: (_) => LoginScreen(
+            authService: auth,
+            returnToCaller: true,
+          ),
         ),
       );
     } else if (choice == 'register') {
