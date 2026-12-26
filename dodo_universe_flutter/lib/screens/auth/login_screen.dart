@@ -11,11 +11,13 @@ import 'verify_mobile_screen.dart';
 class LoginScreen extends StatefulWidget {
   final IAuthService? authService;
   final void Function(String mobileNumber)? onLoginInitiated;
+  final bool returnToCaller;
 
   const LoginScreen({
     super.key,
     this.authService,
     this.onLoginInitiated,
+    this.returnToCaller = false,
   });
 
   @override
@@ -79,7 +81,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       if (result.isSuccess) {
-        Navigator.push(
+        final verified = await Navigator.push<bool>(
           context,
           MaterialPageRoute(
             builder: (context) => VerifyMobileScreen(
@@ -87,6 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
               mobileNumber: phone,
               email: '',
               isLogin: true,
+              returnToCaller: widget.returnToCaller,
               authService: _auth,
               onVerifyOtp: (otp) async {
                 final res = await _auth.verifyLoginOtp(
@@ -98,6 +101,9 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         );
+        if (verified == true && widget.returnToCaller && mounted) {
+          Navigator.of(context).pop(true);
+        }
       } else {
         setState(() {
           _errorMessage =

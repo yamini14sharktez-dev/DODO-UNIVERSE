@@ -306,8 +306,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Delivers to Site Near • Hyderabad'),
-          findsOneWidget);
+      // Clean in-radius store header (no green delivery banner clutter) with enabled Add CTAs
+      expect(find.textContaining('km away'), findsOneWidget);
+      expect(
+          find.textContaining('Ordering & booking unavailable'), findsNothing);
       final enabledBtns = tester
           .widgetList<ElevatedButton>(
               find.widgetWithText(ElevatedButton, 'Add'))

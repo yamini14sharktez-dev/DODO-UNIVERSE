@@ -397,8 +397,8 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Text(
               isEdit ? 'Edit Service Component' : 'Create Service Component'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(ctx).width - 64).clamp(280.0, 500.0),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1042,9 +1042,11 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title:
               Text(isEdit ? 'Edit Requirement Field' : 'Add Requirement Field'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 560),
-            child: SingleChildScrollView(
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(ctx).width - 64).clamp(280.0, 480.0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 560),
+              child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1225,6 +1227,7 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                   ),
                 ],
               ),
+            ),
             ),
           ),
           actions: [
@@ -1632,42 +1635,33 @@ class _ServiceComponentsScreenState extends State<ServiceComponentsScreen>
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          FilterChip(
-                            label: const Text('Fixed Flat Rate',
-                                style: TextStyle(fontSize: 11)),
-                            selected:
-                                selectedPricingTypes.contains('fixed_flat'),
-                            onSelected: (sel) => setDialogState(() {
-                              if (sel)
-                                selectedPricingTypes.add('fixed_flat');
-                              else if (selectedPricingTypes.length > 1)
-                                selectedPricingTypes.remove('fixed_flat');
-                            }),
-                          ),
-                          FilterChip(
-                            label: const Text('Per-KM Distance Rate',
-                                style: TextStyle(fontSize: 11)),
-                            selected: selectedPricingTypes
-                                .contains('distance_matrix'),
-                            onSelected: (sel) => setDialogState(() {
-                              if (sel)
-                                selectedPricingTypes.add('distance_matrix');
-                              else if (selectedPricingTypes.length > 1)
-                                selectedPricingTypes.remove('distance_matrix');
-                            }),
-                          ),
-                          FilterChip(
-                            label: const Text('Per-Unit Multiplier',
-                                style: TextStyle(fontSize: 11)),
-                            selected: selectedPricingTypes
-                                .contains('unit_multiplier'),
-                            onSelected: (sel) => setDialogState(() {
-                              if (sel)
-                                selectedPricingTypes.add('unit_multiplier');
-                              else if (selectedPricingTypes.length > 1)
-                                selectedPricingTypes.remove('unit_multiplier');
-                            }),
-                          ),
+                          for (final entry in const [
+                            ('fixed_flat', 'Fixed Flat Rate'),
+                            ('distance_matrix', 'Per-KM Distance Rate'),
+                            ('unit_multiplier', 'Per-Unit Multiplier'),
+                          ])
+                            FilterChip(
+                              label: Text(
+                                entry.$2,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: selectedPricingTypes.contains(entry.$1)
+                                      ? AdminTheme.white
+                                      : AdminTheme.textPrimary,
+                                ),
+                              ),
+                              selected: selectedPricingTypes.contains(entry.$1),
+                              selectedColor: AdminTheme.black,
+                              checkmarkColor: AdminTheme.white,
+                              onSelected: (sel) => setDialogState(() {
+                                if (sel) {
+                                  selectedPricingTypes.add(entry.$1);
+                                } else if (selectedPricingTypes.length > 1) {
+                                  selectedPricingTypes.remove(entry.$1);
+                                }
+                              }),
+                            ),
                         ],
                       ),
                     ],

@@ -361,7 +361,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
 
   Widget _buildVendorProfileHeader() {
     final name = _vendor['business_name']?.toString() ?? 'Approved Business';
-    final type = _vendor['business_type']?.toString().trim() ?? '';
     final city = _vendor['city']?.toString().trim() ?? '';
     final logoUrl = _vendor['logo_url']?.toString().trim() ?? '';
     final covRad = (_vendor['coverage_radius_km'] as num?)?.toDouble();
@@ -417,8 +416,10 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
       ].join(' • ');
     }
 
+    final showBlockedBanner = !_locationVerified || !_vendorWithinRadius;
+
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppTheme.surfaceWhite,
         borderRadius: BorderRadius.circular(16),
@@ -434,30 +435,30 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       borderRadius: BorderRadius.circular(14),
                       child: Image.network(
                         logoUrl,
-                        width: 60,
-                        height: 60,
+                        width: 54,
+                        height: 54,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
-                          width: 60,
-                          height: 60,
+                          width: 54,
+                          height: 54,
                           decoration: BoxDecoration(
                             color: AppTheme.primaryGreenLight,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: const Icon(Icons.storefront_rounded,
-                              size: 30, color: AppTheme.primaryGreenDark),
+                              size: 28, color: AppTheme.primaryGreenDark),
                         ),
                       ),
                     )
                   : Container(
-                      width: 60,
-                      height: 60,
+                      width: 54,
+                      height: 54,
                       decoration: BoxDecoration(
                         color: AppTheme.primaryGreenLight,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(Icons.storefront_rounded,
-                          size: 30, color: AppTheme.primaryGreenDark),
+                          size: 28, color: AppTheme.primaryGreenDark),
                     ),
               const SizedBox(width: 14),
               Expanded(
@@ -467,72 +468,76 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                     Text(
                       name,
                       style: const TextStyle(
-                        fontSize: 19,
+                        fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (city.isNotEmpty) city,
-                        if (type.isNotEmpty) type.replaceAll('_', ' '),
-                        '${_listings.length} ${_listings.length == 1 ? "offering" : "offerings"}',
-                        if (covRad != null && covRad > 0)
-                          'Up to ${covRad.toStringAsFixed(0)} km radius',
-                      ].join(' • '),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.textSecondary,
+                    if (city.isNotEmpty || dist != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if (city.isNotEmpty) city,
+                          if (dist != null)
+                            '${dist.toStringAsFixed(1)} km away',
+                        ].join(' • '),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.textSecondary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: bannerBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: bannerBorder),
-            ),
-            child: Row(
-              children: [
-                Icon(bannerIcon, size: 18, color: bannerText),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    bannerMsg,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: bannerText,
+          if (showBlockedBanner) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: bannerBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: bannerBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(bannerIcon, size: 18, color: bannerText),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      bannerMsg,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: bannerText,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: _openAddressPicker,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.primaryGreenDark,
-                    side: const BorderSide(color: AppTheme.primaryGreen),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    _locationVerified ? 'Change' : 'Verify Address',
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
+                  if (!_locationVerified) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _openAddressPicker,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.primaryGreenDark,
+                        side: const BorderSide(color: AppTheme.primaryGreen),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Verify Address',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -1008,7 +1013,6 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     final uPrice = (item['unit_price'] as num?)?.toDouble() ?? 0;
     final price = finP ?? regP ?? uPrice;
     final unit = item['pricing_unit']?.toString().trim() ?? 'unit';
-    final moq = (item['min_order_quantity'] as num?)?.toDouble() ?? 0;
     final stock = (item['available_stock'] as num?)?.toDouble();
     final stockMode = (item['stock_tracking_mode']?.toString().trim() ?? '');
     final effMode = stockMode.isNotEmpty
@@ -1020,10 +1024,16 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
             : 'tracked');
     final availStatus =
         item['availability_status']?.toString().toLowerCase() ?? '';
-    final availLabel = item['availability_label']?.toString().trim() ?? '';
-    final hasTrans = item['has_transportation'] == true;
-    final transFee = (item['transportation_fee'] as num?)?.toDouble() ?? 0;
-    final effRad = (item['effective_radius_km'] as num?)?.toDouble();
+    final providedComponents =
+        (item['provided_components'] as List? ?? const [])
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+    final notProvidedComponents =
+        (item['not_provided_components'] as List? ?? const [])
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
     final isMatched = _matchedListingIds.contains(item['id']?.toString() ?? '');
     final isOutOfStock = _isListingOutOfStock(item);
 
@@ -1066,39 +1076,15 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        ),
-                        if (isMatched)
-                          Container(
-                            margin: const EdgeInsets.only(left: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryGreenLight,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Text(
-                              'Match',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryGreenDark,
-                              ),
-                            ),
-                          ),
-                      ],
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: AppTheme.textPrimary,
+                      ),
                     ),
                     if (catName.isNotEmpty) ...[
                       const SizedBox(height: 3),
@@ -1154,17 +1140,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
+            spacing: 6,
             runSpacing: 6,
             children: [
-              if (moq > 0)
-                _metaChip('Min Qty: ${moq.toStringAsFixed(0)} $unit'),
-              if (availLabel.isNotEmpty)
-                _metaChip(availLabel)
-              else if (!isService && effMode == 'unlimited')
-                _metaChip('Available (Made to Order)')
+              if (!isService && effMode == 'unlimited')
+                _metaChip('Made to Order')
               else if (!isService && effMode == 'tracked' && stock == null)
                 _metaChip('Stock Not Updated')
               else if (!isService && effMode == 'tracked' && stock! <= 0)
@@ -1172,13 +1154,13 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
               else if (!isService && effMode == 'tracked' && stock != null)
                 _metaChip(availStatus == 'low_stock'
                     ? 'Only ${stock.toStringAsFixed(0)} left'
-                    : 'In Stock – ${stock.toStringAsFixed(0)} $unit'),
-              if (hasTrans)
-                _metaChip(transFee > 0
-                    ? 'Delivery Fee: ₹${transFee.toStringAsFixed(0)}'
-                    : 'Delivery Available'),
-              if (effRad != null && effRad > 0)
-                _metaChip('Radius: ${effRad.toStringAsFixed(0)} km'),
+                    : 'In Stock'),
+              ...providedComponents.map(
+                (name) => _componentStatusChip(name, provided: true),
+              ),
+              ...notProvidedComponents.map(
+                (name) => _componentStatusChip('No $name', provided: false),
+              ),
             ],
           ),
           const Spacer(),
@@ -1207,6 +1189,39 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                 buttonLabel,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _componentStatusChip(String text, {required bool provided}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: provided ? AppTheme.successBg : AppTheme.warningBg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: provided ? AppTheme.successBorder : AppTheme.warningBorder,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            provided ? Icons.check_rounded : Icons.close_rounded,
+            size: 12,
+            color: provided ? AppTheme.primaryGreenDark : AppTheme.warningAmber,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color:
+                  provided ? AppTheme.primaryGreenDark : AppTheme.warningAmber,
             ),
           ),
         ],
@@ -1354,7 +1369,7 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                                     crossAxisCount: cols,
                                     crossAxisSpacing: 14,
                                     mainAxisSpacing: 14,
-                                    mainAxisExtent: 258,
+                                    mainAxisExtent: 242,
                                   ),
                                   itemBuilder: (_, i) =>
                                       _buildListingCard(visible[i]),

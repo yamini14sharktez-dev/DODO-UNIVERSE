@@ -13,6 +13,7 @@ class VerifyMobileScreen extends StatefulWidget {
   final String mobileNumber;
   final String email;
   final bool isLogin;
+  final bool returnToCaller;
   final IAuthService? authService;
 
   /// Callback to execute in Phase 5 when the user taps Verify.
@@ -28,6 +29,7 @@ class VerifyMobileScreen extends StatefulWidget {
     required this.mobileNumber,
     required this.email,
     this.isLogin = false,
+    this.returnToCaller = false,
     this.authService,
     this.onVerifyOtp,
     this.onResendOtp,
@@ -88,6 +90,10 @@ class _VerifyMobileScreenState extends State<VerifyMobileScreen> {
       final isVerified = await widget.onVerifyOtp!(otp);
       if (isVerified && mounted) {
         if (widget.isLogin) {
+          if (widget.returnToCaller) {
+            Navigator.of(context).pop(true);
+            return;
+          }
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(

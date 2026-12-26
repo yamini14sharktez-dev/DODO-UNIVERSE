@@ -100,6 +100,8 @@ type PublicCatalogListing struct {
 	IsOrderable                bool            `json:"is_orderable"`
 	HasTransportation          bool            `json:"has_transportation"`
 	TransportationFee          float64         `json:"transportation_fee"`
+	ProvidedComponents         []string        `json:"provided_components,omitempty"`
+	NotProvidedComponents      []string        `json:"not_provided_components,omitempty"`
 	ServiceRules               json.RawMessage `json:"service_rules,omitempty"`
 	Images                     []string        `json:"images"`
 	IsAvailable                bool            `json:"is_available"`
@@ -1256,6 +1258,88 @@ func (s *serviceMgmt) GetVendorCatalogue(ctx context.Context, vendorID uuid.UUID
 				matchedVendorCatSet[*pub.VendorCategoryID] = true
 			}
 		}
+	}
+
+	// Enrich vendor's store listings with real Provided / Not-Provided component summaries in parallel.
+	if len(allVendorListings) > 0 {
+		catMappings := make(map[uuid.UUID][]*models.ServiceComponentMapping)
+		for _, pub := range allVendorListings {
+			if _, ok := catMappings[pub.CategoryID]; !ok {
+				if m, err := database.ResolveActiveComponentsForCategory(ctx, s.store, pub.CategoryID); err == nil {
+					catMappings[pub.CategoryID] = m
+				} else {
+					catMappings[pub.CategoryID] = nil
+				}
+			}
+		}
+
+		var compWG sync.WaitGroup
+		for idx := range allVendorListings {
+			compWG.Add(1)
+			go func(i int) {
+				defer compWG.Done()
+				pub := &allVendorListings[i]
+				vlcs, err := s.store.Packages().ListComponentsForListing(ctx, pub.ID)
+				if err != nil {
+					return
+				}
+				byCompID := make(map[uuid.UUID]*models.VendorListingComponent, len(vlcs))
+				for _, c := range vlcs {
+					if c != nil {
+						byCompID[c.ComponentID] = c
+					}
+				}
+
+				provided := make([]string, 0)
+				notProvided := make([]string, 0)
+				seenComp := make(map[uuid.UUID]bool)
+
+				classify := func(compID uuid.UUID, name string, vlc *models.VendorListingComponent) {
+					name = strings.TrimSpace(name)
+					if name == "" || seenComp[compID] {
+						return
+					}
+					seenComp[compID] = true
+					if vlc != nil && vlc.IsEnabled &&
+						(vlc.OfferingMode == models.OfferingModeIncludedInBase || vlc.OfferingMode == models.OfferingModeOptionalAddon) {
+						provided = append(provided, name)
+					} else {
+						notProvided = append(notProvided, name)
+					}
+				}
+
+				for _, m := range catMappings[pub.CategoryID] {
+					if m == nil {
+						continue
+					}
+					name := ""
+					if m.Component != nil {
+						name = m.Component.DisplayName
+						if name == "" {
+							name = m.Component.ComponentKey
+						}
+					}
+					classify(m.ComponentID, name, byCompID[m.ComponentID])
+				}
+				for _, c := range vlcs {
+					if c == nil || seenComp[c.ComponentID] {
+						continue
+					}
+					name := ""
+					if c.Component != nil {
+						name = c.Component.DisplayName
+						if name == "" {
+							name = c.Component.ComponentKey
+						}
+					}
+					classify(c.ComponentID, name, c)
+				}
+
+				pub.ProvidedComponents = provided
+				pub.NotProvidedComponents = notProvided
+			}(idx)
+		}
+		compWG.Wait()
 	}
 
 	vendorCategories := make([]PublicVendorCategory, 0)

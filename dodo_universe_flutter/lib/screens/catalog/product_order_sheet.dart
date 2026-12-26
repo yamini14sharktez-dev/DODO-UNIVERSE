@@ -779,7 +779,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   void _addToCart() {
-    if (!_canProceed) return;
+    if (_loadingComponents || !_canProceed) return;
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
@@ -806,7 +806,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   void _buyNow() {
-    if (!_canProceed) return;
+    if (_loadingComponents || !_canProceed) return;
     if (!_validateCustomerInputs()) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
@@ -1014,92 +1014,96 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   ),
           ),
 
-          // Sticky Footer
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: const BoxDecoration(
-              color: AppTheme.white,
-              border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+          // Sticky Footer (never rendered while components are still loading)
+          if (!_loadingComponents)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              decoration: const BoxDecoration(
+                color: AppTheme.white,
+                border: Border(top: BorderSide(color: AppTheme.borderSubtle)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: isStepOne
+                    ? (!_canProceed
+                        ? _buildBlockedFooterBanner(pricingUnit)
+                        : SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.black,
+                                foregroundColor: AppTheme.white,
+                                elevation: 0,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: () => setState(() => _currentStep = 1),
+                              icon: const Icon(Icons.arrow_forward_rounded,
+                                  size: 18),
+                              label: Text(
+                                'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ))
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.primaryGreenDark,
+                                side: const BorderSide(
+                                  color: AppTheme.primaryGreen,
+                                  width: 1.5,
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: _canProceed ? _addToCart : null,
+                              child: const Text(
+                                'Add to Cart',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryGreen,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              onPressed: _canProceed ? _buyNow : null,
+                              child: Text(
+                                displayTotal > 0
+                                    ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
+                                    : 'Buy Now',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
-            child: SafeArea(
-              top: false,
-              child: isStepOne
-                  ? (!_canProceed
-                      ? _buildBlockedFooterBanner(pricingUnit)
-                      : SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.black,
-                              foregroundColor: AppTheme.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: () => setState(() => _currentStep = 1),
-                            icon: const Icon(Icons.arrow_forward_rounded,
-                                size: 18),
-                            label: Text(
-                              'Continue to Delivery & Extras • ₹${fallbackTotal.toStringAsFixed(0)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ))
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTheme.primaryGreenDark,
-                              side: const BorderSide(
-                                color: AppTheme.primaryGreen,
-                                width: 1.5,
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: _canProceed ? _addToCart : null,
-                            child: const Text(
-                              'Add to Cart',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryGreen,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            onPressed: _canProceed ? _buyNow : null,
-                            child: Text(
-                              displayTotal > 0
-                                  ? 'Buy Now • ₹${displayTotal.toStringAsFixed(0)}'
-                                  : 'Buy Now',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-          ),
         ],
       ),
     );
