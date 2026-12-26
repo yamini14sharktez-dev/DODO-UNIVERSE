@@ -41,6 +41,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   double _distanceKm = 10.0;
   int _currentStep = 0;
   bool _isCustomQuantity = false;
+  double? _selectedLotBase;
   late final TextEditingController _qtyCtrl;
   late List<double> _quantityPresets;
 
@@ -50,7 +51,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   final Set<String> _customerArrangedComponentIds = {};
   final Map<String, dynamic> _customerInputs = {};
 
-  bool _quoting = false;
   Map<String, dynamic>? _liveQuote;
   String? _quoteError;
   Timer? _debounceTimer;
@@ -136,14 +136,24 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     }
     _qtyCtrl.text = _fmtQty(_quantity);
     _quantityPresets = _resolveQuantityPresets();
-    if (resetQty &&
-        _quantityPresets.isNotEmpty &&
-        !_quantityPresets.any((p) => (p - _quantity).abs() < 0.01)) {
-      _quantity = _quantityPresets.first;
+    if (resetQty && _quantityPresets.isNotEmpty) {
+      _selectedLotBase = _quantityPresets.first;
+      _quantity = _initialQtyForLot(_selectedLotBase!);
       _qtyCtrl.text = _fmtQty(_quantity);
+    } else if (_quantityPresets.isNotEmpty &&
+        !_isCustomQuantity &&
+        _selectedLotBase == null) {
+      _selectedLotBase = _quantityPresets.first;
     }
     _isCustomQuantity = _quantityPresets.isEmpty;
     _validateQuantityValue(_quantity);
+  }
+
+  double _initialQtyForLot(double lotSize) {
+    if (lotSize <= 0) return _moq;
+    if (lotSize >= _moq) return lotSize;
+    final mult = (_moq / lotSize).ceil();
+    return mult * lotSize;
   }
 
   List<double> _resolveQuantityPresets() {
@@ -161,19 +171,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     if (raw is List) {
       for (final v in raw) {
         final n = (v is num) ? v.toDouble() : double.tryParse(v.toString());
-        if (n != null && n >= _moq && (_maxQty == null || n <= _maxQty!)) {
-          if (!parsed.contains(n)) parsed.add(n);
+        if (n != null && n > 0) {
+          final startQty = _initialQtyForLot(n);
+          if (_maxQty == null || startQty <= _maxQty!) {
+            if (!parsed.contains(n)) parsed.add(n);
+          }
         }
       }
     }
-    if (parsed.isNotEmpty) return parsed;
-    final defaults = _moq > 1
-        ? [_moq, _moq * 2, _moq * 5, _moq * 10]
-        : [1.0, 2.0, 5.0, 10.0];
-    return defaults
-        .where((n) => _maxQty == null || n <= _maxQty!)
-        .toSet()
-        .toList();
+    return parsed;
   }
 
   String? _validateQuantityValue(double val) {
@@ -237,6 +243,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       }
     });
     if (_qtyValidationError == null && _stockBlockedReason == null) {
+      _applyInstantLocalQuote();
       _scheduleQuoteCalculation();
     }
   }
@@ -401,14 +408,120 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     return filtered;
   }
 
+  double _estimateComponentCost(Map<String, dynamic> comp) {
+    final innerComp = comp['component'] is Map
+        ? Map<String, dynamic>.from(comp['component'] as Map)
+        : const <String, dynamic>{};
+    final pType =
+        (comp['pricing_type'] ?? innerComp['pricing_type'] ?? 'fixed_flat')
+            .toString();
+    final pricingConfig = comp['pricing_config'] is Map
+        ? Map<String, dynamic>.from(comp['pricing_config'] as Map)
+        : const <String, dynamic>{};
+    final baseFee = (pricingConfig['base_fee'] as num?)?.toDouble() ??
+        ((comp['base_fee'] ?? comp['minimum_fee']) as num?)?.toDouble() ??
+        0.0;
+    final unitRate = (pricingConfig['unit_rate'] as num?)?.toDouble() ?? 0.0;
+    final perKmRate = (pricingConfig['per_km_rate'] as num?)?.toDouble() ?? 0.0;
+    final fallbackRate = (comp['rate'] as num?)?.toDouble() ?? 0.0;
+
+    if (pType == 'distance_matrix' || pType == 'per_km') {
+      final r = perKmRate > 0 ? perKmRate : fallbackRate;
+      return double.parse((baseFee + r * _distanceKm).toStringAsFixed(2));
+    }
+    if (pType == 'unit_multiplier' || pType == 'per_unit') {
+      final r = unitRate > 0 ? unitRate : fallbackRate;
+      return double.parse((baseFee + r * _quantity).toStringAsFixed(2));
+    }
+    if (baseFee > 0) return double.parse(baseFee.toStringAsFixed(2));
+    if (fallbackRate > 0) return double.parse(fallbackRate.toStringAsFixed(2));
+    return 0.0;
+  }
+
+  void _applyInstantLocalQuote() {
+    final pricingUnit =
+        (_activeListing['pricing_unit']?.toString() ?? 'unit').trim();
+    final basePrice = double.parse((_quantity * _unitPrice).toStringAsFixed(2));
+    final compCosts = <String, dynamic>{};
+    final lineItems = <Map<String, dynamic>>[
+      {
+        'title': 'Base Material (${_fmtQty(_quantity)} $pricingUnit)',
+        'subtotal': basePrice,
+      },
+    ];
+    double compTotal = 0.0;
+
+    for (final comp in _availableComponents) {
+      final compId = _componentId(comp);
+      final offeringMode = _offeringMode(comp);
+      if (offeringMode == 'NOT_OFFERED' ||
+          offeringMode == 'INCLUDED_IN_BASE' ||
+          offeringMode == 'CUSTOMER_ARRANGED') {
+        continue;
+      }
+      if (!_selectedComponentIds.contains(compId) ||
+          _customerArrangedComponentIds.contains(compId)) {
+        continue;
+      }
+      final innerComp = comp['component'] is Map
+          ? Map<String, dynamic>.from(comp['component'] as Map)
+          : const <String, dynamic>{};
+      final code = (comp['code'] ??
+              comp['component_key'] ??
+              innerComp['component_key'] ??
+              compId)
+          .toString();
+      final name = (comp['name'] ??
+              comp['display_name'] ??
+              innerComp['display_name'] ??
+              code)
+          .toString();
+      final cost = _estimateComponentCost(comp);
+      if (cost > 0) {
+        compCosts[code] = cost;
+        compTotal += cost;
+        lineItems.add({'title': 'Service: $name', 'subtotal': cost});
+      }
+    }
+
+    final prevHadFees = (_liveQuote?['platform_fee'] as num? ?? 0) > 0 ||
+        (_liveQuote?['tax_amount'] as num? ?? 0) > 0;
+    final subtotal = basePrice + compTotal;
+    final platformFee =
+        prevHadFees ? double.parse((subtotal * 0.05).toStringAsFixed(2)) : 0.0;
+    final taxAmount =
+        prevHadFees ? double.parse((subtotal * 0.05).toStringAsFixed(2)) : 0.0;
+    if (platformFee > 0) {
+      lineItems.add({'title': 'Platform Fee (5%)', 'subtotal': platformFee});
+    }
+    if (taxAmount > 0) {
+      lineItems.add({
+        'title': 'Estimated Taxes & GST (5%)',
+        'subtotal': taxAmount,
+      });
+    }
+    final grandTotal = double.parse(
+      (subtotal + platformFee + taxAmount).toStringAsFixed(2),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _liveQuote = {
+        'base_material_price': basePrice,
+        'component_costs': compCosts,
+        'surcharges': _liveQuote?['surcharges'] ?? const <String, dynamic>{},
+        'platform_fee': platformFee,
+        'tax_amount': taxAmount,
+        'grand_total': grandTotal,
+        'line_items': lineItems,
+      };
+      _quoteError = null;
+    });
+  }
+
   Future<void> _calculateQuote() async {
     final listingId = _activeListing['id']?.toString() ?? '';
     if (listingId.isEmpty) return;
-
-    setState(() {
-      _quoting = true;
-      _quoteError = null;
-    });
 
     try {
       final res = await _api.calculateQuote(
@@ -423,14 +536,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       if (mounted) {
         setState(() {
           _liveQuote = res;
-          _quoting = false;
+          _quoteError = null;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           _quoteError = e.toString().replaceAll('Exception: ', '');
-          _quoting = false;
         });
       }
     }
@@ -456,6 +568,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         }
       }
     });
+    _applyInstantLocalQuote();
     _scheduleQuoteCalculation();
   }
 
@@ -463,7 +576,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     setState(() {
       _customerInputs['${compId}_$fieldKey'] = value;
     });
-    _scheduleQuoteCalculation();
   }
 
   bool _validateCustomerInputs() {
@@ -1364,6 +1476,161 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  Widget _buildLotOptionRow({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    String? trailingText,
+    String? quantityText,
+    VoidCallback? onDecrement,
+    VoidCallback? onIncrement,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppTheme.primaryGreenDark : AppTheme.borderSubtle,
+            width: selected ? 1.6 : 1.0,
+          ),
+        ),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected
+                          ? AppTheme.primaryGreenDark
+                          : AppTheme.textSecondary,
+                      width: 2,
+                    ),
+                  ),
+                  child: selected
+                      ? Center(
+                          child: Container(
+                            width: 10,
+                            height: 10,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppTheme.primaryGreenDark,
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected && quantityText != null) ...[
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceMuted,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: onDecrement,
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(8),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            child: Icon(
+                              Icons.remove_rounded,
+                              size: 16,
+                              color: onDecrement != null
+                                  ? AppTheme.textPrimary
+                                  : AppTheme.textMuted,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            quantityText,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: onIncrement,
+                          borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(8),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 16,
+                              color: onIncrement != null
+                                  ? AppTheme.primaryGreenDark
+                                  : AppTheme.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                if (trailingText != null && trailingText.isNotEmpty)
+                  Text(
+                    trailingText,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? AppTheme.primaryGreenDark
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildAvailabilityBanner(String pricingUnit) {
     final status =
         _activeListing['availability_status']?.toString().toLowerCase() ?? '';
@@ -1508,18 +1775,35 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
           if (hasPresets) ...[
             const SizedBox(height: 12),
             ..._quantityPresets.map((preset) {
-              final selected =
-                  !_isCustomQuantity && (_quantity - preset).abs() < 0.01;
+              final selected = !_isCustomQuantity &&
+                  _selectedLotBase != null &&
+                  (_selectedLotBase! - preset).abs() < 0.01;
+              final displayQty =
+                  selected ? _quantity : _initialQtyForLot(preset);
               final presetPrice = _unitPrice > 0
-                  ? '₹${(preset * _unitPrice).toStringAsFixed(0)}'
+                  ? '₹${(displayQty * _unitPrice).toStringAsFixed(0)}'
                   : null;
-              return _buildLotRadioOption(
+              final canDecrement =
+                  selected && (_quantity - preset) >= _moq - 0.001;
+              final canIncrement = selected &&
+                  (_maxQty == null || (_quantity + preset) <= _maxQty! + 0.001);
+              return _buildLotOptionRow(
                 label: '${_fmtQty(preset)} $pricingUnit',
                 selected: selected,
                 trailingText: presetPrice,
+                quantityText: selected ? _fmtQty(_quantity) : null,
+                onDecrement: canDecrement
+                    ? () => _setQuantity(_quantity - preset)
+                    : null,
+                onIncrement: canIncrement
+                    ? () => _setQuantity(_quantity + preset)
+                    : null,
                 onTap: () {
-                  setState(() => _isCustomQuantity = false);
-                  _setQuantity(preset);
+                  setState(() {
+                    _isCustomQuantity = false;
+                    _selectedLotBase = preset;
+                  });
+                  _setQuantity(_initialQtyForLot(preset));
                 },
               );
             }),
@@ -1528,7 +1812,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
               selected: _isCustomQuantity,
               trailingText: 'Enter qty',
               onTap: () {
-                setState(() => _isCustomQuantity = true);
+                setState(() {
+                  _isCustomQuantity = true;
+                  _selectedLotBase = null;
+                });
               },
             ),
           ],
@@ -2303,28 +2590,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Price Summary',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-              ),
-              if (_quoting)
-                const SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppTheme.primaryGreen,
-                  ),
-                ),
-            ],
+          const Text(
+            'Price Summary',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13.5,
+              color: AppTheme.textPrimary,
+            ),
           ),
           const SizedBox(height: 8),
           if (lineItems.isNotEmpty) ...[

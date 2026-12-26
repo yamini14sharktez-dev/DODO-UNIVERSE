@@ -538,101 +538,110 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
     );
   }
 
-  Widget _buildFiltersRow() {
-    final initQuery = widget.initialQuery?.trim() ?? '';
-    final initCatName = widget.initialCategoryName?.trim() ?? '';
-    final matchLabel = initQuery.isNotEmpty
-        ? 'Matching "$initQuery" (${_matchedListingIds.length})'
-        : (initCatName.isNotEmpty
-            ? '$initCatName (${_matchedListingIds.length})'
-            : 'Matched (${_matchedListingIds.length})');
+  void _openStoreFilterSheet(String matchLabel) {
+    final isWide = MediaQuery.sizeOf(context).width >= 700;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: _searchCtrl,
-          onChanged: (v) => setState(() => _localQuery = v.trim()),
-          decoration: InputDecoration(
-            hintText:
-                'Search inside ${_vendor['business_name'] ?? "this business"}...',
-            prefixIcon:
-                const Icon(Icons.search_rounded, color: AppTheme.primaryGreen),
-            suffixIcon: _localQuery.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 18),
+    Widget buildBody(
+      BuildContext sheetCtx,
+      void Function(void Function()) modalSetState,
+    ) {
+      return Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Filter Offerings',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                if (_onlyMatched ||
+                    _selectedCategoryId != null ||
+                    _selectedVendorCategoryId != null)
+                  TextButton(
                     onPressed: () {
-                      _searchCtrl.clear();
-                      setState(() => _localQuery = '');
+                      setState(() {
+                        _onlyMatched = false;
+                        _selectedCategoryId = null;
+                        _selectedVendorCategoryId = null;
+                      });
+                      modalSetState(() {});
+                      Navigator.of(sheetCtx).pop();
                     },
-                  )
-                : null,
-            filled: true,
-            fillColor: AppTheme.surfaceWhite,
-            isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                    child: const Text('Reset'),
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
+                ),
+              ],
             ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppTheme.borderSubtle),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              if (_matchedListingIds.isNotEmpty) ...[
+            const Divider(color: AppTheme.borderSubtle),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (_matchedListingIds.isNotEmpty)
+                  ChoiceChip(
+                    label: Text(matchLabel),
+                    selected: _onlyMatched,
+                    selectedColor: AppTheme.primaryGreen,
+                    backgroundColor: AppTheme.surfaceWhite,
+                    labelStyle: TextStyle(
+                      color: _onlyMatched ? Colors.white : AppTheme.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                    ),
+                    onSelected: (_) {
+                      setState(() {
+                        _onlyMatched = true;
+                        _selectedCategoryId = null;
+                        _selectedVendorCategoryId = null;
+                      });
+                      modalSetState(() {});
+                      Navigator.of(sheetCtx).pop();
+                    },
+                  ),
                 ChoiceChip(
-                  label: Text(matchLabel),
-                  selected: _onlyMatched,
+                  label: Text('All Offerings (${_listings.length})'),
+                  selected: !_onlyMatched &&
+                      _selectedCategoryId == null &&
+                      _selectedVendorCategoryId == null,
                   selectedColor: AppTheme.primaryGreen,
                   backgroundColor: AppTheme.surfaceWhite,
                   labelStyle: TextStyle(
-                    color: _onlyMatched ? Colors.white : AppTheme.textPrimary,
+                    color: (!_onlyMatched &&
+                            _selectedCategoryId == null &&
+                            _selectedVendorCategoryId == null)
+                        ? Colors.white
+                        : AppTheme.textPrimary,
                     fontWeight: FontWeight.w600,
                     fontSize: 12.5,
                   ),
-                  onSelected: (_) => setState(() {
-                    _onlyMatched = true;
-                    _selectedCategoryId = null;
-                    _selectedVendorCategoryId = null;
-                  }),
+                  onSelected: (_) {
+                    setState(() {
+                      _onlyMatched = false;
+                      _selectedCategoryId = null;
+                      _selectedVendorCategoryId = null;
+                    });
+                    modalSetState(() {});
+                    Navigator.of(sheetCtx).pop();
+                  },
                 ),
-                const SizedBox(width: 8),
-              ],
-              ChoiceChip(
-                label: Text('All Offerings (${_listings.length})'),
-                selected: !_onlyMatched &&
-                    _selectedCategoryId == null &&
-                    _selectedVendorCategoryId == null,
-                selectedColor: AppTheme.primaryGreen,
-                backgroundColor: AppTheme.surfaceWhite,
-                labelStyle: TextStyle(
-                  color: (!_onlyMatched &&
-                          _selectedCategoryId == null &&
-                          _selectedVendorCategoryId == null)
-                      ? Colors.white
-                      : AppTheme.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 12.5,
-                ),
-                onSelected: (_) => setState(() {
-                  _onlyMatched = false;
-                  _selectedCategoryId = null;
-                  _selectedVendorCategoryId = null;
-                }),
-              ),
-              ..._categories.map((cat) {
-                final cid = cat['id']?.toString() ?? '';
-                final cname = cat['name']?.toString() ?? 'Category';
-                final selected = !_onlyMatched && _selectedCategoryId == cid;
-                return Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: ChoiceChip(
+                ..._categories.map((cat) {
+                  final cid = cat['id']?.toString() ?? '';
+                  final cname = cat['name']?.toString() ?? 'Category';
+                  final selected = !_onlyMatched && _selectedCategoryId == cid;
+                  return ChoiceChip(
                     label: Text(cname),
                     selected: selected,
                     selectedColor: AppTheme.primaryGreen,
@@ -642,16 +651,166 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       fontWeight: FontWeight.w600,
                       fontSize: 12.5,
                     ),
-                    onSelected: (_) => setState(() {
-                      _onlyMatched = false;
-                      _selectedCategoryId = selected ? null : cid;
-                    }),
-                  ),
-                );
-              }),
-            ],
+                    onSelected: (_) {
+                      setState(() {
+                        _onlyMatched = false;
+                        _selectedCategoryId = selected ? null : cid;
+                      });
+                      modalSetState(() {});
+                      Navigator.of(sheetCtx).pop();
+                    },
+                  );
+                }),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    }
+
+    if (isWide) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogCtx) => Dialog(
+          backgroundColor: AppTheme.surfaceWhite,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: StatefulBuilder(
+              builder: (ctx, modalSetState) => SingleChildScrollView(
+                child: buildBody(ctx, modalSetState),
+              ),
+            ),
           ),
         ),
+      );
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surfaceWhite,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, modalSetState) => SafeArea(
+          child: SingleChildScrollView(
+            child: buildBody(ctx, modalSetState),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFiltersRow() {
+    final initQuery = widget.initialQuery?.trim() ?? '';
+    final initCatName = widget.initialCategoryName?.trim() ?? '';
+    final matchLabel = initQuery.isNotEmpty
+        ? 'Matching "$initQuery" (${_matchedListingIds.length})'
+        : (initCatName.isNotEmpty
+            ? '$initCatName (${_matchedListingIds.length})'
+            : 'Matched (${_matchedListingIds.length})');
+
+    final hasActiveFilter = _onlyMatched || _selectedCategoryId != null;
+    String? activeFilterLabel;
+    if (_selectedCategoryId != null) {
+      final matchedCat = _categories.cast<Map<String, dynamic>?>().firstWhere(
+            (c) => c?['id']?.toString() == _selectedCategoryId,
+            orElse: () => null,
+          );
+      activeFilterLabel = matchedCat?['name']?.toString();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _localQuery = v.trim()),
+                decoration: InputDecoration(
+                  hintText:
+                      'Search inside ${_vendor['business_name'] ?? "this business"}...',
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      color: AppTheme.primaryGreen),
+                  suffixIcon: _localQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _localQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppTheme.surfaceWhite,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppTheme.borderSubtle),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.filter_list_rounded, size: 17),
+              label: Text(
+                hasActiveFilter ? 'Filter (1)' : 'Filter',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.textPrimary,
+                backgroundColor: hasActiveFilter
+                    ? AppTheme.primaryGreenLight
+                    : AppTheme.surfaceWhite,
+                side: BorderSide(
+                  color: hasActiveFilter
+                      ? AppTheme.primaryGreen
+                      : AppTheme.borderSubtle,
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => _openStoreFilterSheet(matchLabel),
+            ),
+          ],
+        ),
+        if (activeFilterLabel != null && activeFilterLabel.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          InputChip(
+            label: Text(
+              activeFilterLabel,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.primaryGreenDark,
+              ),
+            ),
+            backgroundColor: AppTheme.primaryGreenLight,
+            deleteIconColor: AppTheme.primaryGreenDark,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            side: BorderSide.none,
+            onDeleted: () => setState(() => _selectedCategoryId = null),
+          ),
+        ],
         if (_vendorCategories.isNotEmpty) ...[
           const SizedBox(height: 10),
           _buildVendorCategoryNavigator(),

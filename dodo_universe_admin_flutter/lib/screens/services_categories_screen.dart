@@ -493,6 +493,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     required String pricingUnit,
     required ValueChanged<String> onUnitChanged,
     required TextEditingController quantityPresetsCtrl,
+    bool isMainService = false,
   }) {
     final safeUnit = _pricingUnitOptions.any((o) => o['value'] == pricingUnit)
         ? pricingUnit
@@ -520,18 +521,20 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
             if (val != null) onUnitChanged(val);
           },
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: quantityPresetsCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Quick Quantity / Lot Presets (Optional)',
-            hintText: 'e.g. 500, 1000, 2000, 5000',
-            helperText:
-                'Shown as quick-select chips to customers; vendors can adjust per item.',
-            border: OutlineInputBorder(),
-            isDense: true,
+        if (isMainService) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: quantityPresetsCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Lot Option (Optional)',
+              hintText: 'e.g. 100 or 100, 500',
+              helperText:
+                  'Only the lot number(s) set here are shown to customers for this Main Service.',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -545,10 +548,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final slugCtrl = TextEditingController(text: existing?.slug ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
+    final isRootMainService = existing?.parentId == null && parentId == null;
     final isMainServiceDialog =
-        widget.mode == CatalogSectionMode.mainServices &&
-            existing?.parentId == null &&
-            parentId == null;
+        widget.mode == CatalogSectionMode.mainServices && isRootMainService;
     String categoryType = isMainServiceDialog
         ? 'container'
         : (existing?.categoryType ??
@@ -623,8 +625,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     String? imageUploadError;
     bool showSlugField = false;
     bool showPermittedOverrides = false;
-    bool showPricingSection = existingRules['quantity_presets'] is List &&
-        (existingRules['quantity_presets'] as List).isNotEmpty;
+    bool showPricingSection = isRootMainService ||
+        (existingRules['quantity_presets'] is List &&
+            (existingRules['quantity_presets'] as List).isNotEmpty);
     bool showImageSection = isMainServiceDialog ||
         (existing?.effectiveImageUrl?.isNotEmpty == true);
 
@@ -1069,8 +1072,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                         ),
                       ],
 
-                      // Pricing & Ordering Configuration Card (Collapsible so simple services stay clean)
-                      if (categoryType != 'container') ...[
+                      // Pricing & Ordering Configuration Card (Main Service Lot Option + Selling Unit)
+                      if (isRootMainService ||
+                          categoryType != 'container') ...[
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -1095,17 +1099,20 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          const Text(
-                                            'Selling Unit & Lot Presets (Optional)',
-                                            style: TextStyle(
+                                          Text(
+                                            isRootMainService
+                                                ? 'Selling Unit & Lot Option (Optional)'
+                                                : 'Selling Unit (Optional)',
+                                            style: const TextStyle(
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 13),
                                           ),
                                           Text(
-                                            quantityPresetsCtrl.text
-                                                    .trim()
-                                                    .isNotEmpty
-                                                ? 'Unit: $pricingUnit · Lots: ${quantityPresetsCtrl.text.trim()}'
+                                            isRootMainService &&
+                                                    quantityPresetsCtrl.text
+                                                        .trim()
+                                                        .isNotEmpty
+                                                ? 'Unit: $pricingUnit · Lot: ${quantityPresetsCtrl.text.trim()}'
                                                 : 'Unit: $pricingUnit',
                                             style: const TextStyle(
                                                 fontSize: 11,
@@ -1132,6 +1139,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                   onUnitChanged: (val) =>
                                       setDialogState(() => pricingUnit = val),
                                   quantityPresetsCtrl: quantityPresetsCtrl,
+                                  isMainService: isRootMainService,
                                 ),
                               ],
                             ],
@@ -1700,16 +1708,20 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
         bookingRules['reschedule_limit'] =
             int.tryParse(rescheduleLimitCtrl.text) ?? 3;
       }
-      if (categoryType != 'container') {
+      if (isRootMainService || categoryType != 'container') {
         bookingRules['pricing_unit'] = pricingUnit;
-
+      }
+      if (isRootMainService) {
         final parsedPresets = _parseQuantityPresets(quantityPresetsCtrl.text);
         if (parsedPresets.isNotEmpty) {
           bookingRules['quantity_presets'] = parsedPresets;
         } else {
           bookingRules.remove('quantity_presets');
         }
-
+      } else {
+        bookingRules.remove('quantity_presets');
+      }
+      if (categoryType != 'container') {
         // Save only explicit child exclusions from Main Service mappings
         final excludedIds = <String>[];
         for (final entry in componentConfigs.entries) {

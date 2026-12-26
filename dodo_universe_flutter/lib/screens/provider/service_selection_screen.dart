@@ -119,6 +119,16 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
       return;
     }
 
+    if (status == 'pending' || status == 'under_review') {
+      _showPendingApplicationStatusDialog(
+        serviceName: service['name']?.toString().trim().isNotEmpty == true
+            ? service['name'].toString().trim()
+            : 'Service',
+        application: existingApp!,
+      );
+      return;
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -136,6 +146,198 @@ class _ServiceSelectionScreenState extends State<ServiceSelectionScreen>
         ),
       ),
     );
+  }
+
+  void _showPendingApplicationStatusDialog({
+    required String serviceName,
+    required Map<String, dynamic> application,
+  }) {
+    final status = application['status']?.toString() ?? 'pending';
+    final submittedAtRaw =
+        (application['updated_at'] ?? application['created_at'] ?? '')
+            .toString()
+            .trim();
+    final submittedAt = _formatStatusDate(submittedAtRaw);
+    final submittedData = application['submitted_data'] is Map
+        ? Map<String, dynamic>.from(application['submitted_data'] as Map)
+        : const <String, dynamic>{};
+    final selectedSubs = submittedData['selected_subcategories'] is List
+        ? (submittedData['selected_subcategories'] as List).length
+        : 0;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: AppTheme.surfaceWhite,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: status == 'under_review'
+                            ? AppTheme.infoBg
+                            : AppTheme.warningBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.hourglass_top_rounded,
+                        size: 20,
+                        color: status == 'under_review'
+                            ? AppTheme.infoBlue
+                            : AppTheme.warningAmber,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            serviceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          _buildStatusBadge(status, compact: true),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  status == 'under_review'
+                      ? 'Your application for $serviceName is currently being reviewed by our team. You will be notified as soon as it is approved.'
+                      : 'Your application for $serviceName has been submitted and is waiting for Admin approval. You will be notified once it is approved.',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                if (submittedAt.isNotEmpty || selectedSubs > 0) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceMuted,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.borderSubtle),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (submittedAt.isNotEmpty)
+                          Row(
+                            children: [
+                              const Icon(Icons.schedule_rounded,
+                                  size: 14, color: AppTheme.textSecondary),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Submitted on $submittedAt',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.textPrimary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        if (submittedAt.isNotEmpty && selectedSubs > 0)
+                          const SizedBox(height: 6),
+                        if (selectedSubs > 0)
+                          Row(
+                            children: [
+                              const Icon(Icons.category_outlined,
+                                  size: 14, color: AppTheme.textSecondary),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '$selectedSubs ${selectedSubs == 1 ? 'subcategory' : 'subcategories'} requested',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppTheme.textPrimary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.black,
+                      foregroundColor: AppTheme.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text(
+                      'Got It',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _formatStatusDate(String raw) {
+    if (raw.isEmpty) return '';
+    final dt = DateTime.tryParse(raw)?.toLocal();
+    if (dt == null) return '';
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final h12 = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
+    final min = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}, $h12:$min $period';
   }
 
   String _resolveVendorDisplayName() {

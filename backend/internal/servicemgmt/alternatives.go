@@ -133,6 +133,7 @@ func (s *serviceMgmt) FindAlternativeVendors(ctx context.Context, req *Alternati
 	if err != nil {
 		return nil, err
 	}
+	byID := buildCategoryMap(cats)
 	activeCats, ancestors := buildCategoryAncestors(cats)
 
 	targetCatID := refListing.CategoryID
@@ -309,7 +310,7 @@ func (s *serviceMgmt) FindAlternativeVendors(ctx context.Context, req *Alternati
 		taxAmt := math.Round(subTotal*0.05*100) / 100
 		grand := math.Round((subTotal+platFee+taxAmt)*100) / 100
 
-		pub := toPublicCatalogListing(cand, vendorCatsByVendor[cand.VendorID], distPtr, effRadPtr, withinPtr)
+		pub := toPublicCatalogListing(cand, vendorCatsByVendor[cand.VendorID], ancestors[cand.CategoryID], byID, distPtr, effRadPtr, withinPtr)
 		exactMatch := isExactProductIdentity(refListing.Title, cand.Title)
 		matchLabel := "similar_variant"
 		if exactMatch {

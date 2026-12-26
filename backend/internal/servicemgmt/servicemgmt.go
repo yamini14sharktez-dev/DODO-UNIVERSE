@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dodo-universe-backend/internal/database"
@@ -149,12 +150,31 @@ type Service interface {
 	FindAlternativeVendors(ctx context.Context, req *AlternativeVendorsRequest) (*AlternativeVendorsResponse, error)
 }
 
+type approvedCatalogSnapshot struct {
+	cats             []*models.ServiceCategory
+	byID             map[uuid.UUID]*models.ServiceCategory
+	approvedVendors  map[uuid.UUID]*models.GlobalVendorRegistration
+	eligibleListings []*models.ProductListing
+	ancestors        map[uuid.UUID][]uuid.UUID
+	expiresAt        time.Time
+}
+
 type serviceMgmt struct {
-	store database.Store
+	store           database.Store
+	catalogCacheTTL time.Duration
+	catalogMu       sync.RWMutex
+	catalogCache    *approvedCatalogSnapshot
 }
 
 func NewService(store database.Store) Service {
-	return &serviceMgmt{store: store}
+	ttl := 10 * time.Second
+	if strings.Contains(fmt.Sprintf("%T", store), "Memory") {
+		ttl = 0
+	}
+	return &serviceMgmt{
+		store:           store,
+		catalogCacheTTL: ttl,
+	}
 }
 
 func (s *serviceMgmt) ListMainServices(ctx context.Context) ([]*models.ServiceCategory, error) {
@@ -440,24 +460,40 @@ func evalVendorDelivery(geo vendorGeo, listingRadius float64, lat, lng *float64)
 
 func (s *serviceMgmt) loadVendorCategoryMapsForListings(ctx context.Context, listings []*models.ProductListing) map[uuid.UUID]map[uuid.UUID]*models.VendorCategory {
 	byVendor := make(map[uuid.UUID]map[uuid.UUID]*models.VendorCategory)
+	seen := make(map[uuid.UUID]bool)
+	vendorIDs := make([]uuid.UUID, 0)
 	for _, l := range listings {
-		if l == nil || l.VendorCategoryID == nil {
+		if l == nil || l.VendorCategoryID == nil || seen[l.VendorID] {
 			continue
 		}
-		if _, seen := byVendor[l.VendorID]; seen {
-			continue
-		}
-		cats, err := s.store.Vendor().ListPublicVendorCategories(ctx, l.VendorID)
-		if err != nil {
-			byVendor[l.VendorID] = map[uuid.UUID]*models.VendorCategory{}
-			continue
-		}
-		m := make(map[uuid.UUID]*models.VendorCategory, len(cats))
-		for _, c := range cats {
-			m[c.ID] = c
-		}
-		byVendor[l.VendorID] = m
+		seen[l.VendorID] = true
+		vendorIDs = append(vendorIDs, l.VendorID)
 	}
+	if len(vendorIDs) == 0 {
+		return byVendor
+	}
+
+	var (
+		wg sync.WaitGroup
+		mu sync.Mutex
+	)
+	for _, vid := range vendorIDs {
+		wg.Add(1)
+		go func(vendorID uuid.UUID) {
+			defer wg.Done()
+			cats, err := s.store.Vendor().ListPublicVendorCategories(ctx, vendorID)
+			m := make(map[uuid.UUID]*models.VendorCategory, len(cats))
+			if err == nil {
+				for _, c := range cats {
+					m[c.ID] = c
+				}
+			}
+			mu.Lock()
+			byVendor[vendorID] = m
+			mu.Unlock()
+		}(vid)
+	}
+	wg.Wait()
 	return byVendor
 }
 
@@ -493,7 +529,42 @@ func resolveVendorCategoryChain(vcID *uuid.UUID, vCats map[uuid.UUID]*models.Ven
 	return chain, strings.Join(names, " › ")
 }
 
-func toPublicCatalogListing(l *models.ProductListing, vCats map[uuid.UUID]*models.VendorCategory, distPtr, effRadPtr *float64, withinPtr *bool) PublicCatalogListing {
+func mergeInheritedQuantityPresets(serviceRules json.RawMessage, catChain []uuid.UUID, byID map[uuid.UUID]*models.ServiceCategory) json.RawMessage {
+	// Strictly use the Admin-configured lot option(s) on the root Main Service.
+	// Any legacy listing-level or subcategory-level quantity_presets are replaced
+	// (or cleared if the Main Service has none configured).
+	var mainPresets []interface{}
+	if len(catChain) > 0 {
+		rootCat := byID[catChain[len(catChain)-1]]
+		if rootCat != nil && len(rootCat.BookingRules) > 0 {
+			var br map[string]interface{}
+			if json.Unmarshal(rootCat.BookingRules, &br) == nil {
+				if raw, ok := br["quantity_presets"].([]interface{}); ok && len(raw) > 0 {
+					mainPresets = raw
+				}
+			}
+		}
+	}
+
+	rules := map[string]interface{}{}
+	if len(serviceRules) > 0 {
+		_ = json.Unmarshal(serviceRules, &rules)
+	}
+	if len(mainPresets) > 0 {
+		rules["quantity_presets"] = mainPresets
+	} else {
+		delete(rules, "quantity_presets")
+	}
+	if len(rules) == 0 {
+		return nil
+	}
+	if merged, err := json.Marshal(rules); err == nil {
+		return merged
+	}
+	return serviceRules
+}
+
+func toPublicCatalogListing(l *models.ProductListing, vCats map[uuid.UUID]*models.VendorCategory, catChain []uuid.UUID, byID map[uuid.UUID]*models.ServiceCategory, distPtr, effRadPtr *float64, withinPtr *bool) PublicCatalogListing {
 	imgs := l.Images
 	if imgs == nil {
 		imgs = []string{}
@@ -552,7 +623,7 @@ func toPublicCatalogListing(l *models.ProductListing, vCats map[uuid.UUID]*model
 		IsOrderable:                orderable,
 		HasTransportation:          l.HasTransportation,
 		TransportationFee:          l.TransportationFee,
-		ServiceRules:               l.ServiceRules,
+		ServiceRules:               mergeInheritedQuantityPresets(l.ServiceRules, catChain, byID),
 		Images:                     imgs,
 		IsAvailable:                orderable,
 		DistanceKM:                 distPtr,
@@ -651,27 +722,64 @@ func (s *serviceMgmt) loadApprovedCatalogData(ctx context.Context) (
 	map[uuid.UUID][]uuid.UUID,
 	error,
 ) {
-	cats, err := s.store.Admin().ListCategories(ctx)
-	if err != nil {
-		return nil, nil, nil, nil, nil, err
+	if s.catalogCacheTTL > 0 {
+		s.catalogMu.RLock()
+		snap := s.catalogCache
+		s.catalogMu.RUnlock()
+		if snap != nil && time.Now().Before(snap.expiresAt) {
+			return snap.cats, snap.byID, snap.approvedVendors, snap.eligibleListings, snap.ancestors, nil
+		}
 	}
+
+	var (
+		cats        []*models.ServiceCategory
+		catsErr     error
+		regs        []*models.GlobalVendorRegistration
+		regsErr     error
+		rawListings []*models.ProductListing
+		listingsErr error
+		apps        []*models.VendorApplication
+		appsErr     error
+		wg          sync.WaitGroup
+	)
+
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		cats, catsErr = s.store.Admin().ListCategories(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		regs, _, regsErr = s.store.Admin().ListGlobalVendorRegistrations(ctx, "approved", 1000, 0)
+	}()
+	go func() {
+		defer wg.Done()
+		rawListings, _, listingsErr = s.store.Admin().ListListings(ctx, "approved", 1000, 0)
+	}()
+	go func() {
+		defer wg.Done()
+		apps, _, appsErr = s.store.Admin().ListVendorApplications(ctx, "", 2000, 0)
+	}()
+	wg.Wait()
+
+	if catsErr != nil {
+		return nil, nil, nil, nil, nil, catsErr
+	}
+	if regsErr != nil {
+		return nil, nil, nil, nil, nil, regsErr
+	}
+	if listingsErr != nil {
+		return nil, nil, nil, nil, nil, listingsErr
+	}
+
 	byID := buildCategoryMap(cats)
 	activeCats, ancestors := buildCategoryAncestors(cats)
 
-	regs, _, err := s.store.Admin().ListGlobalVendorRegistrations(ctx, "approved", 1000, 0)
-	if err != nil {
-		return nil, nil, nil, nil, nil, err
-	}
 	approvedVendors := make(map[uuid.UUID]*models.GlobalVendorRegistration, len(regs))
 	for _, r := range regs {
 		if r != nil && strings.EqualFold(r.Status, "approved") {
 			approvedVendors[r.UserID] = r
 		}
-	}
-
-	rawListings, _, err := s.store.Admin().ListListings(ctx, "approved", 1000, 0)
-	if err != nil {
-		return nil, nil, nil, nil, nil, err
 	}
 
 	// Fallback for in-memory stores where ListGlobalVendorRegistrations is empty.
@@ -690,7 +798,7 @@ func (s *serviceMgmt) loadApprovedCatalogData(ctx context.Context) (
 
 	// Optional dual-gate lookup when vendor_applications exist for the store
 	vendorAppsByKey := make(map[string]string)
-	if apps, _, appErr := s.store.Admin().ListVendorApplications(ctx, "", 2000, 0); appErr == nil && len(apps) > 0 {
+	if appsErr == nil && len(apps) > 0 {
 		for _, a := range apps {
 			if a != nil && a.CategoryID != nil {
 				key := a.UserID.String() + "|" + a.CategoryID.String()
@@ -724,11 +832,24 @@ func (s *serviceMgmt) loadApprovedCatalogData(ctx context.Context) (
 		eligibleListings = append(eligibleListings, l)
 	}
 
+	if s.catalogCacheTTL > 0 {
+		s.catalogMu.Lock()
+		s.catalogCache = &approvedCatalogSnapshot{
+			cats:             cats,
+			byID:             byID,
+			approvedVendors:  approvedVendors,
+			eligibleListings: eligibleListings,
+			ancestors:        ancestors,
+			expiresAt:        time.Now().Add(s.catalogCacheTTL),
+		}
+		s.catalogMu.Unlock()
+	}
+
 	return cats, byID, approvedVendors, eligibleListings, ancestors, nil
 }
 
 func (s *serviceMgmt) ListListingsByCategory(ctx context.Context, categoryID uuid.UUID, lat, lng *float64) ([]PublicCatalogListing, error) {
-	_, _, approvedVendors, eligibleListings, ancestors, err := s.loadApprovedCatalogData(ctx)
+	_, byID, approvedVendors, eligibleListings, ancestors, err := s.loadApprovedCatalogData(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -753,7 +874,7 @@ func (s *serviceMgmt) ListListingsByCategory(ctx context.Context, categoryID uui
 		if !deliverable {
 			continue
 		}
-		result = append(result, toPublicCatalogListing(l, vendorCatsByVendor[l.VendorID], distPtr, effRadPtr, withinPtr))
+		result = append(result, toPublicCatalogListing(l, vendorCatsByVendor[l.VendorID], ancestors[l.CategoryID], byID, distPtr, effRadPtr, withinPtr))
 	}
 	if result == nil {
 		result = []PublicCatalogListing{}
@@ -1025,7 +1146,7 @@ func (s *serviceMgmt) SearchCatalog(ctx context.Context, query string, categoryI
 			continue
 		}
 		if listingMatchesQuery(q, l, chain, byID, vendorCatsByVendor[l.VendorID]) {
-			matchedListings = append(matchedListings, toPublicCatalogListing(l, vendorCatsByVendor[l.VendorID], distPtr, effRadPtr, withinPtr))
+			matchedListings = append(matchedListings, toPublicCatalogListing(l, vendorCatsByVendor[l.VendorID], chain, byID, distPtr, effRadPtr, withinPtr))
 			if len(matchedListings) >= limit {
 				break
 			}
@@ -1090,7 +1211,7 @@ func (s *serviceMgmt) GetVendorCatalogue(ctx context.Context, vendorID uuid.UUID
 		chain := ancestors[l.CategoryID]
 		_, listingRadius := listingAvailabilityAndRadius(l)
 		_, distPtr, effRadPtr, withinPtr := evalVendorDelivery(geo, listingRadius, lat, lng)
-		pub := toPublicCatalogListing(l, vendorCatMap, distPtr, effRadPtr, withinPtr)
+		pub := toPublicCatalogListing(l, vendorCatMap, chain, byID, distPtr, effRadPtr, withinPtr)
 		allVendorListings = append(allVendorListings, pub)
 
 		vcChain, _ := resolveVendorCategoryChain(l.VendorCategoryID, vendorCatMap)
