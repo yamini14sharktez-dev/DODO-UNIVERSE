@@ -244,9 +244,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Custom'));
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
+      if (find.text('Custom').evaluate().isNotEmpty) {
+        await tester.ensureVisible(find.text('Custom'));
+        await tester.tap(find.text('Custom'));
+        await tester.pumpAndSettle();
+      }
 
       await tester.enterText(find.byType(TextField).last, '12');
       await tester.pumpAndSettle();

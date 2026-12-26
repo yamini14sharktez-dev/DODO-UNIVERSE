@@ -934,25 +934,13 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      // Step 2 pre-filled quantity presets from Admin category booking_rules
-      expect(find.text('Customer Lot Sizes (Optional)'), findsOneWidget);
-      expect(find.text('500 piece'), findsOneWidget);
-      expect(find.text('1000 piece'), findsOneWidget);
-      expect(find.text('2000 piece'), findsOneWidget);
+      // Step 2 inherits Admin quantity_presets automatically (not vendor-editable)
+      expect(find.text('Customer Lot Sizes (Optional)'), findsNothing);
       // Verify duplicate availability switch is fixed (only 1 switch rendered)
       expect(find.text('Available for Customers to Order'), findsOneWidget);
 
       await tester.enterText(
           find.widgetWithText(TextField, 'Price (₹) *'), '12');
-      // Remove 2000 piece lot and add 5000 via Add Lot builder
-      await tester.tap(find.byTooltip('Remove lot 2000'));
-      await tester.pumpAndSettle();
-      expect(find.text('2000 piece'), findsNothing);
-      await tester.enterText(
-          find.widgetWithText(TextField, 'Add Lot Size (piece)'), '5000');
-      await tester.tap(find.text('Add Lot'));
-      await tester.pumpAndSettle();
-      expect(find.text('5000 piece'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
@@ -993,7 +981,7 @@ void main() {
           '9x4x3 inch • Grade A');
       expect(createdPayload!['service_rules']['dispatch_time'], '1-2 days');
       expect(createdPayload!['service_rules']['quantity_presets'],
-          [500, 1000, 5000]);
+          [500, 1000, 2000]);
       expect(savedComps, hasLength(2));
       expect(savedComps![0]['pricing_config']['per_km_rate'], 25.0);
       expect(savedComps![0]['pricing_config']['unit_rate'], 0.0);

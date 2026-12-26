@@ -245,7 +245,9 @@ void main() {
       expect(find.widgetWithText(ElevatedButton, 'Verify Address'),
           findsOneWidget);
 
-      // Switch to All Offerings (2) -> displays other category items from same business.
+      // Open Filter and switch to All Offerings (2) -> displays other category items from same business.
+      await tester.tap(find.textContaining('Filter'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('All Offerings (2)'));
       await tester.pumpAndSettle();
       expect(find.text('Premium Clay Bricks'), findsOneWidget);
@@ -588,12 +590,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Breadcrumb & nested subcategory chip visible on compact 360px mobile
-      expect(find.text('Construction Materials'), findsOneWidget);
-      expect(find.text('Red Clay Bricks'), findsOneWidget);
+      // Vendors render cleanly on compact 360px mobile; subcategories live under Filter
+      expect(find.textContaining('Filter'), findsOneWidget);
       expect(find.text('Yamini Traders'), findsOneWidget);
       expect(find.text('ABC Blocks'), findsOneWidget);
       expect(find.text('Open Store'), findsNWidgets(2));
+
+      // Open Filter sheet -> nested subcategories are available inside Filter
+      await tester.tap(find.textContaining('Filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Construction Materials'), findsOneWidget);
+      expect(find.text('Red Clay Bricks'), findsOneWidget);
 
       // Tap nested child subcategory -> narrows vendors via backend query
       await tester.tap(find.text('Red Clay Bricks'));

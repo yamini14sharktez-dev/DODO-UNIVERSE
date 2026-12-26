@@ -162,45 +162,98 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     final ref = (n.referenceType ?? '').toLowerCase();
     final type = n.notificationType.toLowerCase();
     final title = n.title.toLowerCase();
+    final msg = n.message.toLowerCase();
+    final all = '$ref $type $title $msg';
 
+    // 1. Issues & Disputes (highest priority so problems stand out)
+    if (ref.contains('dispute') ||
+        ref.contains('report') ||
+        ref.contains('incident') ||
+        ref.contains('issue') ||
+        type.contains('dispute') ||
+        type.contains('report') ||
+        type.contains('incident') ||
+        type.contains('issue') ||
+        type.contains('complaint') ||
+        title.contains('dispute') ||
+        title.contains('incident') ||
+        title.contains('issue') ||
+        title.contains('complaint') ||
+        title.contains('report') ||
+        title.contains('suspended') ||
+        title.contains('failed')) {
+      return 'issues';
+    }
+
+    // 2. Payments & Payouts
+    if (ref.contains('payment') ||
+        ref.contains('payout') ||
+        ref.contains('escrow') ||
+        ref.contains('wallet') ||
+        ref.contains('refund') ||
+        ref.contains('commission') ||
+        type.contains('payment') ||
+        type.contains('payout') ||
+        type.contains('escrow') ||
+        type.contains('wallet') ||
+        type.contains('refund') ||
+        title.contains('payment') ||
+        title.contains('payout') ||
+        title.contains('escrow') ||
+        title.contains('wallet') ||
+        title.contains('refund') ||
+        title.contains('commission')) {
+      return 'payment';
+    }
+
+    // 3. Orders & Bookings
     if (ref.contains('order') ||
         ref.contains('booking') ||
+        ref.contains('quotation') ||
+        ref.contains('rfq') ||
         type.contains('order') ||
         type.contains('booking') ||
+        type.contains('quotation') ||
         title.contains('order') ||
-        title.contains('booking')) {
+        title.contains('booking') ||
+        title.contains('quotation')) {
       return 'orders';
     }
-    if (ref.contains('application') ||
-        type.contains('application') ||
-        title.contains('registration') ||
-        title.contains('service application') ||
-        title.contains('qualification') ||
-        title.contains('vendor')) {
-      return 'vendor';
-    }
-    if (ref.contains('listing') ||
+
+    // 4. Vendors (onboarding, applications, listings, price changes, categories)
+    if (ref.contains('vendor') ||
+        ref.contains('application') ||
+        ref.contains('listing') ||
         ref.contains('price') ||
         ref.contains('category') ||
+        type.contains('vendor') ||
+        type.contains('application') ||
         type.contains('listing') ||
         type.contains('price') ||
         type.contains('category') ||
+        title.contains('vendor') ||
+        title.contains('registration') ||
+        title.contains('service application') ||
+        title.contains('qualification') ||
         title.contains('listing') ||
         title.contains('price') ||
-        title.contains('category suggestion')) {
-      return 'catalog';
+        title.contains('category')) {
+      return 'vendor';
     }
-    if (ref.contains('dispute') ||
-        ref.contains('payment') ||
-        ref.contains('escrow') ||
-        type.contains('dispute') ||
-        type.contains('payment') ||
-        type.contains('escrow') ||
-        title.contains('dispute') ||
-        title.contains('escrow') ||
-        title.contains('payment')) {
-      return 'finance';
+
+    // 5. Users / Customers
+    if (ref.contains('user') ||
+        ref.contains('customer') ||
+        ref.contains('profile') ||
+        ref.contains('review') ||
+        type.contains('user') ||
+        type.contains('customer') ||
+        type.contains('review') ||
+        all.contains('customer') ||
+        all.contains('user account')) {
+      return 'user';
     }
+
     return 'system';
   }
 
@@ -208,27 +261,12 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     if (_filterType == 'unread') {
       return _notifications.where((n) => !n.isRead).toList();
     }
-    if (_filterType == 'orders') {
-      return _notifications
-          .where((n) => _categorizeNotification(n) == 'orders')
-          .toList();
+    if (_filterType == 'all') {
+      return _notifications;
     }
-    if (_filterType == 'vendor') {
-      return _notifications
-          .where((n) => _categorizeNotification(n) == 'vendor')
-          .toList();
-    }
-    if (_filterType == 'catalog') {
-      return _notifications
-          .where((n) => _categorizeNotification(n) == 'catalog')
-          .toList();
-    }
-    if (_filterType == 'finance') {
-      return _notifications
-          .where((n) => _categorizeNotification(n) == 'finance')
-          .toList();
-    }
-    return _notifications;
+    return _notifications
+        .where((n) => _categorizeNotification(n) == _filterType)
+        .toList();
   }
 
   @override
@@ -334,17 +372,20 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   Widget _buildSystemAlertsTab() {
     final filtered = _filteredNotifications;
     final unreadCount = _notifications.where((n) => !n.isRead).length;
-    final ordersCount = _notifications
-        .where((n) => _categorizeNotification(n) == 'orders')
-        .length;
     final vendorCount = _notifications
         .where((n) => _categorizeNotification(n) == 'vendor')
         .length;
-    final catalogCount = _notifications
-        .where((n) => _categorizeNotification(n) == 'catalog')
+    final userCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'user')
         .length;
-    final financeCount = _notifications
-        .where((n) => _categorizeNotification(n) == 'finance')
+    final ordersCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'orders')
+        .length;
+    final paymentCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'payment')
+        .length;
+    final issuesCount = _notifications
+        .where((n) => _categorizeNotification(n) == 'issues')
         .length;
 
     return Column(
@@ -354,12 +395,13 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           spacing: 8,
           runSpacing: 8,
           children: [
-            _filterChip('All Alerts (${_notifications.length})', 'all'),
+            _filterChip('All (${_notifications.length})', 'all'),
             _filterChip('Unread ($unreadCount)', 'unread'),
-            _filterChip('📦 Orders & Bookings ($ordersCount)', 'orders'),
-            _filterChip('👤 Vendor Onboarding ($vendorCount)', 'vendor'),
-            _filterChip('🏷️ Catalog & Listings ($catalogCount)', 'catalog'),
-            _filterChip('⚠️ Finance & Disputes ($financeCount)', 'finance'),
+            _filterChip('Vendors ($vendorCount)', 'vendor'),
+            _filterChip('Users ($userCount)', 'user'),
+            _filterChip('Orders ($ordersCount)', 'orders'),
+            _filterChip('Payments ($paymentCount)', 'payment'),
+            _filterChip('Issues ($issuesCount)', 'issues'),
           ],
         ),
         const SizedBox(height: 16),
@@ -390,9 +432,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                         ? const Padding(
                             padding: EdgeInsets.symmetric(vertical: 48),
                             child: EmptyStateView(
-                              title: 'No alerts matching filter',
+                              title: 'No notifications in this category',
                               message:
-                                  'System alerts and operational notifications will appear here.',
+                                  'Alerts for vendors, users, orders, payments, and issues will appear here.',
                               icon: Icons.notifications_none_outlined,
                             ),
                           )
@@ -408,43 +450,62 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                               IconData icon = Icons.notifications_outlined;
                               Color iconColor = AdminTheme.info;
                               Color avatarBg = AdminTheme.infoBg;
-                              String categoryLabel = 'SYSTEM ALERT';
+                              String categoryLabel = 'SYSTEM';
                               Color categoryBg = AdminTheme.surfaceAlt;
                               Color categoryFg = AdminTheme.textSecondary;
                               AdminModule? targetModule;
 
-                              if (category == 'orders') {
+                              if (category == 'vendor') {
+                                final ref =
+                                    (item.referenceType ?? '').toLowerCase();
+                                final title = item.title.toLowerCase();
+                                final isListing = ref.contains('listing') ||
+                                    ref.contains('price') ||
+                                    title.contains('listing') ||
+                                    title.contains('price');
+                                icon = isListing
+                                    ? Icons.inventory_2_outlined
+                                    : Icons.storefront_outlined;
+                                iconColor = AdminTheme.info;
+                                avatarBg = AdminTheme.infoBg;
+                                categoryLabel = 'VENDOR';
+                                categoryBg = AdminTheme.infoBg;
+                                categoryFg = AdminTheme.info;
+                                targetModule = isListing
+                                    ? AdminModule.listings
+                                    : AdminModule.vendorApplications;
+                              } else if (category == 'user') {
+                                icon = Icons.person_outline_rounded;
+                                iconColor = AdminTheme.pine700;
+                                avatarBg = AdminTheme.pine50;
+                                categoryLabel = 'USER';
+                                categoryBg = AdminTheme.pine50;
+                                categoryFg = AdminTheme.pine700;
+                                targetModule = AdminModule.people;
+                              } else if (category == 'orders') {
                                 icon = Icons.receipt_long_outlined;
                                 iconColor = AdminTheme.teal;
                                 avatarBg = AdminTheme.tealBg;
-                                categoryLabel = 'ORDER / BOOKING';
+                                categoryLabel = 'ORDER';
                                 categoryBg = AdminTheme.tealBg;
                                 categoryFg = AdminTheme.teal;
                                 targetModule = AdminModule.orders;
-                              } else if (category == 'vendor') {
-                                icon = Icons.badge_outlined;
-                                iconColor = AdminTheme.info;
-                                avatarBg = AdminTheme.infoBg;
-                                categoryLabel = 'VENDOR ONBOARDING';
-                                categoryBg = AdminTheme.infoBg;
-                                categoryFg = AdminTheme.info;
-                                targetModule = AdminModule.vendorApplications;
-                              } else if (category == 'catalog') {
-                                icon = Icons.inventory_2_outlined;
-                                iconColor = AdminTheme.warning;
-                                avatarBg = AdminTheme.warningBg;
-                                categoryLabel = 'CATALOG & LISTING';
-                                categoryBg = AdminTheme.warningBg;
-                                categoryFg = AdminTheme.warning;
-                                targetModule = AdminModule.listings;
-                              } else if (category == 'finance') {
+                              } else if (category == 'payment') {
                                 icon = Icons.account_balance_wallet_outlined;
+                                iconColor = AdminTheme.success;
+                                avatarBg = AdminTheme.successBg;
+                                categoryLabel = 'PAYMENT';
+                                categoryBg = AdminTheme.successBg;
+                                categoryFg = AdminTheme.success;
+                                targetModule = AdminModule.paymentsCommission;
+                              } else if (category == 'issues') {
+                                icon = Icons.report_problem_outlined;
                                 iconColor = AdminTheme.error;
                                 avatarBg = AdminTheme.errorBg;
-                                categoryLabel = 'FINANCE & ESCROW';
+                                categoryLabel = 'ISSUE';
                                 categoryBg = AdminTheme.errorBg;
                                 categoryFg = AdminTheme.error;
-                                targetModule = AdminModule.paymentsCommission;
+                                targetModule = AdminModule.orders;
                               }
 
                               return Container(
@@ -605,36 +666,51 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                   ),
                 ),
                 const SizedBox(height: 16),
-                Row(
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text('Target Audience: ',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(width: 12),
-                    DropdownButton<String>(
-                      value: _targetAudience,
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'all', child: Text('All Registered Users')),
-                        DropdownMenuItem(
-                            value: 'customers', child: Text('Customers Only')),
-                        DropdownMenuItem(
-                            value: 'vendors',
-                            child: Text('Active Vendors Only')),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Target Audience: ',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13)),
+                        const SizedBox(width: 8),
+                        DropdownButton<String>(
+                          value: _targetAudience,
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'all',
+                                child: Text('All Registered Users')),
+                            DropdownMenuItem(
+                                value: 'customers',
+                                child: Text('Customers Only')),
+                            DropdownMenuItem(
+                                value: 'vendors',
+                                child: Text('Active Vendors Only')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _targetAudience = val);
+                            }
+                          },
+                        ),
                       ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _targetAudience = val);
-                      },
                     ),
-                    const SizedBox(width: 24),
-                    Checkbox(
-                      value: _isHighPriority,
-                      onChanged: (val) =>
-                          setState(() => _isHighPriority = val ?? false),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: _isHighPriority,
+                          onChanged: (val) =>
+                              setState(() => _isHighPriority = val ?? false),
+                        ),
+                        const Text('High Priority Alert',
+                            style: TextStyle(fontSize: 13)),
+                      ],
                     ),
-                    const Text('High Priority Alert',
-                        style: TextStyle(fontSize: 13)),
-                    const Spacer(),
                     ElevatedButton.icon(
                       onPressed: _isSending ? null : _sendBroadcast,
                       icon: _isSending

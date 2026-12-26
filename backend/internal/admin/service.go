@@ -605,88 +605,10 @@ func (s *adminService) ApproveVendorApplication(ctx context.Context, id uuid.UUI
 				}
 			}
 
-			// Also process selected_subcategories if any were not included in customized_listings
-			if subCatsRaw, ok := sData["selected_subcategories"].([]interface{}); ok {
-				existingListings, lerr = txStore.Vendor().ListVendorListings(ctx, app.UserID)
-				if lerr != nil {
-					return fmt.Errorf("failed to refresh vendor listings for %s: %w", app.UserID, lerr)
-				}
-				for _, subRaw := range subCatsRaw {
-					subIDStr, _ := subRaw.(string)
-					subID, perr := uuid.Parse(subIDStr)
-					if perr != nil {
-						continue
-					}
-					alreadyExists := false
-					for _, el := range existingListings {
-						if el.CategoryID == subID {
-							alreadyExists = true
-							if uerr := txStore.Admin().UpdateListingApproval(ctx, el.ID, "approved"); uerr != nil {
-								return fmt.Errorf("failed to approve listing %s: %w", el.ID, uerr)
-							}
-							if uerr := txStore.Admin().UpdateListingActiveStatus(ctx, el.ID, true); uerr != nil {
-								return fmt.Errorf("failed to activate listing %s: %w", el.ID, uerr)
-							}
-							break
-						}
-					}
-					if alreadyExists {
-						continue
-					}
-					c, exists := catMap[subID]
-					if !exists {
-						continue
-					}
-					title := c.Name
-					listingType := "direct_order"
-					if c.CategoryType == "bookable_service" || c.CategoryType == "appointment_booking" {
-						listingType = "appointment_booking"
-					} else if c.CategoryType == "direct_enquiry" {
-						listingType = "direct_enquiry"
-					}
-
-					var rules map[string]interface{}
-					if len(c.BookingRules) > 0 {
-						_ = json.Unmarshal(c.BookingRules, &rules)
-					}
-					regP := toF64(rules["price"])
-					if regP == 0 {
-						regP = toF64(rules["regular_price"])
-					}
-					unit, _ := rules["pricing_unit"].(string)
-					if unit == "" {
-						unit = "piece"
-					}
-					moq := toF64(rules["min_order_quantity"])
-					if moq <= 0 {
-						moq = 1.0
-					}
-					var defaultStock float64 = 9999
-					listing := &models.ProductListing{
-						ID:               uuid.New(),
-						VendorID:         app.UserID,
-						CategoryID:       subID,
-						Title:            title,
-						Description:      c.Description,
-						ListingType:      listingType,
-						UnitPrice:        regP,
-						RegularPrice:     regP,
-						DiscountType:     "none",
-						DiscountValue:    0,
-						FinalPrice:       regP,
-						PricingUnit:      unit,
-						MinOrderQuantity: moq,
-						AvailableStock:   &defaultStock,
-						IsActive:         true,
-						ApprovalStatus:   "approved",
-						CreatedAt:        time.Now().UTC(),
-						UpdatedAt:        time.Now().UTC(),
-					}
-					if cerr := txStore.Vendor().CreateListing(ctx, listing); cerr != nil {
-						return fmt.Errorf("failed to create listing for subcategory %s: %w", subID, cerr)
-					}
-				}
-			}
+			// Note: selected_subcategories only grants vendor qualification/permission
+			// to create listings under those categories. We intentionally do NOT
+			// auto-create placeholder ₹0 / Stock 9999 ProductListing rows here;
+			// vendors must explicitly add real products/services with actual pricing.
 		}
 		return nil
 	})

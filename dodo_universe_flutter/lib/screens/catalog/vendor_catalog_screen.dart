@@ -57,7 +57,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
 
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _vendors = [];
-  Map<String, int> _categoryVendorCounts = {};
   final Set<String> _expandedCategoryIds = {};
   bool _locationVerified = false;
 
@@ -204,14 +203,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
           .whereType<Map<String, dynamic>>()
           .toList();
 
-      final counts = <String, int>{};
-      if (vendorRes['category_vendor_counts'] is Map) {
-        for (final e in (vendorRes['category_vendor_counts'] as Map).entries) {
-          final v = (e.value as num?)?.toInt();
-          if (v != null) counts[e.key.toString()] = v;
-        }
-      }
-
       List<Map<String, dynamic>> cats = _categories;
       if (shouldFetchCats && results.length > 1) {
         cats = (results[1] is List ? results[1] as List : [])
@@ -223,7 +214,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
       setState(() {
         _categories = cats;
         _vendors = vendors;
-        _categoryVendorCounts = counts;
         _locationVerified = vendorRes['location_verified'] == true;
         _hasLoadedOnce = true;
         _loading = false;
@@ -403,7 +393,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
     for (final cat in nodes) {
       final id = cat['id']?.toString() ?? '';
       final name = cat['name']?.toString() ?? 'Category';
-      final count = _categoryVendorCounts[id];
       final checked = _selectedCategoryId == id;
       final children = _childCategoriesOf(id);
       final hasChildren = children.isNotEmpty;
@@ -482,14 +471,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                     ),
                   ),
                 ),
-                if (count != null)
-                  Text(
-                    '$count',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -620,113 +601,6 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
         color: selected ? AppTheme.primaryGreen : AppTheme.borderSubtle,
       ),
       onSelected: (_) => _applyPricePreset(value),
-    );
-  }
-
-  Widget _buildCategoryDrilldownBar() {
-    final trail = _ancestorTrail(_selectedCategoryId);
-    final children = _selectedCategoryId != null
-        ? _childCategoriesOf(_selectedCategoryId)
-        : const <Map<String, dynamic>>[];
-
-    if (trail.length <= 1 && children.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (trail.length > 1) ...[
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  if (_scopedRootId == null) ...[
-                    ActionChip(
-                      label: const Text('All Services'),
-                      onPressed: () => _selectCategory(null),
-                      backgroundColor: AppTheme.surfaceWhite,
-                      side: const BorderSide(color: AppTheme.borderSubtle),
-                      labelStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      child: Icon(Icons.chevron_right_rounded,
-                          size: 16, color: AppTheme.textMuted),
-                    ),
-                  ],
-                  for (var idx = 0; idx < trail.length; idx++) ...[
-                    if (idx > 0)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4),
-                        child: Icon(Icons.chevron_right_rounded,
-                            size: 16, color: AppTheme.textMuted),
-                      ),
-                    ActionChip(
-                      label: Text(trail[idx]['name']?.toString() ?? 'Category'),
-                      onPressed: () => _selectCategory(trail[idx]),
-                      backgroundColor:
-                          trail[idx]['id']?.toString() == _selectedCategoryId
-                              ? AppTheme.black
-                              : AppTheme.surfaceWhite,
-                      side: BorderSide(
-                        color:
-                            trail[idx]['id']?.toString() == _selectedCategoryId
-                                ? AppTheme.black
-                                : AppTheme.borderSubtle,
-                      ),
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color:
-                            trail[idx]['id']?.toString() == _selectedCategoryId
-                                ? AppTheme.white
-                                : AppTheme.textPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (children.isNotEmpty) const SizedBox(height: 10),
-          ],
-          if (children.isNotEmpty)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    ActionChip(
-                      avatar: const Icon(
-                        Icons.subdirectory_arrow_right_rounded,
-                        size: 15,
-                        color: AppTheme.primaryGreenDark,
-                      ),
-                      label: Text(
-                        children[i]['name']?.toString() ?? 'Subcategory',
-                      ),
-                      onPressed: () => _selectCategory(children[i]),
-                      backgroundColor: AppTheme.surfaceWhite,
-                      side: const BorderSide(color: AppTheme.borderSubtle),
-                      labelStyle: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-      ),
     );
   }
 
@@ -952,6 +826,87 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
     );
   }
 
+  void _openFilterSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surfaceWhite,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, modalSetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SingleChildScrollView(
+              child: _buildFilterPanel(
+                modalSetState: modalSetState,
+                closeModalOnSelect: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilterButtonRow() {
+    final hasCustomCategory =
+        _selectedCategoryId != null && _selectedCategoryId != _scopedRootId;
+    final hasPriceFilter = _pricePreset != 'all';
+    final activeCount = (hasCustomCategory ? 1 : 0) + (hasPriceFilter ? 1 : 0);
+
+    return Row(
+      children: [
+        OutlinedButton.icon(
+          icon: const Icon(Icons.filter_list_rounded, size: 16),
+          label: Text(
+            activeCount > 0 ? 'Filter ($activeCount)' : 'Filter',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppTheme.textPrimary,
+            backgroundColor: activeCount > 0
+                ? AppTheme.primaryGreenLight
+                : AppTheme.surfaceWhite,
+            side: BorderSide(
+              color: activeCount > 0
+                  ? AppTheme.primaryGreen
+                  : AppTheme.borderSubtle,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: _openFilterSheet,
+        ),
+        if (hasCustomCategory) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: InputChip(
+              label: Text(
+                _selectedCategoryName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.primaryGreenDark,
+                ),
+              ),
+              backgroundColor: AppTheme.primaryGreenLight,
+              deleteIconColor: AppTheme.primaryGreenDark,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide.none,
+              onDeleted: () => _selectCategory(_scopedRootCategory),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
@@ -978,6 +933,7 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
@@ -1044,45 +1000,16 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                             ),
                           ),
                         ),
-                        const SizedBox(width: 16),
-                      ],
-                      if (!isDesktop) ...[
-                        const SizedBox(width: 6),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.filter_list_rounded, size: 16),
-                          label: const Text('Filter',
-                              style: TextStyle(fontSize: 12)),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 8),
-                          ),
-                          onPressed: () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: AppTheme.surfaceWhite,
-                              builder: (_) => StatefulBuilder(
-                                builder: (ctx, modalSetState) => SafeArea(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: SingleChildScrollView(
-                                      child: _buildFilterPanel(
-                                        modalSetState: modalSetState,
-                                        closeModalOnSelect: true,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
                       ],
                     ],
                   ),
                   if (!showInlineSearch) ...[
                     const SizedBox(height: 10),
                     _buildSearchBar(),
+                  ],
+                  if (!isDesktop) ...[
+                    const SizedBox(height: 10),
+                    _buildFilterButtonRow(),
                   ],
                 ],
               ),
@@ -1127,25 +1054,11 @@ class _VendorCatalogScreenState extends State<VendorCatalogScreen>
                                       ),
                                       const SizedBox(width: 24),
                                       Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            _buildCategoryDrilldownBar(),
-                                            _buildVendorGrid(width),
-                                          ],
-                                        ),
+                                        child: _buildVendorGrid(width),
                                       ),
                                     ],
                                   )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _buildCategoryDrilldownBar(),
-                                      _buildVendorGrid(width),
-                                    ],
-                                  ),
+                                : _buildVendorGrid(width),
                           ),
                         ),
             ),

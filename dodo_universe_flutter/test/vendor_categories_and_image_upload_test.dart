@@ -334,6 +334,8 @@ void main() {
 
     expect(find.text('My Folders'), findsOneWidget);
     expect(find.text('Red Bricks › Standard Bricks'), findsAtLeastNWidgets(1));
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
     expect(find.text('Assign Group'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -369,7 +371,9 @@ void main() {
     expect(find.text('Kiln Fired Unit'), findsOneWidget);
     expect(find.text('Loose Wire Cut Brick'), findsNothing);
 
-    // Clear filter back to All Offerings, then search by vendor subgroup name "Standard"
+    // Open Filter and clear back to All Offerings, then search by vendor subgroup name "Standard"
+    await tester.tap(find.textContaining('Filter'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('All Offerings (2)'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Standard');

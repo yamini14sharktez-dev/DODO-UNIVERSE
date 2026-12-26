@@ -5114,91 +5114,68 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                           ),
                       ],
                     ),
-                    const SizedBox(height: 5),
-
-                    // Compact Type, Category & Vendor Group Pills
-                    Wrap(
-                      spacing: 5,
-                      runSpacing: 4,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.backgroundLight,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppTheme.borderSubtle),
-                          ),
-                          child: Text(
-                            typeLabel,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        ),
-                        if (catName.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppTheme.backgroundLight,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              catName,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                                color: AppTheme.textSecondary,
+                    if (vendorGroupPath.isNotEmpty ||
+                        (catName.isNotEmpty &&
+                            catName.toLowerCase() !=
+                                (item['title']?.toString().trim() ?? '')
+                                    .toLowerCase())) ...[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: [
+                          if (catName.isNotEmpty &&
+                              catName.toLowerCase() !=
+                                  (item['title']?.toString().trim() ?? '')
+                                      .toLowerCase())
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.backgroundLight,
+                                borderRadius: BorderRadius.circular(4),
                               ),
-                            ),
-                          ),
-                        if (vendorGroupPath.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryGreenLight,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: AppTheme.black,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.account_tree_outlined,
-                                  size: 10,
-                                  color: AppTheme.primaryGreenDark,
+                              child: Text(
+                                catName,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.textSecondary,
                                 ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  vendorGroupPath,
-                                  style: const TextStyle(
-                                    fontSize: 10,
+                              ),
+                            ),
+                          if (vendorGroupPath.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryGreenLight,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: AppTheme.black,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.account_tree_outlined,
+                                    size: 10,
                                     color: AppTheme.primaryGreenDark,
-                                    fontWeight: FontWeight.w600,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    vendorGroupPath,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: AppTheme.primaryGreenDark,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-
-                    if (desc.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        desc,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.textSecondary,
-                        ),
+                        ],
                       ),
                     ],
                   ],
@@ -5277,14 +5254,14 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
             ),
           ],
 
-          // Compact Action Bar
+          // Compact Action Bar (primary actions visible, secondary actions in More menu)
           const Divider(height: 14, color: AppTheme.borderSubtle),
           Row(
             children: [
               Expanded(
                 child: Wrap(
-                  spacing: 4,
-                  runSpacing: 2,
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
                     if (approval == 'draft' ||
                         approval == 'rejected' ||
@@ -5305,95 +5282,176 @@ class _VendorListingsScreenState extends State<VendorListingsScreen>
                       color: AppTheme.infoBlue,
                       onPressed: () => _showDirectEditListingDialog(item),
                     ),
-                    if (!isEnquiry) ...[
+                    if (!isEnquiry)
                       compactAction(
                         icon: Icons.inventory_2_outlined,
                         label: 'Stock',
                         color: AppTheme.primaryGreenDark,
                         onPressed: () => _showQuickStockDialog(item),
                       ),
-                      compactAction(
-                        icon: Icons.history_rounded,
-                        label: 'Ledger',
-                        color: AppTheme.textSecondary,
-                        onPressed: () => _showStockLedgerSheet(item),
-                      ),
-                    ],
-                    compactAction(
-                      icon: Icons.photo_library_outlined,
-                      label: 'Images',
-                      color: AppTheme.tealAccent,
-                      onPressed: () => _showManageListingImagesDialog(item),
-                    ),
-                    compactAction(
-                      icon: Icons.account_tree_outlined,
-                      label: 'Assign Group',
-                      color: AppTheme.purpleAccent,
-                      onPressed: () => _showAssignVendorCategoryDialog(item),
-                    ),
                     compactAction(
                       icon: Icons.currency_rupee_rounded,
                       label: 'Price',
                       color: AppTheme.successGreen,
                       onPressed: () => _showPriceUpdateDialog(item),
                     ),
-                    if (isBookableOrHybrid)
-                      compactAction(
-                        icon: Icons.extension_outlined,
-                        label: 'Components',
-                        color: AppTheme.infoBlue,
-                        onPressed: () async {
-                          final catId = item['category_id']?.toString() ??
-                              (widget.service?['id']?.toString() ?? '');
-                          final saved = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => ListingComponentEditorDialog(
-                              listing: item,
-                              serviceId: catId,
-                            ),
-                          );
-                          if (saved == true && mounted) {
-                            await _loadData(silent: true);
-                            DataSyncService.instance.invalidate(const [
-                              SyncTopic.vendorListings,
-                              SyncTopic.vendorOverview,
-                              SyncTopic.catalog,
-                            ]);
-                          }
-                        },
-                      ),
-                    if (widget.service != null)
-                      compactAction(
-                        icon: Icons.description_outlined,
-                        label: 'Form',
-                        color: AppTheme.textSecondary,
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => DynamicFormScreen(
-                                service: widget.service!,
-                                existingApplication: widget.application,
-                                onSubmitted: _loadData,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Delete',
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.all(4),
-                constraints: const BoxConstraints(),
+              PopupMenuButton<String>(
+                tooltip: 'More actions',
+                padding: EdgeInsets.zero,
                 icon: const Icon(
-                  Icons.delete_outline_rounded,
+                  Icons.more_vert_rounded,
                   size: 18,
-                  color: AppTheme.errorRed,
+                  color: AppTheme.textSecondary,
                 ),
-                onPressed: () => _confirmDeleteListing(item),
+                onSelected: (action) async {
+                  switch (action) {
+                    case 'ledger':
+                      _showStockLedgerSheet(item);
+                      break;
+                    case 'images':
+                      _showManageListingImagesDialog(item);
+                      break;
+                    case 'assign_group':
+                      _showAssignVendorCategoryDialog(item);
+                      break;
+                    case 'components':
+                      final catId = item['category_id']?.toString() ??
+                          (widget.service?['id']?.toString() ?? '');
+                      final saved = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => ListingComponentEditorDialog(
+                          listing: item,
+                          serviceId: catId,
+                        ),
+                      );
+                      if (saved == true && mounted) {
+                        await _loadData(silent: true);
+                        DataSyncService.instance.invalidate(const [
+                          SyncTopic.vendorListings,
+                          SyncTopic.vendorOverview,
+                          SyncTopic.catalog,
+                        ]);
+                      }
+                      break;
+                    case 'form':
+                      if (widget.service != null) {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DynamicFormScreen(
+                              service: widget.service!,
+                              existingApplication: widget.application,
+                              onSubmitted: _loadData,
+                            ),
+                          ),
+                        );
+                      }
+                      break;
+                    case 'delete':
+                      _confirmDeleteListing(item);
+                      break;
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (!isEnquiry)
+                    const PopupMenuItem(
+                      value: 'ledger',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.history_rounded,
+                              size: 16, color: AppTheme.textSecondary),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text('Stock History',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'images',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.photo_library_outlined,
+                            size: 16, color: AppTheme.tealAccent),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text('Manage Images',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'assign_group',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.account_tree_outlined,
+                            size: 16, color: AppTheme.purpleAccent),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text('Assign Group',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isBookableOrHybrid)
+                    const PopupMenuItem(
+                      value: 'components',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.extension_outlined,
+                              size: 16, color: AppTheme.infoBlue),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text('Service Components',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (widget.service != null)
+                    const PopupMenuItem(
+                      value: 'form',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.description_outlined,
+                              size: 16, color: AppTheme.textSecondary),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text('Verification Form',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.delete_outline_rounded,
+                            size: 16, color: AppTheme.errorRed),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text('Delete',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: AppTheme.errorRed)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

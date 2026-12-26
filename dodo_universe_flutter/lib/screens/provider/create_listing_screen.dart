@@ -64,7 +64,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   final _moqCtrl = TextEditingController(text: '1');
   final _maxOrderQtyCtrl = TextEditingController();
   final _quantityPresetsCtrl = TextEditingController();
-  final _customLotInputCtrl = TextEditingController();
   final _stockCtrl = TextEditingController();
   final _lowStockThresholdCtrl = TextEditingController();
   final _quantityStepCtrl = TextEditingController(text: '1');
@@ -181,7 +180,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     _moqCtrl.dispose();
     _maxOrderQtyCtrl.dispose();
     _quantityPresetsCtrl.dispose();
-    _customLotInputCtrl.dispose();
     _stockCtrl.dispose();
     _lowStockThresholdCtrl.dispose();
     _quantityStepCtrl.dispose();
@@ -1860,211 +1858,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     );
   }
 
-  List<int> _parsedLotPresets() {
-    final seen = <int>{};
-    final result = <int>[];
-    for (final part in _quantityPresetsCtrl.text.split(',')) {
-      final parsed = num.tryParse(part.trim())?.toInt();
-      if (parsed != null && parsed > 0 && seen.add(parsed)) {
-        result.add(parsed);
-      }
-    }
-    return result;
-  }
-
-  void _setLotPresets(List<int> nextLots) {
-    final sorted = nextLots.where((n) => n > 0).toSet().toList()..sort();
-    setState(() {
-      _quantityPresetsCtrl.text = sorted.join(', ');
-    });
-  }
-
-  void _addCustomLotFromInput() {
-    final parsed = num.tryParse(_customLotInputCtrl.text.trim())?.toInt();
-    if (parsed == null || parsed <= 0) return;
-    final next = _parsedLotPresets();
-    if (!next.contains(parsed)) {
-      next.add(parsed);
-    }
-    _customLotInputCtrl.clear();
-    _setLotPresets(next);
-  }
-
-  /// Interactive lot size builder so vendors can toggle or add customer lot
-  /// presets cleanly without typing comma-separated numbers.
-  Widget _buildVendorLotBuilder(String unitLabel) {
-    final lots = _parsedLotPresets();
-    const commonLots = [100, 250, 500, 1000, 2000, 5000];
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceMuted,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Customer Lot Sizes (Optional)',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Customers pick one of these radio options (+ Custom) when ordering',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.white,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: Text(
-                  lots.isEmpty
-                      ? 'Optional'
-                      : '${lots.length} ${lots.length == 1 ? 'lot' : 'lots'}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.primaryGreenDark,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (lots.isNotEmpty) ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: lots.map((qty) {
-                return InputChip(
-                  label: Text('$qty $unitLabel'),
-                  backgroundColor: AppTheme.white,
-                  side: const BorderSide(color: AppTheme.primaryGreen),
-                  labelStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.primaryGreenDark,
-                  ),
-                  deleteIcon: const Icon(Icons.close, size: 15),
-                  deleteIconColor: AppTheme.textSecondary,
-                  deleteButtonTooltipMessage: 'Remove lot $qty',
-                  onDeleted: () {
-                    final updated = lots.where((v) => v != qty).toList();
-                    _setLotPresets(updated);
-                  },
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _customLotInputCtrl,
-                  keyboardType: TextInputType.number,
-                  onSubmitted: (_) => _addCustomLotFromInput(),
-                  decoration: _modernDecoration(
-                    labelText: 'Add Lot Size ($unitLabel)',
-                    hintText: 'e.g. 1500',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.black,
-                    foregroundColor: AppTheme.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: _addCustomLotFromInput,
-                  icon: const Icon(Icons.add, size: 17),
-                  label: const Text('Add Lot',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text(
-                'Quick pick:',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-              ...commonLots.map((preset) {
-                final active = lots.contains(preset);
-                return FilterChip(
-                  label: Text('+ $preset'),
-                  selected: active,
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: AppTheme.white,
-                  selectedColor: AppTheme.successBg,
-                  checkmarkColor: AppTheme.primaryGreenDark,
-                  side: BorderSide(
-                    color:
-                        active ? AppTheme.primaryGreen : AppTheme.borderSubtle,
-                  ),
-                  labelStyle: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: active
-                        ? AppTheme.primaryGreenDark
-                        : AppTheme.textPrimary,
-                  ),
-                  onSelected: (sel) {
-                    final next = List<int>.from(lots);
-                    if (sel) {
-                      if (!next.contains(preset)) next.add(preset);
-                    } else {
-                      next.remove(preset);
-                    }
-                    _setLotPresets(next);
-                  },
-                );
-              }),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildStep2ServiceDetails() {
     final availabilityLabel = switch (_selectedListingType) {
       'appointment_booking' => 'Available for Customers to Book',
@@ -2241,8 +2034,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          _buildVendorLotBuilder(unitLabel),
         ] else if (_selectedListingType == 'appointment_booking') ...[
           ResponsiveRowColumn(
             spacing: 12,
