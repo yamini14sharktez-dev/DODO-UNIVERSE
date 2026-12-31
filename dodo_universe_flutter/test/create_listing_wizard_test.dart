@@ -180,7 +180,28 @@ void main() {
         );
       }
       if (request.url.path.contains('/api/v1/vendor/listings/') &&
+          request.url.path.endsWith('/variations') &&
+          request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'items': []},
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/variations') && request.method == 'PUT') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'items': []},
+          }),
+          200,
+        );
+      }
+      if (request.url.path.contains('/api/v1/vendor/listings/') &&
           !request.url.path.endsWith('/components') &&
+          !request.url.path.endsWith('/variations') &&
           (request.method == 'PUT' || request.method == 'PATCH')) {
         final segments = request.url.pathSegments;
         final listingId = segments.last;
@@ -290,23 +311,19 @@ void main() {
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Delivery & Extra Services'), findsOneWidget);
+      expect(find.text('Bundled Add-on Services'), findsOneWidget);
       expect(find.text('Transportation & Freight'), findsWidgets);
-      expect(find.text('Included in Price'), findsOneWidget);
-      expect(find.text('Extra Charge'), findsOneWidget);
-      expect(find.text('Not Available'), findsWidgets);
-      expect(find.text('Customer Arranges'), findsNothing);
       // Internal Dynamic Fields Shown to Customer must be hidden from vendor view
       expect(find.textContaining('Dynamic Fields Shown to Customer'),
           findsNothing);
       expect(find.text('Driver Name *'), findsNothing);
 
-      // Select Included in Price
-      await tester.tap(find.text('Included in Price'));
+      // Toggle ON to include in base price
+      await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
       expect(
         find.text(
-            'Included in the item\'s base price. Customer pays ₹0 extra.'),
+            'Included in your base listing price (₹0 extra for customer)'),
         findsOneWidget,
       );
 
@@ -375,21 +392,21 @@ void main() {
       await tester.enterText(
           find.widgetWithText(TextField, 'Service Price (₹) *'), '999');
 
-      // Step 3: Delivery & Extras -> Extra Charge
+      // Step 3: Bundled Add-on Services -> Toggle Included in Base Price
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Extra Charge'));
+      await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
-      await tester.enterText(
-          find.widgetWithText(TextField, 'Extra Charge (₹)'), '250');
-      await tester.pump();
 
       // Step 4: Review & Submit
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('Transportation & Freight (+₹250)'), findsOneWidget);
+      expect(
+        find.text('Transportation & Freight (Included in Price)'),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(find.text('Submit for Approval'));
       await tester.tap(find.text('Submit for Approval'));
@@ -400,8 +417,7 @@ void main() {
       expect(lastPayload!['listing_type'], 'appointment_booking');
       expect(lastPayload!['title'], 'Home Cleaning Service');
       expect(lastPayload!['regular_price'], 999.0);
-      expect(savedComponents!.first['offering_mode'], 'OPTIONAL_ADDON');
-      expect(savedComponents!.first['pricing_config']['base_fee'], 250.0);
+      expect(savedComponents!.first['offering_mode'], 'INCLUDED_IN_BASE');
     });
 
     testWidgets('3. Product + Setup flow: submits product_installation type',
@@ -682,11 +698,15 @@ void main() {
           expect(find.widgetWithText(TextField, '3'), findsOneWidget);
         }
 
-        // Advance to Step 3 and verify saved OPTIONAL_ADDON + ₹450 preserved
+        // Advance to Step 3 and verify saved component is enabled in Bundled Add-on Services
         await tester.ensureVisible(find.text('Continue'));
         await tester.tap(find.text('Continue'));
         await tester.pumpAndSettle();
-        expect(find.text('450.0'), findsOneWidget);
+        expect(
+          find.text(
+              'Included in your base listing price (₹0 extra for customer)'),
+          findsOneWidget,
+        );
 
         // Save without altering anything -> all original values preserved
         await tester.ensureVisible(find.text('Save as Draft'));
@@ -946,26 +966,12 @@ void main() {
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      // Step 3 shows Per KM Rate (₹) and Per Unit Rate (₹)
-      final extraChips = find.text('Extra Charge');
-      await tester.ensureVisible(extraChips.first);
-      await tester.tap(extraChips.first);
+      // Step 3 shows simplified Bundled Add-on Services toggles
+      final toggles = find.byType(Switch);
+      expect(toggles, findsNWidgets(2));
+      await tester.ensureVisible(toggles.first);
+      await tester.tap(toggles.first);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(extraChips.last);
-      await tester.tap(extraChips.last);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Per KM Rate (₹)'), findsOneWidget);
-      expect(find.text('Per Unit Rate (₹)'), findsOneWidget);
-      expect(find.text('Base Fee (₹, optional)'), findsWidgets);
-
-      await tester.enterText(
-          find.widgetWithText(TextField, 'Per KM Rate (₹)'), '25');
-      await tester.enterText(
-          find.widgetWithText(TextField, 'Per Unit Rate (₹)'), '0.5');
-      await tester.pump();
-      expect(find.text('+₹25/km'), findsOneWidget);
-      expect(find.text('+₹0.50/unit'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Continue'));
       await tester.tap(find.text('Continue'));
@@ -983,10 +989,8 @@ void main() {
       expect(createdPayload!['service_rules']['quantity_presets'],
           [500, 1000, 2000]);
       expect(savedComps, hasLength(2));
-      expect(savedComps![0]['pricing_config']['per_km_rate'], 25.0);
-      expect(savedComps![0]['pricing_config']['unit_rate'], 0.0);
-      expect(savedComps![1]['pricing_config']['unit_rate'], 0.5);
-      expect(savedComps![1]['pricing_config']['per_km_rate'], 0.0);
+      expect(savedComps![0]['offering_mode'], 'INCLUDED_IN_BASE');
+      expect(savedComps![1]['offering_mode'], 'NOT_OFFERED');
     });
 
     testWidgets(

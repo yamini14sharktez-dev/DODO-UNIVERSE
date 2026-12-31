@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/models.dart';
@@ -35,6 +36,8 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
   String? _error;
   String _savingSection = '';
   String _searchQuery = '';
+  final Set<String> _dirtySections = {};
+  Timer? _autoSaveTimer;
 
   List<ServiceCategoryItem> _mainServices = [];
   List<HomeServiceSectionEntry> _ourServices = [];
@@ -44,6 +47,12 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _autoSaveTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadData({bool silent = false}) async {
@@ -77,9 +86,14 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
       final secData = results[1] as HomeServiceSectionsData;
       setState(() {
         _mainServices = roots;
-        _ourServices = List<HomeServiceSectionEntry>.from(secData.ourServices);
-        _popularServices =
-            List<HomeServiceSectionEntry>.from(secData.popularServices);
+        if (!silent || !_dirtySections.contains('our_services')) {
+          _ourServices =
+              List<HomeServiceSectionEntry>.from(secData.ourServices);
+        }
+        if (!silent || !_dirtySections.contains('popular_services')) {
+          _popularServices =
+              List<HomeServiceSectionEntry>.from(secData.popularServices);
+        }
         _error = null;
         _loading = false;
       });
@@ -99,17 +113,31 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
   List<HomeServiceSectionEntry> _listFor(String sectionType) =>
       sectionType == 'our_services' ? _ourServices : _popularServices;
 
-  void _setListFor(String sectionType, List<HomeServiceSectionEntry> items) {
+  void _setListFor(String sectionType, List<HomeServiceSectionEntry> items,
+      {bool markDirty = true}) {
     final normalized = [
       for (int i = 0; i < items.length; i++) items[i].copyWith(displayOrder: i),
     ];
     setState(() {
+      if (markDirty) {
+        _dirtySections.add(sectionType);
+      } else {
+        _dirtySections.remove(sectionType);
+      }
       if (sectionType == 'our_services') {
         _ourServices = normalized;
       } else {
         _popularServices = normalized;
       }
     });
+    if (markDirty) {
+      _autoSaveTimer?.cancel();
+      _autoSaveTimer = Timer(const Duration(milliseconds: 500), () {
+        if (mounted && _dirtySections.contains(sectionType)) {
+          _saveSection(sectionType, silentSuccess: true);
+        }
+      });
+    }
   }
 
   void _addMainService(String sectionType, ServiceCategoryItem cat) {
@@ -152,23 +180,27 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
     _setListFor(sectionType, current);
   }
 
-  Future<void> _saveSection(String sectionType) async {
+  Future<void> _saveSection(String sectionType,
+      {bool silentSuccess = false}) async {
+    _autoSaveTimer?.cancel();
     if (_savingSection.isNotEmpty) return;
     setState(() => _savingSection = sectionType);
     try {
       final saved = await _client.saveHomeServiceSection(
           sectionType, _listFor(sectionType));
       if (!mounted) return;
-      _setListFor(sectionType, saved);
+      _setListFor(sectionType, saved, markDirty: false);
       AdminSyncService.instance.invalidate(const [AdminSyncTopic.homeSections]);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AdminTheme.pine700,
-          content: Text(sectionType == 'our_services'
-              ? 'Our Services configuration saved.'
-              : 'Popular Services configuration saved.'),
-        ),
-      );
+      if (!silentSuccess) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AdminTheme.pine700,
+            content: Text(sectionType == 'our_services'
+                ? 'Our Services configuration saved.'
+                : 'Popular Services configuration saved.'),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -591,28 +623,82 @@ class _HomeSectionsScreenState extends State<HomeSectionsScreen>
   }
 
   Widget _buildSectionTab(String sectionType) {
-    return AdminResponsiveBuilder(
-      mobile: (_, __) => SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _buildConfiguredCard(sectionType),
-            const SizedBox(height: 16),
-            _buildMainServicesBrowser(sectionType),
-          ],
+    final hasUnsaved = _dirtySections.contains(sectionType);
+    final isSaving = _savingSection == sectionType;
+    return Column(
+      children: [
+        Expanded(
+          child: AdminResponsiveBuilder(
+            mobile: (_, __) => SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  _buildConfiguredCard(sectionType),
+                  const SizedBox(height: 16),
+                  _buildMainServicesBrowser(sectionType),
+                ],
+              ),
+            ),
+            desktop: (_, __) => SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 3, child: _buildConfiguredCard(sectionType)),
+                  const SizedBox(width: 20),
+                  Expanded(
+                      flex: 2, child: _buildMainServicesBrowser(sectionType)),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
-      desktop: (_, __) => SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 3, child: _buildConfiguredCard(sectionType)),
-            const SizedBox(width: 20),
-            Expanded(flex: 2, child: _buildMainServicesBrowser(sectionType)),
-          ],
-        ),
-      ),
+        if (hasUnsaved)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            decoration: const BoxDecoration(
+              color: AdminTheme.white,
+              border: Border(top: BorderSide(color: AdminTheme.border)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline,
+                    size: 18, color: AdminTheme.warning),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'You have unsaved order or selection changes.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AdminTheme.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ElevatedButton.icon(
+                  onPressed: isSaving ? null : () => _saveSection(sectionType),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AdminTheme.pine700,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 12),
+                  ),
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save_outlined, size: 17),
+                  label: Text(isSaving ? 'Saving...' : 'Save Changes'),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

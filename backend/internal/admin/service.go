@@ -154,6 +154,7 @@ type Service interface {
 	ListComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error)
 	ListServicesForComponent(ctx context.Context, componentID uuid.UUID) ([]map[string]interface{}, error)
 	MapComponentToService(ctx context.Context, serviceID uuid.UUID, req *models.MapComponentRequest, actor *models.AdminClaims, ip string) error
+	ConfigureServiceAddons(ctx context.Context, mainServiceID uuid.UUID, req *models.ConfigureServiceAddonsRequest, actor *models.AdminClaims, ip string) ([]*models.ServiceComponentMapping, error)
 	RemoveComponentFromService(ctx context.Context, serviceID, componentID uuid.UUID, actor *models.AdminClaims, ip string) error
 	ListRequirementFields(ctx context.Context, componentID uuid.UUID) ([]*models.ComponentRequirementField, error)
 	CreateRequirementField(ctx context.Context, componentID uuid.UUID, req *models.CreateRequirementFieldRequest, actor *models.AdminClaims, ip string) (*models.ComponentRequirementField, error)
@@ -1423,6 +1424,7 @@ func (s *adminService) CreateServiceComponent(ctx context.Context, req *models.C
 		IsActive:         true,
 		RequiresApproval: req.RequiresApproval,
 		SortOrder:        req.SortOrder,
+		LinkedServiceID:  req.LinkedServiceID,
 	}
 
 	if err := s.store.Packages().CreateServiceComponent(ctx, comp); err != nil {
@@ -1454,6 +1456,9 @@ func (s *adminService) UpdateServiceComponent(ctx context.Context, id uuid.UUID,
 	existing.IsActive = req.IsActive
 	existing.RequiresApproval = req.RequiresApproval
 	existing.SortOrder = req.SortOrder
+	if req.LinkedServiceID != nil {
+		existing.LinkedServiceID = req.LinkedServiceID
+	}
 
 	if err := s.store.Packages().UpdateServiceComponent(ctx, existing); err != nil {
 		return nil, err
@@ -1504,6 +1509,11 @@ func (s *adminService) MapComponentToService(ctx context.Context, serviceID uuid
 		permittedTypes = []byte(`["fixed_flat", "unit_multiplier", "distance_matrix"]`)
 	}
 
+	allowPartnerVendor := true
+	if req.AllowPartnerVendor != nil {
+		allowPartnerVendor = *req.AllowPartnerVendor
+	}
+
 	mapping := &models.ServiceComponentMapping{
 		ID:                    uuid.New(),
 		MainServiceID:         serviceID,
@@ -1517,6 +1527,7 @@ func (s *adminService) MapComponentToService(ctx context.Context, serviceID uuid
 		AllowVendorInclusion:  req.AllowVendorInclusion,
 		AllowVendorOptional:   req.AllowVendorOptional,
 		AllowCustomerArranged: req.AllowCustomerArranged,
+		AllowPartnerVendor:    allowPartnerVendor,
 		AllowExclusion:        req.AllowExclusion,
 		DependencyRules:       req.DependencyRules,
 		MinQuantity:           req.MinQuantity,
@@ -1531,6 +1542,183 @@ func (s *adminService) MapComponentToService(ctx context.Context, serviceID uuid
 	_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "MAP_SERVICE_COMPONENT", "service_component_mapping", mapping.ID.String(), nil, mapping, ip)
 
 	return nil
+}
+
+func (s *adminService) ConfigureServiceAddons(ctx context.Context, mainServiceID uuid.UUID, req *models.ConfigureServiceAddonsRequest, actor *models.AdminClaims, ip string) ([]*models.ServiceComponentMapping, error) {
+	if mainServiceID == uuid.Nil {
+		return nil, errors.New("main service ID is required")
+	}
+	if req == nil {
+		return nil, errors.New("request payload is required")
+	}
+
+	allCats, err := s.store.Admin().ListCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load services: %w", err)
+	}
+	catMap := make(map[uuid.UUID]*models.ServiceCategory, len(allCats))
+	for _, cat := range allCats {
+		catMap[cat.ID] = cat
+	}
+	if _, ok := catMap[mainServiceID]; !ok {
+		return nil, errors.New("main service not found")
+	}
+
+	allComps, err := s.store.Packages().ListServiceComponents(ctx, false)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load service components: %w", err)
+	}
+	byLinkedService := make(map[uuid.UUID]*models.ServiceComponent)
+	byKey := make(map[string]*models.ServiceComponent)
+	for _, comp := range allComps {
+		byKey[strings.ToLower(strings.TrimSpace(comp.ComponentKey))] = comp
+		if comp.LinkedServiceID != nil && *comp.LinkedServiceID != uuid.Nil {
+			byLinkedService[*comp.LinkedServiceID] = comp
+		}
+	}
+
+	existingMappings, err := s.store.Packages().ListComponentsForService(ctx, mainServiceID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load existing add-on mappings: %w", err)
+	}
+	existingByComp := make(map[uuid.UUID]*models.ServiceComponentMapping, len(existingMappings))
+	for _, m := range existingMappings {
+		existingByComp[m.ComponentID] = m
+	}
+
+	desiredCompIDs := make(map[uuid.UUID]bool, len(req.Addons))
+
+	for idx, item := range req.Addons {
+		if item.AddonServiceID == uuid.Nil {
+			return nil, errors.New("addon_service_id is required")
+		}
+		if item.AddonServiceID == mainServiceID {
+			return nil, errors.New("a service cannot be linked as an add-on to itself")
+		}
+		addonCat, ok := catMap[item.AddonServiceID]
+		if !ok {
+			return nil, fmt.Errorf("add-on service %s not found", item.AddonServiceID.String())
+		}
+
+		comp := byLinkedService[item.AddonServiceID]
+		if comp == nil {
+			key := strings.ToLower(strings.TrimSpace(addonCat.Slug))
+			if key == "" {
+				key = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(addonCat.Name), " ", "_"))
+			}
+			key = strings.ReplaceAll(key, "-", "_")
+
+			if existingByKey, found := byKey[key]; found && (existingByKey.LinkedServiceID == nil || *existingByKey.LinkedServiceID == item.AddonServiceID) {
+				comp = existingByKey
+				addonID := item.AddonServiceID
+				comp.LinkedServiceID = &addonID
+				comp.IsActive = true
+				if err := s.store.Packages().UpdateServiceComponent(ctx, comp); err != nil {
+					return nil, fmt.Errorf("failed to link existing component %s: %w", comp.ComponentKey, err)
+				}
+				byLinkedService[item.AddonServiceID] = comp
+			} else {
+				// Ensure unique component_key if a different linked service already took this key
+				candidateKey := key
+				for suffix := 2; byKey[candidateKey] != nil; suffix++ {
+					candidateKey = fmt.Sprintf("%s_%d", key, suffix)
+				}
+				if len(candidateKey) > 60 {
+					candidateKey = candidateKey[:60]
+				}
+				iconName := "category"
+				lowerName := strings.ToLower(strings.TrimSpace(addonCat.Name))
+				switch {
+				case strings.Contains(lowerName, "transport") || strings.Contains(lowerName, "truck") || strings.Contains(lowerName, "delivery"):
+					iconName = "local_shipping"
+				case strings.Contains(lowerName, "labour") || strings.Contains(lowerName, "labor") || strings.Contains(lowerName, "load"):
+					iconName = "engineering"
+				case strings.Contains(lowerName, "driver"):
+					iconName = "drive_eta"
+				}
+				addonID := item.AddonServiceID
+				comp = &models.ServiceComponent{
+					ID:              uuid.New(),
+					ComponentKey:    candidateKey,
+					DisplayName:     strings.TrimSpace(addonCat.Name),
+					Description:     strings.TrimSpace(addonCat.Description),
+					IconName:        iconName,
+					PricingType:     models.PricingTypeFixedFlat,
+					IsActive:        true,
+					SortOrder:       idx,
+					LinkedServiceID: &addonID,
+				}
+				if err := s.store.Packages().CreateServiceComponent(ctx, comp); err != nil {
+					return nil, fmt.Errorf("failed to create add-on component for %s: %w", addonCat.Name, err)
+				}
+				byKey[candidateKey] = comp
+				byLinkedService[item.AddonServiceID] = comp
+			}
+		}
+
+		desiredCompIDs[comp.ID] = true
+
+		priceControl := models.PriceControlVendorConfigured
+		adminFixedPrice := 0.0
+		permittedTypes := []byte(`["fixed_flat", "unit_multiplier", "distance_matrix"]`)
+		var depRules []byte
+		var minQty *float64
+		var maxQty *float64
+		isChargeable := true
+		isDefaultSelected := item.IsMandatory
+		if prev, hasPrev := existingByComp[comp.ID]; hasPrev {
+			if prev.PriceControl != "" {
+				priceControl = prev.PriceControl
+			}
+			adminFixedPrice = prev.AdminFixedPrice
+			if len(prev.PermittedPricingTypes) > 0 {
+				permittedTypes = prev.PermittedPricingTypes
+			}
+			depRules = prev.DependencyRules
+			minQty = prev.MinQuantity
+			maxQty = prev.MaxQuantity
+			isChargeable = prev.IsChargeable
+			isDefaultSelected = prev.IsDefaultSelected || item.IsMandatory
+		}
+
+		mapping := &models.ServiceComponentMapping{
+			ID:                    uuid.New(),
+			MainServiceID:         mainServiceID,
+			ComponentID:           comp.ID,
+			IsMandatory:           item.IsMandatory,
+			IsDefaultSelected:     isDefaultSelected,
+			IsChargeable:          isChargeable,
+			PriceControl:          priceControl,
+			AdminFixedPrice:       adminFixedPrice,
+			PermittedPricingTypes: permittedTypes,
+			AllowVendorInclusion:  item.AllowVendorInclusion,
+			AllowVendorOptional:   item.AllowVendorOptional,
+			AllowCustomerArranged: item.AllowCustomerArranged,
+			AllowPartnerVendor:    item.AllowPartnerVendor,
+			AllowExclusion:        !item.IsMandatory,
+			DependencyRules:       depRules,
+			MinQuantity:           minQty,
+			MaxQuantity:           maxQty,
+		}
+		if err := s.store.Packages().MapComponentToService(ctx, mapping); err != nil {
+			return nil, fmt.Errorf("failed to save add-on mapping for %s: %w", addonCat.Name, err)
+		}
+	}
+
+	for _, existing := range existingMappings {
+		if !desiredCompIDs[existing.ComponentID] {
+			if err := s.store.Packages().RemoveComponentFromService(ctx, mainServiceID, existing.ComponentID); err != nil {
+				return nil, fmt.Errorf("failed to remove unlinked add-on: %w", err)
+			}
+		}
+	}
+
+	if actor != nil {
+		actorID, _ := uuid.Parse(actor.AdminID)
+		_ = s.logAction(ctx, actorID, actor.FullName, string(actor.Role), "CONFIGURE_SERVICE_ADDONS", "service_component_mapping", mainServiceID.String(), nil, req, ip)
+	}
+
+	return s.store.Packages().ListComponentsForService(ctx, mainServiceID)
 }
 
 func (s *adminService) RemoveComponentFromService(ctx context.Context, serviceID, componentID uuid.UUID, actor *models.AdminClaims, ip string) error {

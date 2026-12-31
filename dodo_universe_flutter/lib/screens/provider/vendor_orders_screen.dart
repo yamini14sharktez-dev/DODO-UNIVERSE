@@ -10,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../orders/order_dynamic_tracking_screen.dart';
 import '../orders/order_view_helpers.dart';
 import '../orders/widgets/order_component_fulfillment_card.dart';
+import '../orders/widgets/order_stack_coordination_card.dart';
 
 class VendorOrdersScreen extends StatefulWidget {
   final bool isEmbedded;
@@ -772,6 +773,14 @@ class _VendorOrdersScreenState extends State<VendorOrdersScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if ((order['stack_role']?.toString() ?? '') ==
+                          'addon_partner' ||
+                      (order['order_details'] is Map &&
+                          (order['order_details'] as Map)['stack_role'] ==
+                              'addon_partner')) ...[
+                    const SizedBox(height: 8),
+                    OrderStackCoordinationCard(order: order),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),

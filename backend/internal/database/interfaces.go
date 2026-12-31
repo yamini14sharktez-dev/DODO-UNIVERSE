@@ -378,6 +378,7 @@ type OrderRepository interface {
 	RescheduleBooking(ctx context.Context, bookingID uuid.UUID, newDate string, newStart, newEnd time.Time, timezone string, actorType string, actorID *uuid.UUID, reason string) error
 	GetStatusHistory(ctx context.Context, orderID uuid.UUID) ([]*models.OrderStatusHistory, error)
 	UpdateOrderDeliveryAddress(ctx context.Context, orderID uuid.UUID, newDetails json.RawMessage, newBookingAddress json.RawMessage) error
+	ReplaceOrderVendor(ctx context.Context, orderID, newVendorID, newListingID uuid.UUID, newTotalAmount float64, newStatus string, newDetails json.RawMessage) error
 	ListSubOrdersByMasterOrderID(ctx context.Context, masterOrderID uuid.UUID) ([]*models.AdminOrder, error)
 	ListExpiredReservedOrders(ctx context.Context, now time.Time) ([]*models.AdminOrder, error)
 }
@@ -409,6 +410,12 @@ type PackageRepository interface {
 	// Vendor Listing Components
 	SaveVendorListingComponent(ctx context.Context, vlc *models.VendorListingComponent) error
 	ListComponentsForListing(ctx context.Context, listingID uuid.UUID) ([]*models.VendorListingComponent, error)
+
+	// Listing Variations (Amazon-style)
+	SaveListingVariations(ctx context.Context, listingID uuid.UUID, variations []*models.ListingVariation) ([]*models.ListingVariation, error)
+	ListVariationsForListing(ctx context.Context, listingID uuid.UUID) ([]*models.ListingVariation, error)
+	ListVariationsForListings(ctx context.Context, listingIDs []uuid.UUID) (map[uuid.UUID][]*models.ListingVariation, error)
+	GetListingVariation(ctx context.Context, variationID uuid.UUID) (*models.ListingVariation, error)
 
 	// Master Orders
 	CreateMasterOrder(ctx context.Context, mo *models.MasterOrder) error

@@ -18,6 +18,7 @@ type memoryPackageRepo struct {
 	mappings           map[string]*models.ServiceComponentMapping // key: mainServiceID_componentID
 	requirementFields  map[uuid.UUID]*models.ComponentRequirementField
 	listingComponents  map[string]*models.VendorListingComponent // key: listingID_componentID
+	listingVariations  map[uuid.UUID][]*models.ListingVariation  // key: listingID
 	masterOrders       map[uuid.UUID]*models.MasterOrder
 	selectedComponents map[uuid.UUID][]*models.OrderSelectedComponent // key: orderID
 	stageInstances     map[uuid.UUID][]*models.OrderStageInstance     // key: orderID
@@ -32,6 +33,7 @@ func newMemoryPackageRepo() *memoryPackageRepo {
 		mappings:           make(map[string]*models.ServiceComponentMapping),
 		requirementFields:  make(map[uuid.UUID]*models.ComponentRequirementField),
 		listingComponents:  make(map[string]*models.VendorListingComponent),
+		listingVariations:  make(map[uuid.UUID][]*models.ListingVariation),
 		masterOrders:       make(map[uuid.UUID]*models.MasterOrder),
 		selectedComponents: make(map[uuid.UUID][]*models.OrderSelectedComponent),
 		stageInstances:     make(map[uuid.UUID][]*models.OrderStageInstance),
@@ -717,4 +719,87 @@ func (r *memoryPackageRepo) MapIncidentServiceToMainService(ctx context.Context,
 
 func (r *memoryPackageRepo) RemoveIncidentServiceFromMainService(ctx context.Context, mainServiceID, incidentServiceID uuid.UUID) error {
 	return nil
+}
+
+// Listing Variations
+func (r *memoryPackageRepo) SaveListingVariations(ctx context.Context, listingID uuid.UUID, variations []*models.ListingVariation) ([]*models.ListingVariation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	out := make([]*models.ListingVariation, 0, len(variations))
+	for idx, v := range variations {
+		if v == nil {
+			continue
+		}
+		cp := *v
+		if cp.ID == uuid.Nil {
+			cp.ID = uuid.New()
+		}
+		cp.ListingID = listingID
+		if cp.MinOrderQuantity <= 0 {
+			cp.MinOrderQuantity = 1
+		}
+		if cp.StockTrackingMode == "" {
+			cp.StockTrackingMode = "tracked"
+		}
+		if len(cp.Attributes) == 0 {
+			cp.Attributes = json.RawMessage(`{}`)
+		}
+		cp.SortOrder = idx
+		if cp.CreatedAt.IsZero() {
+			cp.CreatedAt = now
+		}
+		cp.UpdatedAt = now
+		cp.DeletedAt = nil
+		out = append(out, &cp)
+	}
+	r.listingVariations[listingID] = out
+	return out, nil
+}
+
+func (r *memoryPackageRepo) ListVariationsForListing(ctx context.Context, listingID uuid.UUID) ([]*models.ListingVariation, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	src := r.listingVariations[listingID]
+	out := make([]*models.ListingVariation, 0, len(src))
+	for _, v := range src {
+		if v.DeletedAt == nil {
+			cp := *v
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
+func (r *memoryPackageRepo) ListVariationsForListings(ctx context.Context, listingIDs []uuid.UUID) (map[uuid.UUID][]*models.ListingVariation, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	res := make(map[uuid.UUID][]*models.ListingVariation, len(listingIDs))
+	for _, lid := range listingIDs {
+		for _, v := range r.listingVariations[lid] {
+			if v.DeletedAt == nil && v.IsActive {
+				cp := *v
+				res[lid] = append(res[lid], &cp)
+			}
+		}
+	}
+	return res, nil
+}
+
+func (r *memoryPackageRepo) GetListingVariation(ctx context.Context, variationID uuid.UUID) (*models.ListingVariation, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	for _, list := range r.listingVariations {
+		for _, v := range list {
+			if v.ID == variationID && v.DeletedAt == nil {
+				cp := *v
+				return &cp, nil
+			}
+		}
+	}
+	return nil, ErrNotFound
 }

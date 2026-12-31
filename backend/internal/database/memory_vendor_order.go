@@ -949,3 +949,24 @@ func (r *memoryOrderRepo) UpdateOrderDeliveryAddress(ctx context.Context, orderI
 	}
 	return nil
 }
+
+func (r *memoryOrderRepo) ReplaceOrderVendor(ctx context.Context, orderID, newVendorID, newListingID uuid.UUID, newTotalAmount float64, newStatus string, newDetails json.RawMessage) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o, ok := r.orders[orderID]
+	if !ok {
+		return ErrNotFound
+	}
+	o.VendorID = newVendorID
+	lid := newListingID
+	o.ListingID = &lid
+	o.TotalAmount = newTotalAmount
+	if newStatus != "" {
+		o.Status = newStatus
+	}
+	if len(newDetails) > 0 {
+		o.OrderDetails = newDetails
+	}
+	o.UpdatedAt = time.Now().UTC()
+	return nil
+}

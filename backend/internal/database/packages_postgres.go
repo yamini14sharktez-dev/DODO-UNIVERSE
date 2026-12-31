@@ -12,6 +12,7 @@ import (
 	"dodo-universe-backend/internal/models"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type pgPackageRepo struct {
@@ -43,24 +44,33 @@ func (r *pgPackageRepo) CreateServiceComponent(ctx context.Context, comp *models
 	query := `
 		INSERT INTO public.service_components (
 			id, component_key, display_name, description, icon_name,
-			pricing_type, is_active, requires_approval, sort_order,
+			pricing_type, linked_service_id, is_active, requires_approval, sort_order,
 			can_vendor_provide, can_customer_arrange, allow_exclusion, customer_arrangement_mode,
 			created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		ON CONFLICT (component_key) DO UPDATE SET
+			display_name = EXCLUDED.display_name,
+			description = COALESCE(NULLIF(EXCLUDED.description, ''), public.service_components.description),
+			icon_name = COALESCE(NULLIF(EXCLUDED.icon_name, ''), public.service_components.icon_name),
+			linked_service_id = COALESCE(EXCLUDED.linked_service_id, public.service_components.linked_service_id),
+			is_active = TRUE,
+			deleted_at = NULL,
+			updated_at = EXCLUDED.updated_at
+		RETURNING id
 	`
-	_, err := r.q().ExecContext(ctx, query,
+	err := r.q().QueryRowContext(ctx, query,
 		comp.ID, comp.ComponentKey, comp.DisplayName, comp.Description, comp.IconName,
-		comp.PricingType, comp.IsActive, comp.RequiresApproval, comp.SortOrder,
+		comp.PricingType, comp.LinkedServiceID, comp.IsActive, comp.RequiresApproval, comp.SortOrder,
 		comp.CanVendorProvide, comp.CanCustomerArrange, comp.AllowExclusion, comp.CustomerArrangementMode,
 		comp.CreatedAt, comp.UpdatedAt,
-	)
+	).Scan(&comp.ID)
 	return err
 }
 
 func (r *pgPackageRepo) GetServiceComponent(ctx context.Context, id uuid.UUID) (*models.ServiceComponent, error) {
 	query := `
 		SELECT id, component_key, display_name, COALESCE(description, ''), COALESCE(icon_name, ''),
-		       pricing_type, is_active, requires_approval, sort_order,
+		       pricing_type, linked_service_id, is_active, requires_approval, sort_order,
 		       COALESCE(can_vendor_provide, TRUE), COALESCE(can_customer_arrange, TRUE),
 		       COALESCE(allow_exclusion, TRUE), COALESCE(customer_arrangement_mode, 'REQUIRED'),
 		       created_at, updated_at
@@ -70,7 +80,7 @@ func (r *pgPackageRepo) GetServiceComponent(ctx context.Context, id uuid.UUID) (
 	comp := &models.ServiceComponent{}
 	err := r.q().QueryRowContext(ctx, query, id).Scan(
 		&comp.ID, &comp.ComponentKey, &comp.DisplayName, &comp.Description, &comp.IconName,
-		&comp.PricingType, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
+		&comp.PricingType, &comp.LinkedServiceID, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
 		&comp.CanVendorProvide, &comp.CanCustomerArrange, &comp.AllowExclusion, &comp.CustomerArrangementMode,
 		&comp.CreatedAt, &comp.UpdatedAt,
 	)
@@ -83,7 +93,7 @@ func (r *pgPackageRepo) GetServiceComponent(ctx context.Context, id uuid.UUID) (
 func (r *pgPackageRepo) GetServiceComponentByKey(ctx context.Context, key string) (*models.ServiceComponent, error) {
 	query := `
 		SELECT id, component_key, display_name, COALESCE(description, ''), COALESCE(icon_name, ''),
-		       pricing_type, is_active, requires_approval, sort_order,
+		       pricing_type, linked_service_id, is_active, requires_approval, sort_order,
 		       COALESCE(can_vendor_provide, TRUE), COALESCE(can_customer_arrange, TRUE),
 		       COALESCE(allow_exclusion, TRUE), COALESCE(customer_arrangement_mode, 'REQUIRED'),
 		       created_at, updated_at
@@ -93,7 +103,7 @@ func (r *pgPackageRepo) GetServiceComponentByKey(ctx context.Context, key string
 	comp := &models.ServiceComponent{}
 	err := r.q().QueryRowContext(ctx, query, key).Scan(
 		&comp.ID, &comp.ComponentKey, &comp.DisplayName, &comp.Description, &comp.IconName,
-		&comp.PricingType, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
+		&comp.PricingType, &comp.LinkedServiceID, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
 		&comp.CanVendorProvide, &comp.CanCustomerArrange, &comp.AllowExclusion, &comp.CustomerArrangementMode,
 		&comp.CreatedAt, &comp.UpdatedAt,
 	)
@@ -106,7 +116,7 @@ func (r *pgPackageRepo) GetServiceComponentByKey(ctx context.Context, key string
 func (r *pgPackageRepo) ListServiceComponents(ctx context.Context, onlyActive bool) ([]*models.ServiceComponent, error) {
 	query := `
 		SELECT id, component_key, display_name, COALESCE(description, ''), COALESCE(icon_name, ''),
-		       pricing_type, is_active, requires_approval, sort_order,
+		       pricing_type, linked_service_id, is_active, requires_approval, sort_order,
 		       COALESCE(can_vendor_provide, TRUE), COALESCE(can_customer_arrange, TRUE),
 		       COALESCE(allow_exclusion, TRUE), COALESCE(customer_arrangement_mode, 'REQUIRED'),
 		       created_at, updated_at
@@ -125,7 +135,7 @@ func (r *pgPackageRepo) ListServiceComponents(ctx context.Context, onlyActive bo
 		comp := &models.ServiceComponent{}
 		if err := rows.Scan(
 			&comp.ID, &comp.ComponentKey, &comp.DisplayName, &comp.Description, &comp.IconName,
-			&comp.PricingType, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
+			&comp.PricingType, &comp.LinkedServiceID, &comp.IsActive, &comp.RequiresApproval, &comp.SortOrder,
 			&comp.CanVendorProvide, &comp.CanCustomerArrange, &comp.AllowExclusion, &comp.CustomerArrangementMode,
 			&comp.CreatedAt, &comp.UpdatedAt,
 		); err != nil {
@@ -144,14 +154,14 @@ func (r *pgPackageRepo) UpdateServiceComponent(ctx context.Context, comp *models
 	query := `
 		UPDATE public.service_components
 		SET display_name = $2, description = $3, icon_name = $4,
-		    pricing_type = $5, is_active = $6, requires_approval = $7,
-		    sort_order = $8, can_vendor_provide = $9, can_customer_arrange = $10,
-		    allow_exclusion = $11, customer_arrangement_mode = $12, updated_at = $13
+		    pricing_type = $5, linked_service_id = $6, is_active = $7, requires_approval = $8,
+		    sort_order = $9, can_vendor_provide = $10, can_customer_arrange = $11,
+		    allow_exclusion = $12, customer_arrangement_mode = $13, updated_at = $14
 		WHERE id = $1
 	`
 	res, err := r.q().ExecContext(ctx, query,
 		comp.ID, comp.DisplayName, comp.Description, comp.IconName,
-		comp.PricingType, comp.IsActive, comp.RequiresApproval,
+		comp.PricingType, comp.LinkedServiceID, comp.IsActive, comp.RequiresApproval,
 		comp.SortOrder, comp.CanVendorProvide, comp.CanCustomerArrange,
 		comp.AllowExclusion, comp.CustomerArrangementMode, comp.UpdatedAt,
 	)
@@ -231,9 +241,9 @@ func (r *pgPackageRepo) MapComponentToService(ctx context.Context, mapping *mode
 			id, main_service_id, component_id, is_mandatory,
 			is_default_selected, is_chargeable, price_control, admin_fixed_price,
 			permitted_pricing_types, allow_vendor_inclusion, allow_vendor_optional,
-			allow_customer_arranged, allow_exclusion, dependency_rules, min_quantity,
+			allow_customer_arranged, allow_exclusion, allow_partner_vendor, dependency_rules, min_quantity,
 			max_quantity, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (main_service_id, component_id) DO UPDATE
 		SET is_mandatory = EXCLUDED.is_mandatory,
 		    is_default_selected = EXCLUDED.is_default_selected,
@@ -245,6 +255,7 @@ func (r *pgPackageRepo) MapComponentToService(ctx context.Context, mapping *mode
 		    allow_vendor_optional = EXCLUDED.allow_vendor_optional,
 		    allow_customer_arranged = EXCLUDED.allow_customer_arranged,
 		    allow_exclusion = EXCLUDED.allow_exclusion,
+		    allow_partner_vendor = EXCLUDED.allow_partner_vendor,
 		    dependency_rules = EXCLUDED.dependency_rules,
 		    min_quantity = EXCLUDED.min_quantity,
 		    max_quantity = EXCLUDED.max_quantity
@@ -253,7 +264,7 @@ func (r *pgPackageRepo) MapComponentToService(ctx context.Context, mapping *mode
 		mapping.ID, mapping.MainServiceID, mapping.ComponentID, mapping.IsMandatory,
 		mapping.IsDefaultSelected, mapping.IsChargeable, priceControl, mapping.AdminFixedPrice,
 		permittedTypes, mapping.AllowVendorInclusion, mapping.AllowVendorOptional,
-		mapping.AllowCustomerArranged, mapping.AllowExclusion, rules, mapping.MinQuantity,
+		mapping.AllowCustomerArranged, mapping.AllowExclusion, mapping.AllowPartnerVendor, rules, mapping.MinQuantity,
 		mapping.MaxQuantity, mapping.CreatedAt,
 	)
 	return err
@@ -280,9 +291,10 @@ func (r *pgPackageRepo) ListComponentsForService(ctx context.Context, serviceID 
 		       COALESCE(m.permitted_pricing_types, '["fixed_flat", "unit_multiplier", "distance_matrix"]'::jsonb),
 		       COALESCE(m.allow_vendor_inclusion, TRUE), COALESCE(m.allow_vendor_optional, TRUE),
 		       COALESCE(m.allow_customer_arranged, TRUE), COALESCE(m.allow_exclusion, TRUE),
+		       COALESCE(m.allow_partner_vendor, TRUE),
 		       m.dependency_rules, m.min_quantity, m.max_quantity, m.created_at,
 		       c.id, c.component_key, c.display_name, COALESCE(c.description, ''), COALESCE(c.icon_name, ''),
-		       c.pricing_type, c.is_active, c.requires_approval, c.sort_order, c.created_at, c.updated_at
+		       c.pricing_type, c.linked_service_id, c.is_active, c.requires_approval, c.sort_order, c.created_at, c.updated_at
 		FROM public.service_component_mappings m
 		JOIN public.service_components c ON m.component_id = c.id
 		WHERE (m.main_service_id = $1 OR m.main_service_id = (SELECT id FROM root_service))
@@ -302,10 +314,10 @@ func (r *pgPackageRepo) ListComponentsForService(ctx context.Context, serviceID 
 			&m.ID, &m.MainServiceID, &m.ComponentID, &m.IsMandatory,
 			&m.IsDefaultSelected, &m.IsChargeable, &m.PriceControl, &m.AdminFixedPrice,
 			&m.PermittedPricingTypes, &m.AllowVendorInclusion, &m.AllowVendorOptional,
-			&m.AllowCustomerArranged, &m.AllowExclusion,
+			&m.AllowCustomerArranged, &m.AllowExclusion, &m.AllowPartnerVendor,
 			&m.DependencyRules, &m.MinQuantity, &m.MaxQuantity, &m.CreatedAt,
 			&m.Component.ID, &m.Component.ComponentKey, &m.Component.DisplayName, &m.Component.Description,
-			&m.Component.IconName, &m.Component.PricingType, &m.Component.IsActive, &m.Component.RequiresApproval,
+			&m.Component.IconName, &m.Component.PricingType, &m.Component.LinkedServiceID, &m.Component.IsActive, &m.Component.RequiresApproval,
 			&m.Component.SortOrder, &m.Component.CreatedAt, &m.Component.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -1222,4 +1234,186 @@ func (r *pgPackageRepo) RemoveIncidentServiceFromMainService(ctx context.Context
 	query := `DELETE FROM public.main_service_incident_mappings WHERE main_service_id = $1 AND incident_service_id = $2`
 	_, err := r.q().ExecContext(ctx, query, mainServiceID, incidentServiceID)
 	return err
+}
+
+// 9. Listing Variations (Amazon-style)
+func (r *pgPackageRepo) SaveListingVariations(ctx context.Context, listingID uuid.UUID, variations []*models.ListingVariation) ([]*models.ListingVariation, error) {
+	now := time.Now().UTC()
+	keepIDs := make([]string, 0, len(variations))
+
+	for idx, v := range variations {
+		if v == nil {
+			continue
+		}
+		if v.ID == uuid.Nil {
+			v.ID = uuid.New()
+		}
+		v.ListingID = listingID
+		if v.MinOrderQuantity <= 0 {
+			v.MinOrderQuantity = 1
+		}
+		if strings.TrimSpace(v.StockTrackingMode) == "" {
+			v.StockTrackingMode = "tracked"
+		}
+		attrs := v.Attributes
+		if len(attrs) == 0 {
+			attrs = json.RawMessage(`{}`)
+		}
+		v.SortOrder = idx
+		v.UpdatedAt = now
+		keepIDs = append(keepIDs, v.ID.String())
+
+		query := `
+			INSERT INTO public.listing_variations (
+				id, listing_id, variation_name, attributes, sku,
+				unit_price, regular_price, min_order_quantity,
+				available_stock, reserved_stock, stock_tracking_mode,
+				image_url, sort_order, is_active, created_at, updated_at, deleted_at
+			) VALUES (
+				$1, $2, $3, $4, NULLIF($5, ''),
+				$6, $7, $8,
+				$9, $10, $11,
+				NULLIF($12, ''), $13, $14, $15, $16, NULL
+			)
+			ON CONFLICT (id) DO UPDATE SET
+				variation_name = EXCLUDED.variation_name,
+				attributes = EXCLUDED.attributes,
+				sku = EXCLUDED.sku,
+				unit_price = EXCLUDED.unit_price,
+				regular_price = EXCLUDED.regular_price,
+				min_order_quantity = EXCLUDED.min_order_quantity,
+				available_stock = EXCLUDED.available_stock,
+				stock_tracking_mode = EXCLUDED.stock_tracking_mode,
+				image_url = EXCLUDED.image_url,
+				sort_order = EXCLUDED.sort_order,
+				is_active = EXCLUDED.is_active,
+				updated_at = EXCLUDED.updated_at,
+				deleted_at = NULL
+		`
+		if _, err := r.q().ExecContext(ctx, query,
+			v.ID, listingID, strings.TrimSpace(v.VariationName), attrs, strings.TrimSpace(v.SKU),
+			v.UnitPrice, v.RegularPrice, v.MinOrderQuantity,
+			v.AvailableStock, v.ReservedStock, v.StockTrackingMode,
+			strings.TrimSpace(v.ImageURL), v.SortOrder, v.IsActive, now, now,
+		); err != nil {
+			return nil, fmt.Errorf("failed to upsert variation %q: %w", v.VariationName, err)
+		}
+	}
+
+	// Soft-delete any previously existing variations removed by the vendor
+	if len(keepIDs) == 0 {
+		_, err := r.q().ExecContext(ctx,
+			`UPDATE public.listing_variations SET deleted_at = $2, is_active = FALSE, updated_at = $2 WHERE listing_id = $1 AND deleted_at IS NULL`,
+			listingID, now,
+		)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, err := r.q().ExecContext(ctx,
+			`UPDATE public.listing_variations SET deleted_at = $2, is_active = FALSE, updated_at = $2 WHERE listing_id = $1 AND deleted_at IS NULL AND NOT (id::text = ANY($3))`,
+			listingID, now, pq.Array(keepIDs),
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return r.ListVariationsForListing(ctx, listingID)
+}
+
+func (r *pgPackageRepo) ListVariationsForListing(ctx context.Context, listingID uuid.UUID) ([]*models.ListingVariation, error) {
+	query := `
+		SELECT id, listing_id, variation_name, COALESCE(attributes, '{}'::jsonb), COALESCE(sku, ''),
+		       unit_price, regular_price, min_order_quantity,
+		       available_stock, reserved_stock, COALESCE(stock_tracking_mode, 'tracked'),
+		       COALESCE(image_url, ''), sort_order, is_active, created_at, updated_at
+		FROM public.listing_variations
+		WHERE listing_id = $1 AND deleted_at IS NULL
+		ORDER BY sort_order ASC, created_at ASC
+	`
+	rows, err := r.q().QueryContext(ctx, query, listingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*models.ListingVariation
+	for rows.Next() {
+		v := &models.ListingVariation{}
+		if err := rows.Scan(
+			&v.ID, &v.ListingID, &v.VariationName, &v.Attributes, &v.SKU,
+			&v.UnitPrice, &v.RegularPrice, &v.MinOrderQuantity,
+			&v.AvailableStock, &v.ReservedStock, &v.StockTrackingMode,
+			&v.ImageURL, &v.SortOrder, &v.IsActive, &v.CreatedAt, &v.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (r *pgPackageRepo) ListVariationsForListings(ctx context.Context, listingIDs []uuid.UUID) (map[uuid.UUID][]*models.ListingVariation, error) {
+	res := make(map[uuid.UUID][]*models.ListingVariation)
+	if len(listingIDs) == 0 {
+		return res, nil
+	}
+	idStrs := make([]string, 0, len(listingIDs))
+	for _, id := range listingIDs {
+		idStrs = append(idStrs, id.String())
+	}
+	query := `
+		SELECT id, listing_id, variation_name, COALESCE(attributes, '{}'::jsonb), COALESCE(sku, ''),
+		       unit_price, regular_price, min_order_quantity,
+		       available_stock, reserved_stock, COALESCE(stock_tracking_mode, 'tracked'),
+		       COALESCE(image_url, ''), sort_order, is_active, created_at, updated_at
+		FROM public.listing_variations
+		WHERE listing_id::text = ANY($1) AND deleted_at IS NULL AND is_active = TRUE
+		ORDER BY sort_order ASC, created_at ASC
+	`
+	rows, err := r.q().QueryContext(ctx, query, pq.Array(idStrs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		v := &models.ListingVariation{}
+		if err := rows.Scan(
+			&v.ID, &v.ListingID, &v.VariationName, &v.Attributes, &v.SKU,
+			&v.UnitPrice, &v.RegularPrice, &v.MinOrderQuantity,
+			&v.AvailableStock, &v.ReservedStock, &v.StockTrackingMode,
+			&v.ImageURL, &v.SortOrder, &v.IsActive, &v.CreatedAt, &v.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		res[v.ListingID] = append(res[v.ListingID], v)
+	}
+	return res, rows.Err()
+}
+
+func (r *pgPackageRepo) GetListingVariation(ctx context.Context, variationID uuid.UUID) (*models.ListingVariation, error) {
+	query := `
+		SELECT id, listing_id, variation_name, COALESCE(attributes, '{}'::jsonb), COALESCE(sku, ''),
+		       unit_price, regular_price, min_order_quantity,
+		       available_stock, reserved_stock, COALESCE(stock_tracking_mode, 'tracked'),
+		       COALESCE(image_url, ''), sort_order, is_active, created_at, updated_at
+		FROM public.listing_variations
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	v := &models.ListingVariation{}
+	err := r.q().QueryRowContext(ctx, query, variationID).Scan(
+		&v.ID, &v.ListingID, &v.VariationName, &v.Attributes, &v.SKU,
+		&v.UnitPrice, &v.RegularPrice, &v.MinOrderQuantity,
+		&v.AvailableStock, &v.ReservedStock, &v.StockTrackingMode,
+		&v.ImageURL, &v.SortOrder, &v.IsActive, &v.CreatedAt, &v.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return v, nil
 }

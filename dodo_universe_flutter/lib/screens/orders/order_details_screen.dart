@@ -7,9 +7,11 @@ import '../../core/sync/auto_refresh_mixin.dart';
 import '../../core/sync/data_sync_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/category_visuals.dart';
+import '../catalog/alternative_vendors_sheet.dart';
 import 'order_dynamic_tracking_screen.dart';
 import 'order_view_helpers.dart';
 import 'widgets/order_component_fulfillment_card.dart';
+import 'widgets/order_stack_coordination_card.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final Map<String, dynamic> initialOrder;
@@ -36,6 +38,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
   List<dynamic> _components = [];
   List<dynamic> _stages = [];
   List<dynamic> _history = [];
+  List<Map<String, dynamic>> _linkedStackOrders = [];
 
   bool _isLoading = true;
   bool _hasLoadedOnce = false;
@@ -141,6 +144,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
           if (res['history'] is List) {
             _history = res['history'] as List;
           }
+          if (res['linked_stack_orders'] is List) {
+            _linkedStackOrders = (res['linked_stack_orders'] as List)
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
           _hasLoadedOnce = true;
           _isLoading = false;
           _error = null;
@@ -158,6 +167,75 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
 
   bool get _isBooking =>
       _booking != null || _order['order_type']?.toString() == 'service_booking';
+
+  Future<void> _openReplaceVendorForOrder(
+      Map<String, dynamic> targetOrder) async {
+    final targetOrderId = targetOrder['id']?.toString() ?? '';
+    final sourceListingId = targetOrder['listing_id']?.toString() ?? '';
+    final title = targetOrder['listing_title']?.toString() ?? 'Order';
+    if (targetOrderId.isEmpty || sourceListingId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to find alternative vendors for this order.'),
+        ),
+      );
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: AlternativeVendorsSheet(
+          sourceListingId: sourceListingId,
+          listingTitle: title,
+          requestedQty: 1,
+          pricingUnit: 'unit',
+          selectedComponentIds: const [],
+          deliveryDistanceKm: 10.0,
+          apiClient: _api,
+          onSelectVendor: (alt) async {
+            final rawListing = alt['listing'];
+            final newListingId = (rawListing is Map
+                    ? rawListing['id']?.toString()
+                    : alt['listing_id']?.toString()) ??
+                '';
+            if (newListingId.isEmpty) return;
+            try {
+              final res =
+                  await _api.replaceOrderVendor(targetOrderId, newListingId);
+              final note =
+                  (res is Map ? res['settlement_note'] : null)?.toString() ??
+                      'Vendor replaced successfully.';
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(note),
+                  backgroundColor: AppTheme.successGreen,
+                ),
+              );
+              DataSyncService.instance.invalidate(const [
+                SyncTopic.orders,
+                SyncTopic.vendorOrders,
+                SyncTopic.notifications,
+              ]);
+              await _loadOrderFullDetails(silent: true);
+            } catch (e) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                      'Replace failed: ${e.toString().replaceAll('Exception: ', '')}'),
+                  backgroundColor: AppTheme.errorRed,
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> _handleCancelOrder() async {
     final orderId = _order['id']?.toString() ?? '';
@@ -870,7 +948,62 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
                       displayId,
                       placedDate,
                     ),
+                    if (effectiveStatus.toLowerCase() == 'rejected' ||
+                        effectiveStatus.toLowerCase() == 'expired') ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppTheme.warningBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppTheme.warningBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Vendor did not accept this order',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: AppTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'You can switch to another nearby approved vendor without re-creating your order.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            ElevatedButton.icon(
+                              onPressed: () =>
+                                  _openReplaceVendorForOrder(_order),
+                              icon: const Icon(Icons.swap_horiz_rounded,
+                                  size: 18),
+                              label: const Text('Replace Vendor'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.textPrimary,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
+                    OrderStackCoordinationCard(
+                      order: _order,
+                      linkedStackOrders: _linkedStackOrders,
+                      onReplaceVendor: _openReplaceVendorForOrder,
+                    ),
+                    if (_linkedStackOrders.isNotEmpty ||
+                        (_order['stack_role']?.toString() ?? '') ==
+                            'addon_partner')
+                      const SizedBox(height: 14),
                     if (_isBooking) ...[
                       _buildBookingScheduleCard(canReschedule),
                       const SizedBox(height: 14),

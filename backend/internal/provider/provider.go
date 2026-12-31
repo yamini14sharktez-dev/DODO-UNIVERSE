@@ -49,6 +49,8 @@ type Service interface {
 	ListPermittedComponentsForService(ctx context.Context, serviceID uuid.UUID) ([]*models.ServiceComponentMapping, error)
 	ListComponentsForListing(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.VendorListingComponent, error)
 	SaveListingComponents(ctx context.Context, vendorID, listingID uuid.UUID, components []*models.VendorListingComponent) error
+	ListListingVariations(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.ListingVariation, error)
+	SaveListingVariations(ctx context.Context, vendorID, listingID uuid.UUID, variations []*models.ListingVariation) ([]*models.ListingVariation, error)
 
 	// Vendor Direct Listing & Image Management
 	UpdateListing(ctx context.Context, vendorID, listingID uuid.UUID, req *UpdateVendorListingRequest) (*models.ProductListing, error)
@@ -1600,6 +1602,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("GET /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingComponents))))
 	mux.Handle("PUT /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingComponents))))
 	mux.Handle("POST /api/v1/vendor/listings/{id}/components", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingComponents))))
+
+	// Listing Variations (Amazon-style)
+	mux.Handle("GET /api/v1/vendor/listings/{id}/variations", authMiddleware(globalGate(http.HandlerFunc(h.HandleListListingVariations))))
+	mux.Handle("PUT /api/v1/vendor/listings/{id}/variations", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingVariations))))
+	mux.Handle("POST /api/v1/vendor/listings/{id}/variations", authMiddleware(globalGate(http.HandlerFunc(h.HandleSaveListingVariations))))
 }
 
 func (h *Handler) HandleGetGlobalStatus(w http.ResponseWriter, r *http.Request) {
@@ -2283,7 +2290,7 @@ func (s *providerService) SaveListingComponents(ctx context.Context, vendorID, l
 
 		// Enforce Admin policy constraints if mapping is defined
 		if m != nil {
-			if m.IsMandatory && c.OfferingMode == models.OfferingModeNotOffered {
+			if m.IsMandatory && c.OfferingMode == models.OfferingModeNotOffered && !m.AllowPartnerVendor {
 				return fmt.Errorf("component %s is mandatory for this service and cannot be excluded", c.ComponentID)
 			}
 			if !m.AllowVendorInclusion && c.OfferingMode == models.OfferingModeIncludedInBase {
@@ -2398,6 +2405,99 @@ func (h *Handler) HandleSaveListingComponents(w http.ResponseWriter, r *http.Req
 		return
 	}
 	response.OK(w, map[string]string{"message": "Listing components updated successfully"})
+}
+
+func (s *providerService) ListListingVariations(ctx context.Context, vendorID, listingID uuid.UUID) ([]*models.ListingVariation, error) {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if listing.VendorID != vendorID {
+		return nil, errors.New("unauthorized: listing does not belong to vendor")
+	}
+	return s.store.Packages().ListVariationsForListing(ctx, listingID)
+}
+
+func (s *providerService) SaveListingVariations(ctx context.Context, vendorID, listingID uuid.UUID, variations []*models.ListingVariation) ([]*models.ListingVariation, error) {
+	listing, err := s.store.Vendor().GetListing(ctx, listingID)
+	if err != nil {
+		return nil, err
+	}
+	if listing.VendorID != vendorID {
+		return nil, errors.New("unauthorized: listing does not belong to vendor")
+	}
+	for i, v := range variations {
+		if v == nil {
+			continue
+		}
+		if strings.TrimSpace(v.VariationName) == "" {
+			return nil, fmt.Errorf("variation #%d requires a variation_name", i+1)
+		}
+		if v.UnitPrice < 0 {
+			return nil, fmt.Errorf("variation %q unit_price cannot be negative", v.VariationName)
+		}
+		if v.MinOrderQuantity <= 0 {
+			v.MinOrderQuantity = 1
+		}
+		if !v.IsActive && v.ID == uuid.Nil {
+			v.IsActive = true
+		}
+	}
+	return s.store.Packages().SaveListingVariations(ctx, listingID, variations)
+}
+
+func (h *Handler) HandleListListingVariations(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	items, err := h.service.ListListingVariations(r.Context(), vendorID, listingID)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "LIST_VARIATIONS_FAILED")
+		return
+	}
+	if items == nil {
+		items = []*models.ListingVariation{}
+	}
+	response.OK(w, map[string]interface{}{"items": items})
+}
+
+func (h *Handler) HandleSaveListingVariations(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	vendorID, _ := uuid.Parse(claims.UserID)
+	listingID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid listing ID", "INVALID_LISTING_ID")
+		return
+	}
+	var req models.SaveListingVariationsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload", "INVALID_PAYLOAD")
+		return
+	}
+	saved, err := h.service.SaveListingVariations(r.Context(), vendorID, listingID, req.Variations)
+	if err != nil {
+		response.BadRequest(w, err.Error(), "SAVE_VARIATIONS_FAILED")
+		return
+	}
+	if saved == nil {
+		saved = []*models.ListingVariation{}
+	}
+	response.OK(w, map[string]interface{}{
+		"message": "Listing variations saved successfully",
+		"items":   saved,
+	})
 }
 
 func (s *providerService) ensureApprovedVendorForMainService(ctx context.Context, vendorID, mainServiceID uuid.UUID) error {

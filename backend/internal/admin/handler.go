@@ -162,6 +162,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, adminAuth func(http.Handler
 
 	mux.Handle("GET /api/v1/admin/services/{id}/components", adminAuth(http.HandlerFunc(h.HandleListComponentsForService)))
 	mux.Handle("POST /api/v1/admin/services/{id}/components", adminAuth(http.HandlerFunc(h.HandleMapComponentToService)))
+	mux.Handle("PUT /api/v1/admin/services/{id}/addons", adminAuth(http.HandlerFunc(h.HandleConfigureServiceAddons)))
 	mux.Handle("DELETE /api/v1/admin/services/{id}/components/{component_id}", adminAuth(http.HandlerFunc(h.HandleRemoveComponentFromService)))
 
 	mux.Handle("GET /api/v1/admin/components/{id}/requirements", adminAuth(http.HandlerFunc(h.HandleListRequirementFields)))
@@ -1912,6 +1913,29 @@ func (h *Handler) HandleMapComponentToService(w http.ResponseWriter, r *http.Req
 		return
 	}
 	response.OK(w, map[string]string{"message": "Component mapped to service successfully"})
+}
+
+func (h *Handler) HandleConfigureServiceAddons(w http.ResponseWriter, r *http.Request) {
+	serviceID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid service ID")
+		return
+	}
+	var req models.ConfigureServiceAddonsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.BadRequest(w, "Invalid JSON payload")
+		return
+	}
+	claims, _ := GetAdminClaims(r)
+	mappings, err := h.service.ConfigureServiceAddons(r.Context(), serviceID, &req, claims, r.RemoteAddr)
+	if err != nil {
+		response.BadRequest(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"message": "Add-on services configured successfully",
+		"items":   mappings,
+	})
 }
 
 func (h *Handler) HandleRemoveComponentFromService(w http.ResponseWriter, r *http.Request) {

@@ -88,9 +88,19 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
   final _securityDepositCtrl = TextEditingController(text: '0');
   final _rentalRulesCtrl = TextEditingController();
 
+  // Template-specific fields (Transport / Labour)
+  final _baseFareCtrl = TextEditingController();
+  final _loadCapacityCtrl = TextEditingController();
+  final _transportRadiusCtrl = TextEditingController();
+  final _crewSizeCtrl = TextEditingController();
+  final _shiftHoursCtrl = TextEditingController();
+
   // Step 3: Admin-mapped Service Components
   List<Map<String, dynamic>> _permittedComponents = [];
   final Map<String, Map<String, dynamic>> _componentState = {};
+
+  // Amazon-Style Product Variations (Optional)
+  final List<Map<String, dynamic>> _variationRows = [];
 
   @override
   void initState() {
@@ -191,10 +201,21 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     _customerInfoReqCtrl.dispose();
     _securityDepositCtrl.dispose();
     _rentalRulesCtrl.dispose();
+    _baseFareCtrl.dispose();
+    _loadCapacityCtrl.dispose();
+    _transportRadiusCtrl.dispose();
+    _crewSizeCtrl.dispose();
+    _shiftHoursCtrl.dispose();
     for (final st in _componentState.values) {
       (st['base_fee_ctrl'] as TextEditingController?)?.dispose();
       (st['rate_ctrl'] as TextEditingController?)?.dispose();
       (st['radius_ctrl'] as TextEditingController?)?.dispose();
+    }
+    for (final row in _variationRows) {
+      (row['name_ctrl'] as TextEditingController?)?.dispose();
+      (row['price_ctrl'] as TextEditingController?)?.dispose();
+      (row['moq_ctrl'] as TextEditingController?)?.dispose();
+      (row['stock_ctrl'] as TextEditingController?)?.dispose();
     }
     super.dispose();
   }
@@ -292,6 +313,21 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         if (rules['rental_rules'] != null) {
           _rentalRulesCtrl.text = rules['rental_rules'].toString();
         }
+        if (rules['base_fare'] != null) {
+          _baseFareCtrl.text = rules['base_fare'].toString();
+        }
+        if (rules['load_capacity_tons'] != null) {
+          _loadCapacityCtrl.text = rules['load_capacity_tons'].toString();
+        }
+        if (rules['transport_radius_km'] != null) {
+          _transportRadiusCtrl.text = rules['transport_radius_km'].toString();
+        }
+        if (rules['crew_size'] != null) {
+          _crewSizeCtrl.text = rules['crew_size'].toString();
+        }
+        if (rules['shift_hours'] != null) {
+          _shiftHoursCtrl.text = rules['shift_hours'].toString();
+        }
         if (rules['quantity_presets'] is List) {
           _quantityPresetsCtrl.text = (rules['quantity_presets'] as List)
               .map((e) => e.toString())
@@ -353,10 +389,146 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       final initialCatId = _selectedSubcategoryNode!['id']?.toString() ?? '';
       _loadPermittedComponents(initialCatId, showSpinner: false);
     }
+    if (existing != null) {
+      final existingId = existing['id']?.toString() ?? '';
+      if (existingId.isNotEmpty) {
+        _loadExistingVariations(existingId);
+      }
+    }
   }
+
+  Future<void> _loadExistingVariations(String listingId) async {
+    try {
+      final res = await _api.listListingVariations(listingId);
+      final rawItems = (res is Map ? res['items'] : res) as List? ?? const [];
+      if (!mounted) return;
+      setState(() {
+        for (final row in _variationRows) {
+          (row['name_ctrl'] as TextEditingController?)?.dispose();
+          (row['price_ctrl'] as TextEditingController?)?.dispose();
+          (row['moq_ctrl'] as TextEditingController?)?.dispose();
+          (row['stock_ctrl'] as TextEditingController?)?.dispose();
+        }
+        _variationRows.clear();
+        for (final item in rawItems.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(item);
+          _variationRows.add({
+            'id': m['id']?.toString(),
+            'name_ctrl': TextEditingController(
+                text: m['variation_name']?.toString() ?? ''),
+            'price_ctrl': TextEditingController(
+                text: ((m['unit_price'] as num?)?.toDouble() ?? 0) > 0
+                    ? (m['unit_price'] as num).toString()
+                    : ''),
+            'moq_ctrl': TextEditingController(
+                text: ((m['min_order_quantity'] as num?)?.toDouble() ?? 1)
+                    .toString()),
+            'stock_ctrl': TextEditingController(
+                text: m['available_stock'] != null
+                    ? m['available_stock'].toString()
+                    : ''),
+            'is_active': m['is_active'] != false,
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _addVariationRow() {
+    setState(() {
+      _variationRows.add({
+        'id': null,
+        'name_ctrl': TextEditingController(),
+        'price_ctrl':
+            TextEditingController(text: _regularPriceCtrl.text.trim()),
+        'moq_ctrl': TextEditingController(
+            text: _moqCtrl.text.trim().isEmpty ? '1' : _moqCtrl.text.trim()),
+        'stock_ctrl': TextEditingController(text: _stockCtrl.text.trim()),
+        'is_active': true,
+      });
+    });
+  }
+
+  void _removeVariationRow(int index) {
+    if (index < 0 || index >= _variationRows.length) return;
+    final row = _variationRows.removeAt(index);
+    (row['name_ctrl'] as TextEditingController?)?.dispose();
+    (row['price_ctrl'] as TextEditingController?)?.dispose();
+    (row['moq_ctrl'] as TextEditingController?)?.dispose();
+    (row['stock_ctrl'] as TextEditingController?)?.dispose();
+    setState(() {});
+  }
+
+  static const Set<String> _serviceUnits = {
+    'trip',
+    'km',
+    'hour',
+    'hr',
+    'day',
+    'shift',
+    'visit',
+    'job',
+    'worker',
+    'person',
+    'load',
+    'service',
+    'session',
+    'month',
+    'week',
+  };
+
+  String get _effectiveListingTemplate {
+    final subRules = _selectedSubcategoryNode?['booking_rules'];
+    final mainRules = _selectedMainService?['booking_rules'];
+    final explicit = (subRules is Map
+            ? subRules['listing_template']?.toString().trim()
+            : null) ??
+        (mainRules is Map
+            ? mainRules['listing_template']?.toString().trim()
+            : null);
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final u = _unitCtrl.text.trim().toLowerCase();
+    if (u == 'km' || u == 'trip') return 'transport_vehicle';
+    if (u == 'worker' || u == 'person' || u == 'shift' || u == 'load') {
+      return 'labour_manpower';
+    }
+    if (_selectedListingType == 'rental' ||
+        _selectedListingType == 'appointment_booking') {
+      return 'booking_rental';
+    }
+    return 'material_product';
+  }
+
+  bool get _isTransportTemplate =>
+      _effectiveListingTemplate == 'transport_vehicle';
+
+  bool get _isLabourTemplate => _effectiveListingTemplate == 'labour_manpower';
+
+  bool get _isServiceStyleListing =>
+      _isTransportTemplate ||
+      _isLabourTemplate ||
+      _serviceUnits.contains(_unitCtrl.text.trim().toLowerCase());
 
   void _applyCategoryPresetDefaults(Map<String, dynamic> node) {
     final rules = node['booking_rules'];
+    final parentRules = _selectedMainService?['booking_rules'];
+    final unitRaw = (rules is Map
+            ? (rules['pricing_unit'] ?? rules['selling_unit'] ?? rules['unit'])
+            : null) ??
+        (parentRules is Map
+            ? (parentRules['pricing_unit'] ??
+                parentRules['selling_unit'] ??
+                parentRules['unit'])
+            : null);
+    if (unitRaw != null && unitRaw.toString().trim().isNotEmpty) {
+      final resolvedUnit = unitRaw.toString().trim();
+      _unitCtrl.text = resolvedUnit;
+    }
+    if (_isServiceStyleListing) {
+      _stockTrackingMode = 'unlimited';
+    } else if (_stockTrackingMode == 'unlimited') {
+      _stockTrackingMode = 'tracked';
+    }
     if (rules is! Map) return;
     if (_quantityPresetsCtrl.text.trim().isEmpty &&
         rules['quantity_presets'] is List) {
@@ -639,10 +811,21 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           'border': const Color(0xFF99F6E4),
         };
       default:
+        final badgeLabel = _isTransportTemplate
+            ? 'Transport'
+            : (_isLabourTemplate
+                ? 'Labour'
+                : (_isServiceStyleListing ? 'Service' : 'Product'));
         return {
-          'label': 'Product',
-          'desc': 'Customers buy by quantity',
-          'icon': Icons.inventory_2_outlined,
+          'label': badgeLabel,
+          'desc': _isServiceStyleListing
+              ? 'Customers book by ${_unitCtrl.text.trim()}'
+              : 'Customers buy by quantity',
+          'icon': _isTransportTemplate
+              ? Icons.local_shipping_outlined
+              : (_isLabourTemplate
+                  ? Icons.engineering_outlined
+                  : Icons.inventory_2_outlined),
           'color': AppTheme.successGreen,
           'bg': AppTheme.successBg,
           'border': AppTheme.successBorder,
@@ -659,7 +842,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
       case 'rental':
         return 'Rental Price';
       default:
-        return 'Price & Stock';
+        if (_isTransportTemplate) return 'Transport Pricing & Capacity';
+        if (_isLabourTemplate) return 'Labour Rates & Crew';
+        return _isServiceStyleListing
+            ? 'Pricing & Availability'
+            : 'Price & Stock';
     }
   }
 
@@ -828,6 +1015,20 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           'rental_rules': _rentalRulesCtrl.text.trim(),
         });
       }
+      serviceRules['listing_template'] = _effectiveListingTemplate;
+      if (_isTransportTemplate) {
+        final bf = double.tryParse(_baseFareCtrl.text.trim());
+        final cap = double.tryParse(_loadCapacityCtrl.text.trim());
+        final rad = double.tryParse(_transportRadiusCtrl.text.trim());
+        if (bf != null && bf > 0) serviceRules['base_fare'] = bf;
+        if (cap != null && cap > 0) serviceRules['load_capacity_tons'] = cap;
+        if (rad != null && rad > 0) serviceRules['transport_radius_km'] = rad;
+      } else if (_isLabourTemplate) {
+        final crew = int.tryParse(_crewSizeCtrl.text.trim());
+        final hrs = double.tryParse(_shiftHoursCtrl.text.trim());
+        if (crew != null && crew > 0) serviceRules['crew_size'] = crew;
+        if (hrs != null && hrs > 0) serviceRules['shift_hours'] = hrs;
+      }
 
       final discVal = double.tryParse(_discountValCtrl.text.trim()) ?? 0.0;
       final finalP = _computedFinalPrice;
@@ -920,6 +1121,39 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           };
         }).toList();
         await _api.saveListingComponents(listingId, compPayloads);
+      }
+
+      if (listingId.isNotEmpty) {
+        final variationPayloads = <Map<String, dynamic>>[];
+        for (int i = 0; i < _variationRows.length; i++) {
+          final row = _variationRows[i];
+          final vName = (row['name_ctrl'] as TextEditingController).text.trim();
+          if (vName.isEmpty) continue;
+          final vPrice = double.tryParse(
+                  (row['price_ctrl'] as TextEditingController).text.trim()) ??
+              _computedFinalPrice;
+          final vMoq = double.tryParse(
+                  (row['moq_ctrl'] as TextEditingController).text.trim()) ??
+              1.0;
+          final vStockText =
+              (row['stock_ctrl'] as TextEditingController).text.trim();
+          final vStock =
+              vStockText.isEmpty ? null : double.tryParse(vStockText);
+          variationPayloads.add({
+            if (row['id'] != null && row['id'].toString().isNotEmpty)
+              'id': row['id'].toString(),
+            'variation_name': vName,
+            'unit_price': vPrice,
+            'min_order_quantity': vMoq > 0 ? vMoq : 1.0,
+            if (vStock != null) 'available_stock': vStock,
+            'stock_tracking_mode': _stockTrackingMode,
+            'sort_order': i,
+            'is_active': row['is_active'] != false,
+          });
+        }
+        if (variationPayloads.isNotEmpty || widget.existingListing != null) {
+          await _api.saveListingVariations(listingId, variationPayloads);
+        }
       }
 
       if (!mounted) return;
@@ -1893,13 +2127,59 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 ),
               ),
               Expanded(
-                child: TextField(
-                  controller: _unitCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                      labelText: 'Sold Per *',
-                      hintText: 'e.g. piece, bag, load',
-                      border: OutlineInputBorder()),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _unitCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                          labelText: _isServiceStyleListing
+                              ? 'Charged Per *'
+                              : 'Sold Per *',
+                          hintText: _isServiceStyleListing
+                              ? 'e.g. km, trip, hour, day'
+                              : 'e.g. piece, bag, kg',
+                          border: const OutlineInputBorder()),
+                    ),
+                    if (_isServiceStyleListing) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: (_isLabourTemplate
+                                ? ['worker', 'load', 'hour', 'day', 'shift']
+                                : ['km', 'trip', 'hour', 'day'])
+                            .map((u) {
+                          final active =
+                              _unitCtrl.text.trim().toLowerCase() == u;
+                          return ChoiceChip(
+                            label: Text(u,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: active
+                                      ? Colors.white
+                                      : AppTheme.textPrimary,
+                                )),
+                            selected: active,
+                            selectedColor: AppTheme.textPrimary,
+                            backgroundColor: AppTheme.backgroundLight,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onSelected: (_) {
+                              setState(() {
+                                _unitCtrl.text = u;
+                                _unitCtrl.selection = TextSelection.collapsed(
+                                    offset: u.length);
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -1913,6 +2193,75 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 color: AppTheme.successGreen,
                 fontWeight: FontWeight.w600,
               ),
+            ),
+          ],
+          if (_isTransportTemplate) ...[
+            const SizedBox(height: 12),
+            ResponsiveRowColumn(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _baseFareCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Base / Min Fare (₹)',
+                      hintText: 'e.g. 300 (optional)',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _loadCapacityCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Max Load (Tons)',
+                      hintText: 'e.g. 5',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _transportRadiusCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Service Radius (km)',
+                      hintText: 'e.g. 50',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (_isLabourTemplate) ...[
+            const SizedBox(height: 12),
+            ResponsiveRowColumn(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _crewSizeCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: _modernDecoration(
+                      labelText: 'Crew / Team Size',
+                      hintText: 'e.g. 4 workers',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _shiftHoursCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _modernDecoration(
+                      labelText: 'Shift Duration (hrs)',
+                      hintText: 'e.g. 8',
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           const SizedBox(height: 12),
@@ -1956,18 +2305,27 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _stockTrackingMode == 'untracked'
-                      ? 'tracked'
+                      ? (_isServiceStyleListing ? 'unlimited' : 'tracked')
                       : _stockTrackingMode,
                   isExpanded: true,
-                  decoration: _modernDecoration(labelText: 'Stock Mode'),
-                  items: const [
+                  decoration: _modernDecoration(
+                      labelText: _isServiceStyleListing
+                          ? 'Availability Mode'
+                          : 'Stock Mode'),
+                  items: [
                     DropdownMenuItem(
                         value: 'tracked',
-                        child: Text('Tracked Inventory',
+                        child: Text(
+                            _isServiceStyleListing
+                                ? 'Limited Fleet / Slots'
+                                : 'Tracked Inventory',
                             overflow: TextOverflow.ellipsis)),
                     DropdownMenuItem(
                         value: 'unlimited',
-                        child: Text('Unlimited (Made to Order)',
+                        child: Text(
+                            _isServiceStyleListing
+                                ? 'Available on Demand'
+                                : 'Unlimited (Made to Order)',
                             overflow: TextOverflow.ellipsis)),
                   ],
                   onChanged: (v) =>
@@ -1993,47 +2351,41 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ResponsiveRowColumn(
-            spacing: 12,
-            children: [
-              if (_stockTrackingMode != 'unlimited')
+          if (_stockTrackingMode != 'unlimited') ...[
+            const SizedBox(height: 12),
+            ResponsiveRowColumn(
+              spacing: 12,
+              children: [
                 Expanded(
                   child: TextField(
                     controller: _stockCtrl,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: _modernDecoration(
-                      labelText: 'Available Stock ($unitLabel) *',
-                      hintText: 'e.g. 5000',
+                      labelText: _isServiceStyleListing
+                          ? 'Available Fleet / Slots *'
+                          : 'Available Stock ($unitLabel) *',
+                      hintText: _isServiceStyleListing ? 'e.g. 5' : 'e.g. 5000',
                     ),
                   ),
                 ),
-              if (_stockTrackingMode != 'unlimited')
-                Expanded(
-                  child: TextField(
-                    controller: _lowStockThresholdCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: _modernDecoration(
-                      labelText: 'Low-Stock Warning (Optional)',
-                      hintText: 'Auto default by unit (0 = mute)',
+                if (!_isServiceStyleListing)
+                  Expanded(
+                    child: TextField(
+                      controller: _lowStockThresholdCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: _modernDecoration(
+                        labelText: 'Low-Stock Warning (Optional)',
+                        hintText: 'Auto default by unit (0 = mute)',
+                      ),
                     ),
                   ),
-                ),
-              Expanded(
-                child: TextField(
-                  controller: _quantityStepCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: _modernDecoration(
-                    labelText: 'Qty Step ($unitLabel)',
-                    hintText: 'e.g. 1 or 50',
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 18),
+          _buildVariationsSection(unitLabel),
         ] else if (_selectedListingType == 'appointment_booking') ...[
           ResponsiveRowColumn(
             spacing: 12,
@@ -2259,6 +2611,169 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     );
   }
 
+  Widget _buildVariationsSection(String unitLabel) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isServiceStyleListing
+                          ? 'Service Options / Variants (Optional)'
+                          : 'Product Variations (Optional)',
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _isServiceStyleListing
+                          ? 'Add vehicle types, capacities, or packages (e.g. 6-Wheeler, 10-Wheeler, Tipper) with separate pricing.'
+                          : 'Add sizes, grades, or variants (e.g. 4 inch, 6 inch, 8 inch) with separate price & stock.',
+                      style: const TextStyle(
+                          fontSize: 11.5, color: AppTheme.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _addVariationRow,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add Option'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.textPrimary,
+                  side: const BorderSide(color: AppTheme.borderSubtle),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                ),
+              ),
+            ],
+          ),
+          if (_variationRows.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...List.generate(_variationRows.length, (idx) {
+              final row = _variationRows[idx];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Option ${idx + 1}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'Remove variation',
+                          icon: const Icon(Icons.delete_outline,
+                              size: 18, color: AppTheme.errorRed),
+                          onPressed: () => _removeVariationRow(idx),
+                          constraints: const BoxConstraints(),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ResponsiveRowColumn(
+                      spacing: 10,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller:
+                                row['name_ctrl'] as TextEditingController,
+                            decoration: _modernDecoration(
+                              labelText: _isServiceStyleListing
+                                  ? 'Option / Variant Name *'
+                                  : 'Variation Name *',
+                              hintText: _isServiceStyleListing
+                                  ? 'e.g. 6-Wheeler / 5 Ton'
+                                  : 'e.g. 4 inch / Grade A',
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller:
+                                row['price_ctrl'] as TextEditingController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: _modernDecoration(
+                              labelText: 'Price (₹ / $unitLabel) *',
+                              hintText: _isServiceStyleListing ? '150' : '25',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ResponsiveRowColumn(
+                      spacing: 10,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller:
+                                row['moq_ctrl'] as TextEditingController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: _modernDecoration(
+                              labelText: 'Min Qty ($unitLabel)',
+                              hintText: _isServiceStyleListing ? '1' : '100',
+                            ),
+                          ),
+                        ),
+                        if (_stockTrackingMode != 'unlimited')
+                          Expanded(
+                            child: TextField(
+                              controller:
+                                  row['stock_ctrl'] as TextEditingController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: _modernDecoration(
+                                labelText: _isServiceStyleListing
+                                    ? 'Available Fleet / Slots'
+                                    : 'Available Stock',
+                                hintText:
+                                    _isServiceStyleListing ? '5' : '5000',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildStep3Components() {
     if (_isLoadingComponents) {
       return const Center(
@@ -2268,11 +2783,11 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Delivery & Extra Services',
+        const Text('Bundled Add-on Services',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
         const Text(
-          'Choose which extra services you offer with this item.',
+          'Toggle ON the add-on services already included in your base listing price (e.g. Bricks + Loading). Leave OFF any service you do not provide — customers can book a partner vendor or self-arrange.',
           style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
         const SizedBox(height: 14),
@@ -2280,202 +2795,66 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
           final st = entry.value;
           final mapping = st['mapping'] as Map<String, dynamic>;
           final comp = st['component'] as Map<String, dynamic>;
-          final name = comp['display_name']?.toString() ?? 'Component';
+          final name = comp['display_name']?.toString() ?? 'Add-on Service';
           final mode = st['offering_mode']?.toString() ?? 'NOT_OFFERED';
-          final priceControl =
-              mapping['price_control']?.toString() ?? 'VENDOR_CONFIGURED';
-          final adminFixedPrice =
-              (mapping['admin_fixed_price'] as num?)?.toDouble() ?? 0.0;
-          final isMandatory = mapping['is_mandatory'] == true;
-          final allowInc = mapping['allow_vendor_inclusion'] != false;
-          final allowOpt = mapping['allow_vendor_optional'] != false;
-          final allowExcl = mapping['allow_exclusion'] != false && !isMandatory;
-          final allowCust = mapping['allow_customer_arranged'] != false &&
-              (isMandatory || !allowExcl || mode == 'CUSTOMER_ARRANGED');
-
-          String helperText;
-          if (mode == 'INCLUDED_IN_BASE') {
-            helperText =
-                'Included in the item\'s base price. Customer pays ₹0 extra.';
-          } else if (mode == 'OPTIONAL_ADDON') {
-            if (priceControl == 'ADMIN_FIXED') {
-              helperText =
-                  'Fixed price set by DODO: ₹${adminFixedPrice.toStringAsFixed(2)}';
-            } else if (priceControl == 'FREE') {
-              helperText = 'Optional extra provided at ₹0 additional charge.';
-            } else {
-              helperText = 'Customer can add this for an extra charge.';
-            }
-          } else if (mode == 'CUSTOMER_ARRANGED') {
-            helperText = 'Customer arranges this on their own.';
-          } else {
-            helperText = 'Not offered for this item.';
-          }
+          final isIncluded =
+              mode == 'INCLUDED_IN_BASE' || mode == 'OPTIONAL_ADDON';
+          final allowPartner = mapping['allow_partner_vendor'] != false;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppTheme.white,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.borderSubtle),
+              color: isIncluded ? AppTheme.successBg : AppTheme.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color:
+                    isIncluded ? AppTheme.successBorder : AppTheme.borderSubtle,
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(name,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
-                    ),
-                    if ((comp['pricing_type']?.toString() ?? '').isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(right: 6),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surfaceMuted,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppTheme.borderSubtle),
-                        ),
-                        child: Text(
-                          switch (comp['pricing_type']?.toString()) {
-                            'distance_matrix' => 'Per KM',
-                            'unit_multiplier' => 'Per Unit',
-                            'tiered_slab' => 'Tiered',
-                            'custom_quote' => 'Custom Quote',
-                            _ => 'Flat Fee',
-                          },
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textSecondary,
-                          ),
-                        ),
-                      ),
-                    if (isMandatory)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppTheme.warningBg,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppTheme.warningBorder),
-                        ),
-                        child: const Text(
-                          'Required',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.warningAmber,
-                          ),
-                        ),
-                      ),
-                  ],
+                Icon(
+                  isIncluded ? Icons.check_circle : Icons.add_circle_outline,
+                  color: isIncluded
+                      ? AppTheme.successGreen
+                      : AppTheme.textSecondary,
+                  size: 22,
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (allowInc)
-                      _buildModeChoiceChip(
-                        label: 'Included in Price',
-                        selected: mode == 'INCLUDED_IN_BASE',
-                        selectedColor: AppTheme.successGreen,
-                        selectedBg: AppTheme.successBg,
-                        selectedBorder: AppTheme.successBorder,
-                        onSelected: () => setState(
-                            () => st['offering_mode'] = 'INCLUDED_IN_BASE'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14),
                       ),
-                    if (allowOpt)
-                      _buildModeChoiceChip(
-                        label: 'Extra Charge',
-                        selected: mode == 'OPTIONAL_ADDON',
-                        selectedColor: AppTheme.infoBlue,
-                        selectedBg: AppTheme.infoBg,
-                        selectedBorder: AppTheme.infoBorder,
-                        onSelected: () => setState(
-                            () => st['offering_mode'] = 'OPTIONAL_ADDON'),
+                      const SizedBox(height: 2),
+                      Text(
+                        isIncluded
+                            ? 'Included in your base listing price (₹0 extra for customer)'
+                            : (allowPartner
+                                ? 'Not provided by you — customer can book a partner $name vendor or self-arrange'
+                                : 'Not provided by you — customer arranges on their own'),
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppTheme.textSecondary),
                       ),
-                    if (allowCust)
-                      _buildModeChoiceChip(
-                        label: 'Customer Arranges',
-                        selected: mode == 'CUSTOMER_ARRANGED',
-                        selectedColor: AppTheme.warningAmber,
-                        selectedBg: AppTheme.warningBg,
-                        selectedBorder: AppTheme.warningBorder,
-                        onSelected: () => setState(
-                            () => st['offering_mode'] = 'CUSTOMER_ARRANGED'),
-                      ),
-                    if (allowExcl)
-                      _buildModeChoiceChip(
-                        label: 'Not Available',
-                        selected: mode == 'NOT_OFFERED',
-                        selectedColor: AppTheme.textSecondary,
-                        selectedBg: AppTheme.surfaceMuted,
-                        selectedBorder: AppTheme.borderSubtle,
-                        onSelected: () =>
-                            setState(() => st['offering_mode'] = 'NOT_OFFERED'),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  helperText,
-                  style: const TextStyle(
-                      fontSize: 11.5, color: AppTheme.textSecondary),
+                const SizedBox(width: 8),
+                Switch.adaptive(
+                  value: isIncluded,
+                  activeTrackColor: AppTheme.successGreen,
+                  onChanged: (checked) {
+                    setState(() {
+                      st['offering_mode'] =
+                          checked ? 'INCLUDED_IN_BASE' : 'NOT_OFFERED';
+                    });
+                  },
                 ),
-                if (mode == 'OPTIONAL_ADDON' &&
-                    priceControl == 'VENDOR_CONFIGURED') ...[
-                  const SizedBox(height: 10),
-                  Builder(builder: (_) {
-                    final pType =
-                        comp['pricing_type']?.toString() ?? 'fixed_flat';
-                    final showVariableRate = pType == 'distance_matrix' ||
-                        pType == 'unit_multiplier' ||
-                        pType == 'tiered_slab';
-                    final baseField = TextField(
-                      controller: st['base_fee_ctrl'] as TextEditingController,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        labelText: showVariableRate
-                            ? 'Base Fee (₹, optional)'
-                            : 'Extra Charge (₹)',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    );
-                    if (!showVariableRate) return baseField;
-                    final rateLabel = pType == 'distance_matrix'
-                        ? 'Per KM Rate (₹)'
-                        : 'Per Unit Rate (₹)';
-                    return ResponsiveRowColumn(
-                      spacing: 10,
-                      children: [
-                        Expanded(child: baseField),
-                        Expanded(
-                          child: TextField(
-                            controller:
-                                st['rate_ctrl'] as TextEditingController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            onChanged: (_) => setState(() {}),
-                            decoration: InputDecoration(
-                              labelText: rateLabel,
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
-                ],
               ],
             ),
           );
@@ -2556,32 +2935,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             () => setState(() => _currentStep = 2),
           ),
       ],
-    );
-  }
-
-  Widget _buildModeChoiceChip({
-    required String label,
-    required bool selected,
-    required Color selectedColor,
-    required Color selectedBg,
-    required Color selectedBorder,
-    required VoidCallback onSelected,
-  }) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      backgroundColor: AppTheme.white,
-      selectedColor: selectedBg,
-      checkmarkColor: selectedColor,
-      labelStyle: TextStyle(
-        fontSize: 12.5,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        color: selected ? selectedColor : AppTheme.textSecondary,
-      ),
-      side: BorderSide(
-        color: selected ? selectedBorder : AppTheme.borderSubtle,
-      ),
-      onSelected: (_) => onSelected(),
     );
   }
 

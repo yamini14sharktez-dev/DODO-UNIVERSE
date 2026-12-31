@@ -568,8 +568,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
 
   List<Map<String, dynamic>> _buildCartItemsPayload() {
     final address = _addressCtrl.text.trim();
-    return _cart.items.map((it) {
-      final json = it.toCheckoutJson();
+    return _cart.buildStackCheckoutItems().map((json) {
       if (address.isNotEmpty) {
         final rawInputs = json['customer_inputs'];
         final inputs = rawInputs is Map
@@ -1582,6 +1581,75 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             ],
           ),
         ],
+        if (item.attachedPartnerAddons.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          ...List.generate(item.attachedPartnerAddons.length, (pIdx) {
+            final partner = item.attachedPartnerAddons[pIdx];
+            final isTransport =
+                partner.componentName.toLowerCase().contains('transport');
+            final bgColor = isTransport ? AppTheme.infoBg : AppTheme.warningBg;
+            final borderColor =
+                isTransport ? AppTheme.infoBorder : AppTheme.warningBorder;
+            final accentColor =
+                isTransport ? AppTheme.infoBlue : AppTheme.warningAmber;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    isTransport
+                        ? Icons.local_shipping_outlined
+                        : Icons.engineering_outlined,
+                    size: 18,
+                    color: accentColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Partner Vendor ${pIdx + 2} • ${partner.partnerVendorName}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: accentColor,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isTransport
+                              ? '${partner.componentName} • ${item.vendorName} → Site'
+                              : '${partner.componentName} • ${partner.partnerListingTitle}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '₹${partner.unitPrice % 1 == 0 ? partner.unitPrice.toInt() : partner.unitPrice.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
         if (showDivider)
           const Divider(height: 22, color: AppTheme.borderSubtle),
       ],
@@ -1596,6 +1664,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
     double taxesTotal = 0.0;
 
     for (var it in _cart.items) {
+      servicesTotal += it.partnerAddonsTotal;
       final q = it.latestQuote;
       if (q != null) {
         baseMaterialTotal += (q['base_material_price'] as num?)?.toDouble() ??
@@ -1652,35 +1721,70 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
             ),
           ),
           const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: _selectedPaymentMethod,
-            isExpanded: true,
-            decoration: const InputDecoration(isDense: true),
-            items: const [
-              DropdownMenuItem(
-                  value: 'UPI',
-                  child: Text('Instant UPI (GPay / PhonePe)',
-                      overflow: TextOverflow.ellipsis)),
-              DropdownMenuItem(
-                  value: 'CARD',
-                  child: Text('Credit / Debit Card',
-                      overflow: TextOverflow.ellipsis)),
-              DropdownMenuItem(
-                  value: 'NET_BANKING',
-                  child: Text('Net Banking', overflow: TextOverflow.ellipsis)),
-              DropdownMenuItem(
-                  value: 'COD',
-                  child: Text('Cash / Pay on Delivery (Vendor Confirms)',
-                      overflow: TextOverflow.ellipsis)),
-              DropdownMenuItem(
-                  value: 'ESCROW_WALLET',
-                  child: Text('DODO Escrow Wallet',
-                      overflow: TextOverflow.ellipsis)),
-            ],
-            onChanged: (val) {
-              if (val != null) setState(() => _selectedPaymentMethod = val);
-            },
-          ),
+          Builder(builder: (_) {
+            final hasPartners =
+                _cart.items.any((it) => it.attachedPartnerAddons.isNotEmpty);
+            final effectiveMethod =
+                (hasPartners && _selectedPaymentMethod == 'COD')
+                    ? 'UPI'
+                    : _selectedPaymentMethod;
+            if (hasPartners && _selectedPaymentMethod == 'COD') {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _selectedPaymentMethod == 'COD') {
+                  setState(() => _selectedPaymentMethod = 'UPI');
+                }
+              });
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: effectiveMethod,
+                  isExpanded: true,
+                  decoration: const InputDecoration(isDense: true),
+                  items: [
+                    const DropdownMenuItem(
+                        value: 'UPI',
+                        child: Text('UPI (GPay / PhonePe)',
+                            overflow: TextOverflow.ellipsis)),
+                    const DropdownMenuItem(
+                        value: 'CARD',
+                        child: Text('Credit / Debit Card',
+                            overflow: TextOverflow.ellipsis)),
+                    const DropdownMenuItem(
+                        value: 'NET_BANKING',
+                        child: Text('Net Banking',
+                            overflow: TextOverflow.ellipsis)),
+                    if (!hasPartners)
+                      const DropdownMenuItem(
+                          value: 'COD',
+                          child: Text(
+                              'Cash on Delivery',
+                              overflow: TextOverflow.ellipsis)),
+                    const DropdownMenuItem(
+                        value: 'ESCROW_WALLET',
+                        child: Text('DODO Escrow Wallet',
+                            overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedPaymentMethod = val);
+                    }
+                  },
+                ),
+                if (hasPartners) ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Online payment required for multi-vendor orders.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            );
+          }),
           const Divider(height: 22, color: AppTheme.borderSubtle),
           _buildPriceRow('Items Subtotal', baseMaterialTotal),
           if (servicesTotal > 0) ...[

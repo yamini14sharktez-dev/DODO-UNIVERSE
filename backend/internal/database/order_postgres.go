@@ -64,6 +64,28 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 		idemKey = sql.NullString{String: trimmed, Valid: true}
 	}
 
+	stackRole := strings.TrimSpace(order.StackRole)
+	if stackRole == "" {
+		stackRole = "primary"
+	}
+	var pickupAddr interface{}
+	if len(order.PickupAddress) > 0 {
+		pickupAddr = []byte(order.PickupAddress)
+	}
+	var loadSum interface{}
+	if len(order.LoadSummary) > 0 {
+		loadSum = []byte(order.LoadSummary)
+	}
+	var varLabel sql.NullString
+	if trimmed := strings.TrimSpace(order.VariationLabel); trimmed != "" {
+		varLabel = sql.NullString{String: trimmed, Valid: true}
+	}
+
+	initialStatus := strings.TrimSpace(order.Status)
+	if initialStatus == "" {
+		initialStatus = "pending"
+	}
+
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		query := `
 			INSERT INTO public.orders (
@@ -71,14 +93,19 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 				status, total_amount, commission_amount, order_details,
 				master_order_id, configuration_snapshot, fulfillment_type,
 				stock_state, payment_expires_at, vendor_response_due_at, idempotency_key,
+				stack_role, parent_order_id, linked_component_id, pickup_address, load_summary,
+				variation_id, variation_label,
 				created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $24)
 		`
 		_, err := tx.ExecContext(ctx, query,
 			order.ID, order.CustomerID, order.VendorID, order.ListingID, order.OrderType,
-			order.TotalAmount, order.CommissionAmount, oDetails,
+			initialStatus, order.TotalAmount, order.CommissionAmount, oDetails,
 			order.MasterOrderID, cfgSnap, fType,
-			stockState, order.PaymentExpiresAt, order.VendorResponseDueAt, idemKey, now,
+			stockState, order.PaymentExpiresAt, order.VendorResponseDueAt, idemKey,
+			stackRole, order.ParentOrderID, order.LinkedComponentID, pickupAddr, loadSum,
+			order.VariationID, varLabel,
+			now,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to insert product order: %w", err)
@@ -98,8 +125,8 @@ func (r *pgOrderRepo) CreateProductOrder(ctx context.Context, order *models.Admi
 			return fmt.Errorf("failed to record initial status history: %w", err)
 		}
 
-		// Insert incoming order notification for the assigned vendor
-		if order.VendorID != uuid.Nil {
+		// Insert incoming order notification for the assigned vendor (held until Vendor 1 accepts if awaiting_primary_acceptance)
+		if order.VendorID != uuid.Nil && initialStatus != "awaiting_primary_acceptance" {
 			metaMap := map[string]interface{}{
 				"order_id":       order.ID.String(),
 				"status":         "pending",
@@ -649,6 +676,30 @@ func (r *pgOrderRepo) UpdateOrderDeliveryAddress(ctx context.Context, orderID uu
 			SET service_address = $1, updated_at = $2
 			WHERE order_id = $3
 		`, newBookingAddress, now, orderID)
+	}
+	return nil
+}
+
+func (r *pgOrderRepo) ReplaceOrderVendor(ctx context.Context, orderID, newVendorID, newListingID uuid.UUID, newTotalAmount float64, newStatus string, newDetails json.RawMessage) error {
+	now := time.Now().UTC()
+	if strings.TrimSpace(newStatus) == "" {
+		newStatus = "pending"
+	}
+	res, err := r.q().ExecContext(ctx, `
+		UPDATE public.orders
+		SET vendor_id = $1,
+		    listing_id = $2,
+		    total_amount = $3,
+		    status = $4,
+		    order_details = COALESCE($5, order_details),
+		    updated_at = $6
+		WHERE id = $7
+	`, newVendorID, newListingID, newTotalAmount, newStatus, newDetails, now, orderID)
+	if err != nil {
+		return err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

@@ -735,6 +735,41 @@ class ApiClient {
     });
   }
 
+  Future<dynamic> listListingVariations(String listingId) async {
+    return await get('/api/v1/vendor/listings/$listingId/variations');
+  }
+
+  Future<dynamic> saveListingVariations(
+      String listingId, List<Map<String, dynamic>> variations) async {
+    return await put('/api/v1/vendor/listings/$listingId/variations', body: {
+      'variations': variations,
+    });
+  }
+
+  Future<dynamic> getAddonPartnerVendors(
+    String addonServiceId, {
+    String? excludeVendorId,
+    double? pickupLat,
+    double? pickupLng,
+  }) async {
+    final params = <String, String>{
+      'addon_service_id': addonServiceId,
+      if (excludeVendorId != null && excludeVendorId.isNotEmpty)
+        'exclude_vendor_id': excludeVendorId,
+      if (pickupLat != null) 'pickup_lat': pickupLat.toString(),
+      if (pickupLng != null) 'pickup_lng': pickupLng.toString(),
+    };
+    final qs = Uri(queryParameters: params).query;
+    return await get('/api/v1/catalog/addon-vendors?$qs');
+  }
+
+  Future<dynamic> replaceOrderVendor(
+      String orderId, String newListingId) async {
+    return await post('/api/v1/orders/$orderId/replace-vendor', body: {
+      'new_listing_id': newListingId,
+    });
+  }
+
   Future<dynamic> getVendorNotifications() async {
     return await get('/api/v1/vendor/notifications');
   }
@@ -1127,6 +1162,7 @@ class ApiClient {
   Future<dynamic> calculateQuote({
     Map<String, dynamic>? body,
     String? listingId,
+    String? variationId,
     double? quantity,
     List<String>? selectedComponentIds,
     List<String>? customerArrangedComponentIds,
@@ -1138,6 +1174,8 @@ class ApiClient {
     }
     return await post('/api/v1/cart/quote', body: {
       'listing_id': listingId ?? '',
+      if (variationId != null && variationId.isNotEmpty)
+        'variation_id': variationId,
       'quantity': quantity ?? 1.0,
       'selected_component_ids': selectedComponentIds ?? [],
       if (customerArrangedComponentIds != null &&

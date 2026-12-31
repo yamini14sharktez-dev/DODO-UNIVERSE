@@ -68,7 +68,7 @@ class AdminSidebar extends StatelessWidget {
           Icons.view_carousel_outlined),
       _Item(AdminModule.homeSections, 'Home Service Sections',
           Icons.dashboard_customize_outlined),
-      _Item(AdminModule.serviceComponents, 'Service Components',
+      _Item(AdminModule.serviceComponents, 'Add-on Services',
           Icons.extension_outlined),
       _Item(AdminModule.formBuilder, 'Dynamic Form Builder',
           Icons.dynamic_form_outlined),

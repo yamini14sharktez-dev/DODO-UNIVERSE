@@ -1054,6 +1054,160 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
       return _detailRow(label, value ? 'Yes' : 'No');
     }
     if (value is List) {
+      if (value.isEmpty) {
+        return _detailRow(label, 'None');
+      }
+      // Repeatable Group entries (e.g. Cars / Vehicles list of maps)
+      if (value.first is Map) {
+        final maps = value
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$label (${maps.length})',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AdminTheme.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...maps.asMap().entries.map((item) {
+                final idx = item.key;
+                final m = item.value;
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AdminTheme.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$label #${idx + 1}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                          color: AdminTheme.pine800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      ...m.entries.map((e) {
+                        final k = _humanizeKey(e.key);
+                        final v = e.value;
+                        if (v is String && v.startsWith('vault/')) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text('$k:',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AdminTheme.textSecondary)),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () => _previewDocument(
+                                      k, v.split('/').last, v),
+                                  icon: const Icon(Icons.visibility_outlined,
+                                      size: 14),
+                                  label: const Text('View File',
+                                      style: TextStyle(fontSize: 12)),
+                                  style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                        if (v is List &&
+                            v.isNotEmpty &&
+                            v.first.toString().startsWith('vault/')) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('$k (${v.length} files):',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AdminTheme.textSecondary)),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: v.asMap().entries.map((fe) {
+                                    final fp = fe.value.toString();
+                                    return ActionChip(
+                                      avatar: const Icon(
+                                          Icons.insert_drive_file_outlined,
+                                          size: 14),
+                                      label: Text('File #${fe.key + 1}',
+                                          style: const TextStyle(fontSize: 11)),
+                                      onPressed: () => _previewDocument(
+                                          k, fp.split('/').last, fp),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                        return _detailRow(k, v?.toString().trim() ?? '—');
+                      }),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        );
+      }
+
+      // Multi-file upload list of vault/ paths
+      if (value.first.toString().startsWith('vault/')) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$label (${value.length} files)',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AdminTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: value.asMap().entries.map((fe) {
+                  final fp = fe.value.toString();
+                  return ActionChip(
+                    avatar: const Icon(Icons.visibility_outlined, size: 14),
+                    label: Text('View File #${fe.key + 1}',
+                        style: const TextStyle(fontSize: 12)),
+                    onPressed: () =>
+                        _previewDocument(label, fp.split('/').last, fp),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        );
+      }
+
       final items = value
           .map((e) => e.toString().trim())
           .where((e) => e.isNotEmpty)

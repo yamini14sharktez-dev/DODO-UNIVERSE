@@ -111,6 +111,7 @@ type ServiceComponent struct {
 	Description             string                       `json:"description,omitempty"`
 	IconName                string                       `json:"icon_name,omitempty"`
 	PricingType             string                       `json:"pricing_type"`
+	LinkedServiceID         *uuid.UUID                   `json:"linked_service_id,omitempty"`
 	IsActive                bool                         `json:"is_active"`
 	RequiresApproval        bool                         `json:"requires_approval"`
 	SortOrder               int                          `json:"sort_order"`
@@ -140,6 +141,7 @@ type ServiceComponentMapping struct {
 	AllowVendorOptional   bool              `json:"allow_vendor_optional"`
 	AllowCustomerArranged bool              `json:"allow_customer_arranged"`
 	AllowExclusion        bool              `json:"allow_exclusion"`
+	AllowPartnerVendor    bool              `json:"allow_partner_vendor"`
 	DependencyRules       json.RawMessage   `json:"dependency_rules,omitempty"`
 	MinQuantity           *float64          `json:"min_quantity,omitempty"`
 	MaxQuantity           *float64          `json:"max_quantity,omitempty"`
@@ -270,23 +272,25 @@ type OrderAdditionalRequest struct {
 
 // Admin Component Request DTOs
 type CreateServiceComponentRequest struct {
-	ComponentKey     string `json:"component_key"`
-	DisplayName      string `json:"display_name"`
-	Description      string `json:"description"`
-	IconName         string `json:"icon_name"`
-	PricingType      string `json:"pricing_type"`
-	RequiresApproval bool   `json:"requires_approval"`
-	SortOrder        int    `json:"sort_order"`
+	ComponentKey     string     `json:"component_key"`
+	DisplayName      string     `json:"display_name"`
+	Description      string     `json:"description"`
+	IconName         string     `json:"icon_name"`
+	PricingType      string     `json:"pricing_type"`
+	LinkedServiceID  *uuid.UUID `json:"linked_service_id,omitempty"`
+	RequiresApproval bool       `json:"requires_approval"`
+	SortOrder        int        `json:"sort_order"`
 }
 
 type UpdateServiceComponentRequest struct {
-	DisplayName      string `json:"display_name"`
-	Description      string `json:"description"`
-	IconName         string `json:"icon_name"`
-	PricingType      string `json:"pricing_type"`
-	IsActive         bool   `json:"is_active"`
-	RequiresApproval bool   `json:"requires_approval"`
-	SortOrder        int    `json:"sort_order"`
+	DisplayName      string     `json:"display_name"`
+	Description      string     `json:"description"`
+	IconName         string     `json:"icon_name"`
+	PricingType      string     `json:"pricing_type"`
+	LinkedServiceID  *uuid.UUID `json:"linked_service_id,omitempty"`
+	IsActive         bool       `json:"is_active"`
+	RequiresApproval bool       `json:"requires_approval"`
+	SortOrder        int        `json:"sort_order"`
 }
 
 type MapComponentRequest struct {
@@ -301,9 +305,25 @@ type MapComponentRequest struct {
 	AllowVendorOptional   bool            `json:"allow_vendor_optional"`
 	AllowCustomerArranged bool            `json:"allow_customer_arranged"`
 	AllowExclusion        bool            `json:"allow_exclusion"`
+	AllowPartnerVendor    *bool           `json:"allow_partner_vendor,omitempty"`
 	DependencyRules       json.RawMessage `json:"dependency_rules"`
 	MinQuantity           *float64        `json:"min_quantity,omitempty"`
 	MaxQuantity           *float64        `json:"max_quantity,omitempty"`
+}
+
+// ServiceAddonConfigItem links an existing Service (Main Service / Category) as an
+// Add-on Service for a target Main Service in one atomic Admin configuration call.
+type ServiceAddonConfigItem struct {
+	AddonServiceID        uuid.UUID `json:"addon_service_id"`
+	IsMandatory           bool      `json:"is_mandatory"`
+	AllowVendorInclusion  bool      `json:"allow_vendor_inclusion"`
+	AllowVendorOptional   bool      `json:"allow_vendor_optional"`
+	AllowCustomerArranged bool      `json:"allow_customer_arranged"`
+	AllowPartnerVendor    bool      `json:"allow_partner_vendor"`
+}
+
+type ConfigureServiceAddonsRequest struct {
+	Addons []ServiceAddonConfigItem `json:"addons"`
 }
 
 type CreateRequirementFieldRequest struct {
@@ -391,4 +411,30 @@ type MainServiceIncidentMapping struct {
 	PromptMessage     string                  `json:"prompt_message"`
 	IsActive          bool                    `json:"is_active"`
 	CreatedAt         time.Time               `json:"created_at"`
+}
+
+// ListingVariation represents an Amazon-style product variation (e.g. "4 inch", "6 inch", "Grade A")
+// under a single product_listings row with its own price, MOQ, stock, and optional image.
+type ListingVariation struct {
+	ID                uuid.UUID       `json:"id"`
+	ListingID         uuid.UUID       `json:"listing_id"`
+	VariationName     string          `json:"variation_name"`
+	Attributes        json.RawMessage `json:"attributes,omitempty"`
+	SKU               string          `json:"sku,omitempty"`
+	UnitPrice         float64         `json:"unit_price"`
+	RegularPrice      *float64        `json:"regular_price,omitempty"`
+	MinOrderQuantity  float64         `json:"min_order_quantity"`
+	AvailableStock    *float64        `json:"available_stock,omitempty"`
+	ReservedStock     float64         `json:"reserved_stock"`
+	StockTrackingMode string          `json:"stock_tracking_mode"`
+	ImageURL          string          `json:"image_url,omitempty"`
+	SortOrder         int             `json:"sort_order"`
+	IsActive          bool            `json:"is_active"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+	DeletedAt         *time.Time      `json:"deleted_at,omitempty"`
+}
+
+type SaveListingVariationsRequest struct {
+	Variations []*ListingVariation `json:"variations"`
 }
