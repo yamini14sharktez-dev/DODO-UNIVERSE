@@ -18,6 +18,7 @@ import (
 // Cart & Quote Request/Response DTOs
 type CartItemQuoteRequest struct {
 	ListingID                    uuid.UUID              `json:"listing_id"`
+	VariationID                  *uuid.UUID             `json:"variation_id,omitempty"`
 	Quantity                     float64                `json:"quantity"`
 	SelectedComponentIDs         []uuid.UUID            `json:"selected_component_ids"`
 	CustomerArrangedComponentIDs []uuid.UUID            `json:"customer_arranged_component_ids,omitempty"`
@@ -84,6 +85,11 @@ type CheckoutItemRequest struct {
 	DeliveryDistanceKM           float64                `json:"delivery_distance_km"`
 	RentalStartAt                *time.Time             `json:"rental_start_at,omitempty"`
 	RentalEndAt                  *time.Time             `json:"rental_end_at,omitempty"`
+	StackRole                    string                 `json:"stack_role,omitempty"`
+	ParentItemIndex              *int                   `json:"parent_item_index,omitempty"`
+	LinkedComponentID            *uuid.UUID             `json:"linked_component_id,omitempty"`
+	VariationID                  *uuid.UUID             `json:"variation_id,omitempty"`
+	VariationLabel               string                 `json:"variation_label,omitempty"`
 }
 
 type CheckoutRequest struct {
@@ -196,23 +202,35 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 	if len(listing.Images) > 0 {
 		primaryImg = listing.Images[0]
 	}
+	effectiveUnitPrice := listing.UnitPrice
+	effectiveTitle := listing.Title
+	if item.VariationID != nil && *item.VariationID != uuid.Nil && s.store != nil && s.store.Packages() != nil {
+		if v, verr := s.store.Packages().GetListingVariation(ctx, *item.VariationID); verr == nil && v != nil && v.ListingID == listing.ID && v.IsActive {
+			if v.UnitPrice > 0 {
+				effectiveUnitPrice = v.UnitPrice
+			}
+			if vName := strings.TrimSpace(v.VariationName); vName != "" {
+				effectiveTitle = fmt.Sprintf("%s (%s)", listing.Title, vName)
+			}
+		}
+	}
 	vcID, vcName, vcPath := s.resolveVendorCategorySnapshot(ctx, listing)
 	breakdown := &ItemizedPriceBreakdown{
-		ListingID:          listing.ID,
-		ListingTitle:       listing.Title,
-		ListingImage:       primaryImg,
-		ListingImages:      listing.Images,
-		VendorID:           listing.VendorID,
-		VendorCategoryID:   vcID,
-		VendorCategoryName: vcName,
-		VendorCategoryPath: vcPath,
-		Quantity:           item.Quantity,
-		PricingUnit:        listing.PricingUnit,
-		UnitPrice:             listing.UnitPrice,
+		ListingID:             listing.ID,
+		ListingTitle:          effectiveTitle,
+		ListingImage:          primaryImg,
+		ListingImages:         listing.Images,
+		VendorID:              listing.VendorID,
+		VendorCategoryID:      vcID,
+		VendorCategoryName:    vcName,
+		VendorCategoryPath:    vcPath,
+		Quantity:              item.Quantity,
+		PricingUnit:           listing.PricingUnit,
+		UnitPrice:             effectiveUnitPrice,
 		ComponentCosts:        make(map[string]float64),
 		ComponentDisplayNames: make(map[string]string),
 		Surcharges:            make(map[string]float64),
-		BaseMaterialPrice:     listing.UnitPrice * item.Quantity,
+		BaseMaterialPrice:     math.Round(effectiveUnitPrice*item.Quantity*100) / 100,
 	}
 
 	subtotal := breakdown.BaseMaterialPrice
@@ -373,7 +391,7 @@ func (s *orderService) CalculateQuote(ctx context.Context, item *CartItemQuoteRe
 	// Build transparent line items
 	breakdown.LineItems = append(breakdown.LineItems, PriceLineItem{
 		Title:       fmt.Sprintf("Base Material (%.0f %s)", item.Quantity, listing.PricingUnit),
-		Description: fmt.Sprintf("%.0f x ₹%.2f", item.Quantity, listing.UnitPrice),
+		Description: fmt.Sprintf("%.0f x ₹%.2f", item.Quantity, effectiveUnitPrice),
 		Subtotal:    breakdown.BaseMaterialPrice,
 	})
 
@@ -640,12 +658,15 @@ func (s *orderService) RevalidateCart(ctx context.Context, items []*CartItemQuot
 			if vlc.OfferingMode == models.OfferingModeNotOffered || vlc.ProvisionMode == models.ProvisionModeNotApplicable {
 				continue
 			}
+			// Included-in-base add-ons are bundled seamlessly without extra requirement form fields.
+			if vlc.OfferingMode == models.OfferingModeIncludedInBase {
+				continue
+			}
 			isCustomerArranged := vlc.OfferingMode == models.OfferingModeCustomerArranged ||
 				vlc.ProvisionMode == models.ProvisionModeCustomerArranged ||
-				(custArrangedSet[vlc.ComponentID] && vlc.OfferingMode != models.OfferingModeIncludedInBase)
-			isIncluded := vlc.OfferingMode == models.OfferingModeIncludedInBase
+				custArrangedSet[vlc.ComponentID]
 			isSelected := selectedSet[vlc.ComponentID] || mandatorySet[vlc.ComponentID]
-			if !isCustomerArranged && !isIncluded && !isSelected {
+			if !isCustomerArranged && !isSelected {
 				continue
 			}
 
@@ -752,6 +773,7 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 		it.CustomerInputs = inputs
 		quoteReqs[i] = &CartItemQuoteRequest{
 			ListingID:                    it.ListingID,
+			VariationID:                  it.VariationID,
 			Quantity:                     it.Quantity,
 			SelectedComponentIDs:         it.SelectedComponentIDs,
 			CustomerArrangedComponentIDs: it.CustomerArrangedComponentIDs,
@@ -790,11 +812,13 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 		return nil, fmt.Errorf("cart revalidation failed: %s", issueMsgs)
 	}
 
-	// 2. Group items by vendor
+	// 2. Group items by vendor (keeping original item indices so addon_partner orders can link to their parent order)
 	type vendorGroup struct {
-		vendorID uuid.UUID
-		items    []*CheckoutItemRequest
-		quotes   []*ItemizedPriceBreakdown
+		vendorID    uuid.UUID
+		items       []*CheckoutItemRequest
+		itemIndices []int
+		quotes      []*ItemizedPriceBreakdown
+		isPartner   bool
 	}
 	vendorGroups := make(map[uuid.UUID]*vendorGroup)
 	var vendorOrder []uuid.UUID
@@ -803,19 +827,49 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 		q := reval.Quotes[i]
 		vg, ok := vendorGroups[q.VendorID]
 		if !ok {
-			vg = &vendorGroup{vendorID: q.VendorID}
+			vg = &vendorGroup{
+				vendorID:  q.VendorID,
+				isPartner: strings.EqualFold(strings.TrimSpace(it.StackRole), "addon_partner"),
+			}
 			vendorGroups[q.VendorID] = vg
 			vendorOrder = append(vendorOrder, q.VendorID)
 		}
 		vg.items = append(vg.items, it)
+		vg.itemIndices = append(vg.itemIndices, i)
 		vg.quotes = append(vg.quotes, q)
 	}
+
+	// Ensure primary vendor groups are created before addon_partner groups so parent_order_id resolves cleanly
+	orderedVendors := make([]uuid.UUID, 0, len(vendorOrder))
+	for _, vid := range vendorOrder {
+		if !vendorGroups[vid].isPartner {
+			orderedVendors = append(orderedVendors, vid)
+		}
+	}
+	for _, vid := range vendorOrder {
+		if vendorGroups[vid].isPartner {
+			orderedVendors = append(orderedVendors, vid)
+		}
+	}
+	vendorOrder = orderedVendors
 
 	now := time.Now().UTC()
 	masterOrderID := uuid.New()
 	payRef := strings.TrimSpace(req.PaymentReference)
 	selectedMethod := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
 	isCOD := isCODOrConfirmFirstMethod(selectedMethod)
+
+	// Enforce online-only payment when partner vendors are attached to an Order Stack
+	hasPartnerVendors := false
+	for _, it := range req.Items {
+		if strings.EqualFold(strings.TrimSpace(it.StackRole), "addon_partner") {
+			hasPartnerVendors = true
+			break
+		}
+	}
+	if hasPartnerVendors && isCOD {
+		return nil, errors.New("Cash on Delivery is only available for single-vendor orders. Please choose UPI or Card for multi-vendor Order Stacks.")
+	}
 
 	var paymentStatus string
 	var payExpiresAt *time.Time
@@ -861,6 +915,9 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 		}
 
 		var reserveReqs []database.StockReservationItem
+		subOrderByItemIdx := make(map[int]*models.AdminOrder)
+		pickupByItemIdx := make(map[int]json.RawMessage)
+		loadByItemIdx := make(map[int]json.RawMessage)
 
 		for _, vendorID := range vendorOrder {
 			vg := vendorGroups[vendorID]
@@ -880,6 +937,25 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 
 			subOrderID := uuid.New()
 
+			stackRole := "primary"
+			var parentOrderID *uuid.UUID
+			var linkedComponentID *uuid.UUID
+			var pickupAddrJSON json.RawMessage
+			var loadSummaryJSON json.RawMessage
+			firstItem := vg.items[0]
+			if strings.EqualFold(strings.TrimSpace(firstItem.StackRole), "addon_partner") {
+				stackRole = "addon_partner"
+				linkedComponentID = firstItem.LinkedComponentID
+				if firstItem.ParentItemIndex != nil {
+					if parentOrd, ok := subOrderByItemIdx[*firstItem.ParentItemIndex]; ok && parentOrd != nil {
+						pid := parentOrd.ID
+						parentOrderID = &pid
+					}
+					pickupAddrJSON = pickupByItemIdx[*firstItem.ParentItemIndex]
+					loadSummaryJSON = loadByItemIdx[*firstItem.ParentItemIndex]
+				}
+			}
+
 			snapshotData := map[string]interface{}{
 				"snapshot_version":  1,
 				"created_at":        now,
@@ -887,12 +963,22 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 				"customer_id":       customerID.String(),
 				"payment_reference": payRef,
 				"delivery_address":  req.DeliveryAddress,
+				"stack_role":        stackRole,
 				"items":             vg.quotes,
 				"frozen_rules": map[string]interface{}{
 					"tax_rate":        0.05,
 					"commission_rate": 0.05,
 					"guaranteed_sla":  "48_hours",
 				},
+			}
+			if parentOrderID != nil {
+				snapshotData["parent_order_id"] = parentOrderID.String()
+			}
+			if len(pickupAddrJSON) > 0 {
+				snapshotData["pickup_address"] = json.RawMessage(pickupAddrJSON)
+			}
+			if len(loadSummaryJSON) > 0 {
+				snapshotData["load_summary"] = json.RawMessage(loadSummaryJSON)
 			}
 			if selectedMethod != "" {
 				snapshotData["payment_method"] = selectedMethod
@@ -902,11 +988,31 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 			orderDetails := map[string]interface{}{
 				"customer_notes": req.CustomerNotes,
 				"item_count":     len(vg.items),
+				"stack_role":     stackRole,
+			}
+			if parentOrderID != nil {
+				orderDetails["parent_order_id"] = parentOrderID.String()
+			}
+			if len(pickupAddrJSON) > 0 {
+				orderDetails["pickup_address"] = json.RawMessage(pickupAddrJSON)
+			}
+			if len(loadSummaryJSON) > 0 {
+				orderDetails["load_summary"] = json.RawMessage(loadSummaryJSON)
+			}
+			if firstItem.VariationLabel != "" {
+				orderDetails["variation_label"] = firstItem.VariationLabel
 			}
 			if selectedMethod != "" {
 				orderDetails["payment_method"] = selectedMethod
 			}
 			detailsJSON, _ := json.Marshal(orderDetails)
+
+			subOrderStatus := "pending"
+			subOrderDueAt := vendorDueAt
+			if stackRole == "addon_partner" && parentOrderID != nil {
+				subOrderStatus = "awaiting_primary_acceptance"
+				subOrderDueAt = nil
+			}
 
 			subOrder := &models.AdminOrder{
 				ID:                    subOrderID,
@@ -915,22 +1021,64 @@ func (s *orderService) ProcessCheckout(ctx context.Context, customerID uuid.UUID
 				VendorID:              vendorID,
 				ListingID:             &primaryListingID,
 				ListingTitle:          primaryListing.Title,
-				Status:                "pending",
+				Status:                subOrderStatus,
 				TotalAmount:           vendorSubTotal,
 				CommissionAmount:      vendorCommission,
 				OrderDetails:          detailsJSON,
 				MasterOrderID:         &masterOrderID,
+				StackRole:             stackRole,
+				ParentOrderID:         parentOrderID,
+				LinkedComponentID:     linkedComponentID,
+				PickupAddress:         pickupAddrJSON,
+				LoadSummary:           loadSummaryJSON,
+				VariationID:           firstItem.VariationID,
+				VariationLabel:        firstItem.VariationLabel,
 				FulfillmentType:       "dynamic_packages",
 				ConfigurationSnapshot: snapshotJSON,
 				StockState:            models.OrderStockStateNone,
 				PaymentExpiresAt:      payExpiresAt,
-				VendorResponseDueAt:   vendorDueAt,
+				VendorResponseDueAt:   subOrderDueAt,
 				CreatedAt:             now,
 				UpdatedAt:             now,
 			}
 
 			if err := txStore.Orders().CreateProductOrder(ctx, subOrder); err != nil {
 				return fmt.Errorf("failed to create vendor sub-order: %w", err)
+			}
+
+			// Record primary order pickup address & load summary for any linked addon_partner sub-orders
+			if stackRole == "primary" {
+				pickupMap := map[string]interface{}{
+					"vendor_id":     vendorID.String(),
+					"business_name": primaryListing.VendorName,
+				}
+				if vReg, verr := s.store.Vendor().GetGlobalVendorRegistration(ctx, vendorID); verr == nil && vReg != nil {
+					if strings.TrimSpace(vReg.BusinessName) != "" {
+						pickupMap["business_name"] = vReg.BusinessName
+					}
+					if strings.TrimSpace(vReg.ContactPhone) != "" {
+						pickupMap["phone"] = vReg.ContactPhone
+					}
+					if len(vReg.BusinessAddress) > 0 {
+						pickupMap["business_address"] = json.RawMessage(vReg.BusinessAddress)
+					}
+				}
+				pBytes, _ := json.Marshal(pickupMap)
+				for idxPos, origIdx := range vg.itemIndices {
+					subOrderByItemIdx[origIdx] = subOrder
+					pickupByItemIdx[origIdx] = pBytes
+					it := vg.items[idxPos]
+					itemTitle := primaryListing.Title
+					if it.VariationLabel != "" {
+						itemTitle = fmt.Sprintf("%s (%s)", itemTitle, it.VariationLabel)
+					}
+					lBytes, _ := json.Marshal(map[string]interface{}{
+						"item":     itemTitle,
+						"quantity": it.Quantity,
+						"unit":     primaryListing.PricingUnit,
+					})
+					loadByItemIdx[origIdx] = lBytes
+				}
 			}
 
 			var selComps []*models.OrderSelectedComponent

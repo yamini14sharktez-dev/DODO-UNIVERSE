@@ -195,3 +195,61 @@ func TestProviderService_ListingComponents(t *testing.T) {
 		t.Fatalf("expected error when vendor attempts to create a new global category/service")
 	}
 }
+
+func TestProviderService_ListingVariations(t *testing.T) {
+	ctx := context.Background()
+	store := database.NewMemoryStore()
+	svc := NewService(store)
+
+	vendorID := uuid.New()
+	otherVendorID := uuid.New()
+	listingID := uuid.New()
+	if err := store.Vendor().CreateListing(ctx, &models.ProductListing{
+		ID:          listingID,
+		VendorID:    vendorID,
+		CategoryID:  uuid.New(),
+		Title:       "AAC Block Bricks",
+		ListingType: "product_material",
+		UnitPrice:   25.0,
+		PricingUnit: "piece",
+		IsActive:    true,
+	}); err != nil {
+		t.Fatalf("failed to create listing: %v", err)
+	}
+
+	stock4 := 5000.0
+	stock6 := 3000.0
+	saved, err := svc.SaveListingVariations(ctx, vendorID, listingID, []*models.ListingVariation{
+		{
+			VariationName:    "4 inch",
+			UnitPrice:        22.0,
+			MinOrderQuantity: 100,
+			AvailableStock:   &stock4,
+			IsActive:         true,
+		},
+		{
+			VariationName:    "6 inch",
+			UnitPrice:        28.0,
+			MinOrderQuantity: 100,
+			AvailableStock:   &stock6,
+			IsActive:         true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveListingVariations failed: %v", err)
+	}
+	if len(saved) != 2 || saved[0].VariationName != "4 inch" || saved[1].UnitPrice != 28.0 {
+		t.Fatalf("unexpected saved variations: %+v", saved)
+	}
+
+	// Unauthorized vendor cannot read or overwrite variations
+	if _, err := svc.ListListingVariations(ctx, otherVendorID, listingID); err == nil {
+		t.Fatalf("expected unauthorized error for another vendor")
+	}
+
+	// Batch lookup returns variations keyed by listing ID
+	batch, err := store.Packages().ListVariationsForListings(ctx, []uuid.UUID{listingID})
+	if err != nil || len(batch[listingID]) != 2 {
+		t.Fatalf("expected 2 variations from batch query, got %+v (err=%v)", batch, err)
+	}
+}

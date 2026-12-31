@@ -100,9 +100,10 @@ type PublicCatalogListing struct {
 	IsOrderable                bool            `json:"is_orderable"`
 	HasTransportation          bool            `json:"has_transportation"`
 	TransportationFee          float64         `json:"transportation_fee"`
-	ProvidedComponents         []string        `json:"provided_components,omitempty"`
-	NotProvidedComponents      []string        `json:"not_provided_components,omitempty"`
-	ServiceRules               json.RawMessage `json:"service_rules,omitempty"`
+	ProvidedComponents         []string                   `json:"provided_components,omitempty"`
+	NotProvidedComponents      []string                   `json:"not_provided_components,omitempty"`
+	Variations                 []*models.ListingVariation `json:"variations,omitempty"`
+	ServiceRules               json.RawMessage            `json:"service_rules,omitempty"`
 	Images                     []string        `json:"images"`
 	IsAvailable                bool            `json:"is_available"`
 	DistanceKM                 *float64        `json:"distance_km,omitempty"`
@@ -150,6 +151,7 @@ type Service interface {
 	ListPublicHomeSections(ctx context.Context, lat, lng *float64) (*models.HomeServiceSectionsResponse, error)
 	ListPublicBanners(ctx context.Context) (*models.PublicPromotionalBannersResponse, error)
 	FindAlternativeVendors(ctx context.Context, req *AlternativeVendorsRequest) (*AlternativeVendorsResponse, error)
+	ListAddonPartnerVendors(ctx context.Context, addonServiceID uuid.UUID, excludeVendorID *uuid.UUID, pickupLat, pickupLng *float64) ([]AddonPartnerVendorOption, error)
 }
 
 type approvedCatalogSnapshot struct {
@@ -881,6 +883,19 @@ func (s *serviceMgmt) ListListingsByCategory(ctx context.Context, categoryID uui
 	if result == nil {
 		result = []PublicCatalogListing{}
 	}
+	if len(result) > 0 {
+		ids := make([]uuid.UUID, len(result))
+		for i := range result {
+			ids[i] = result[i].ID
+		}
+		if varMap, err := s.store.Packages().ListVariationsForListings(ctx, ids); err == nil && len(varMap) > 0 {
+			for i := range result {
+				if vars := varMap[result[i].ID]; len(vars) > 0 {
+					result[i].Variations = vars
+				}
+			}
+		}
+	}
 	return result, nil
 }
 
@@ -1260,8 +1275,20 @@ func (s *serviceMgmt) GetVendorCatalogue(ctx context.Context, vendorID uuid.UUID
 		}
 	}
 
-	// Enrich vendor's store listings with real Provided / Not-Provided component summaries in parallel.
+	// Enrich vendor's store listings with real Provided / Not-Provided component summaries and variations in parallel.
 	if len(allVendorListings) > 0 {
+		listingIDs := make([]uuid.UUID, len(allVendorListings))
+		for i := range allVendorListings {
+			listingIDs[i] = allVendorListings[i].ID
+		}
+		if varMap, err := s.store.Packages().ListVariationsForListings(ctx, listingIDs); err == nil && len(varMap) > 0 {
+			for i := range allVendorListings {
+				if vars := varMap[allVendorListings[i].ID]; len(vars) > 0 {
+					allVendorListings[i].Variations = vars
+				}
+			}
+		}
+
 		catMappings := make(map[uuid.UUID][]*models.ServiceComponentMapping)
 		for _, pub := range allVendorListings {
 			if _, ok := catMappings[pub.CategoryID]; !ok {
@@ -1449,6 +1476,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/catalog/vendors/{id}/listings", h.HandleGetVendorCatalogue)
 	mux.HandleFunc("GET /api/v1/catalog/search", h.HandleSearchCatalog)
 	mux.HandleFunc("POST /api/v1/catalog/alternative-vendors", h.HandleFindAlternativeVendors)
+	mux.HandleFunc("GET /api/v1/catalog/addon-vendors", h.HandleListAddonPartnerVendors)
 	mux.HandleFunc("GET /api/v1/catalog/home-sections", h.HandleListPublicHomeSections)
 	mux.HandleFunc("GET /api/v1/catalog/banners", h.HandleListPublicBanners)
 }
@@ -2023,6 +2051,154 @@ func (s *serviceMgmt) rankPopularMainServicesByBookings(
 	}
 
 	return nil, ""
+}
+
+// AddonPartnerVendorOption represents an eligible partner vendor offering a linked Add-on Service
+// (e.g. a Transportation or Labour vendor that can fulfill an add-on not provided by Vendor 1).
+type AddonPartnerVendorOption struct {
+	VendorID         uuid.UUID `json:"vendor_id"`
+	VendorName       string    `json:"vendor_name"`
+	ListingID        uuid.UUID `json:"listing_id"`
+	ListingTitle     string    `json:"listing_title"`
+	Description      string    `json:"description,omitempty"`
+	UnitPrice        float64   `json:"unit_price"`
+	PricingUnit      string    `json:"pricing_unit"`
+	DistanceKM       *float64  `json:"distance_km,omitempty"`
+	EffectiveRadius  *float64  `json:"effective_radius_km,omitempty"`
+	ImageURL         string    `json:"image_url,omitempty"`
+	City             string    `json:"city,omitempty"`
+	ExcludeSameCheck bool      `json:"-"`
+}
+
+func (s *serviceMgmt) ListAddonPartnerVendors(
+	ctx context.Context,
+	addonServiceID uuid.UUID,
+	excludeVendorID *uuid.UUID,
+	pickupLat, pickupLng *float64,
+) ([]AddonPartnerVendorOption, error) {
+	if addonServiceID == uuid.Nil {
+		return nil, errors.New("addon_service_id is required")
+	}
+
+	_, byID, approvedVendors, eligibleListings, ancestors, err := s.loadApprovedCatalogData(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	options := make([]AddonPartnerVendorOption, 0)
+	for _, l := range eligibleListings {
+		if l == nil {
+			continue
+		}
+		if excludeVendorID != nil && *excludeVendorID != uuid.Nil && l.VendorID == *excludeVendorID {
+			continue
+		}
+		// Match listings belonging to addonServiceID or any of its child subcategories
+		chain := ancestors[l.CategoryID]
+		inAddonSvc := l.CategoryID == addonServiceID
+		if !inAddonSvc {
+			for _, cid := range chain {
+				if cid == addonServiceID {
+					inAddonSvc = true
+					break
+				}
+			}
+		}
+		if !inAddonSvc {
+			continue
+		}
+
+		_, listingRadius := listingAvailabilityAndRadius(l)
+		vReg := approvedVendors[l.VendorID]
+		geo := extractVendorGeo(vReg)
+		deliverable, distPtr, effRadPtr, _ := evalVendorDelivery(geo, listingRadius, pickupLat, pickupLng)
+		if !deliverable {
+			continue
+		}
+
+		img := ""
+		if len(l.Images) > 0 {
+			img = strings.TrimSpace(l.Images[0])
+		}
+		vName := strings.TrimSpace(l.VendorName)
+		city := strings.TrimSpace(geo.businessCity)
+		if vReg != nil && vName == "" {
+			vName = strings.TrimSpace(vReg.BusinessName)
+		}
+		if vName == "" {
+			vName = "Partner Vendor"
+		}
+		price := effectiveListingPrice(l)
+		unit := strings.TrimSpace(l.PricingUnit)
+		if unit == "" {
+			unit = "trip"
+		}
+		options = append(options, AddonPartnerVendorOption{
+			VendorID:        l.VendorID,
+			VendorName:      vName,
+			ListingID:       l.ID,
+			ListingTitle:    l.Title,
+			Description:     l.Description,
+			UnitPrice:       price,
+			PricingUnit:     unit,
+			DistanceKM:      distPtr,
+			EffectiveRadius: effRadPtr,
+			ImageURL:        img,
+			City:            city,
+		})
+	}
+
+	sort.SliceStable(options, func(i, j int) bool {
+		if options[i].DistanceKM != nil && options[j].DistanceKM != nil {
+			if *options[i].DistanceKM != *options[j].DistanceKM {
+				return *options[i].DistanceKM < *options[j].DistanceKM
+			}
+		}
+		return options[i].UnitPrice < options[j].UnitPrice
+	})
+	_ = byID
+	return options, nil
+}
+
+func (h *Handler) HandleListAddonPartnerVendors(w http.ResponseWriter, r *http.Request) {
+	rawSvcID := strings.TrimSpace(r.URL.Query().Get("addon_service_id"))
+	addonSvcID, err := uuid.Parse(rawSvcID)
+	if err != nil {
+		response.BadRequest(w, "Valid addon_service_id query parameter is required", "INVALID_ADDON_SERVICE_ID")
+		return
+	}
+	var excludeVendorID *uuid.UUID
+	if rawExcl := strings.TrimSpace(r.URL.Query().Get("exclude_vendor_id")); rawExcl != "" {
+		if parsed, perr := uuid.Parse(rawExcl); perr == nil {
+			excludeVendorID = &parsed
+		}
+	}
+	var pickupLat, pickupLng *float64
+	latStr := strings.TrimSpace(r.URL.Query().Get("pickup_lat"))
+	lngStr := strings.TrimSpace(r.URL.Query().Get("pickup_lng"))
+	if latStr == "" || lngStr == "" {
+		latStr = strings.TrimSpace(r.URL.Query().Get("lat"))
+		lngStr = strings.TrimSpace(r.URL.Query().Get("lng"))
+	}
+	if latStr != "" && lngStr != "" {
+		if la, e1 := strconv.ParseFloat(latStr, 64); e1 == nil {
+			if lo, e2 := strconv.ParseFloat(lngStr, 64); e2 == nil {
+				pickupLat = &la
+				pickupLng = &lo
+			}
+		}
+	}
+
+	options, err := h.service.ListAddonPartnerVendors(r.Context(), addonSvcID, excludeVendorID, pickupLat, pickupLng)
+	if err != nil {
+		response.InternalServerError(w, err.Error())
+		return
+	}
+	response.OK(w, map[string]interface{}{
+		"addon_service_id": addonSvcID.String(),
+		"vendors":          options,
+		"total":            len(options),
+	})
 }
 
 func (h *Handler) HandleListPublicHomeSections(w http.ResponseWriter, r *http.Request) {

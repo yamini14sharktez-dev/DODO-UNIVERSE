@@ -94,6 +94,11 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
       'label': 'File / Document Upload',
       'icon': Icons.upload_file_outlined
     },
+    {
+      'type': 'repeatable_group',
+      'label': 'Repeatable Group (+ Add)',
+      'icon': Icons.playlist_add_rounded
+    },
   ];
 
   @override
@@ -645,14 +650,38 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   void _addField(String type) {
     setState(() {
       final count = _fields.length + 1;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       _fields.add(FormFieldItem(
-        id: 'field_${DateTime.now().millisecondsSinceEpoch}',
+        id: 'field_$nowMs',
         type: type,
-        label: 'New Question $count',
-        placeholder: 'Enter hint / guidance...',
+        label: type == 'repeatable_group'
+            ? 'Vehicle / Item Group $count'
+            : 'New Question $count',
+        placeholder: type == 'repeatable_group'
+            ? 'Vendors can click + Add to enter multiple items'
+            : 'Enter hint / guidance...',
         required: false,
         options: (type == 'dropdown' || type == 'radio' || type == 'checkbox')
             ? ['Option 1', 'Option 2', 'Option 3']
+            : null,
+        addButtonLabel: type == 'repeatable_group' ? '+ Add Item' : null,
+        subFields: type == 'repeatable_group'
+            ? [
+                FormFieldItem(
+                  id: 'sub_${nowMs}_1',
+                  type: 'text',
+                  label: 'Registration / ID Number',
+                  placeholder: 'e.g. TS09-AB-1234',
+                  required: true,
+                ),
+                FormFieldItem(
+                  id: 'sub_${nowMs}_2',
+                  type: 'file_upload',
+                  label: 'License / RC Document',
+                  placeholder: 'Upload PDF or photo',
+                  required: true,
+                ),
+              ]
             : null,
       ));
     });
@@ -1568,20 +1597,13 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 child: TextFormField(
                   initialValue: field.label,
                   onChanged: (val) {
-                    _fields[index] = FormFieldItem(
-                      id: field.id,
-                      type: field.type,
-                      label: val,
-                      placeholder: field.placeholder,
-                      required: field.required,
-                      options: field.options,
-                      dependsOnFieldId: field.dependsOnFieldId,
-                      dependsOnValue: field.dependsOnValue,
-                    );
+                    _fields[index] = _fields[index].copyWith(label: val);
                   },
-                  decoration: const InputDecoration(
-                    labelText: 'Field Label / Question *',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: field.type == 'repeatable_group'
+                        ? 'Group Title (e.g. Cars, Trucks) *'
+                        : 'Field Label / Question *',
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
@@ -1590,22 +1612,19 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               Expanded(
                 flex: 3,
                 child: TextFormField(
-                  initialValue: field.placeholder ?? '',
+                  initialValue: field.type == 'repeatable_group'
+                      ? (field.addButtonLabel ?? '+ Add Item')
+                      : (field.placeholder ?? ''),
                   onChanged: (val) {
-                    _fields[index] = FormFieldItem(
-                      id: field.id,
-                      type: field.type,
-                      label: field.label,
-                      placeholder: val,
-                      required: field.required,
-                      options: field.options,
-                      dependsOnFieldId: field.dependsOnFieldId,
-                      dependsOnValue: field.dependsOnValue,
-                    );
+                    _fields[index] = field.type == 'repeatable_group'
+                        ? _fields[index].copyWith(addButtonLabel: val)
+                        : _fields[index].copyWith(placeholder: val);
                   },
-                  decoration: const InputDecoration(
-                    labelText: 'Placeholder / Hint Guidance',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: field.type == 'repeatable_group'
+                        ? 'Add Button Label (e.g. + Add Car)'
+                        : 'Placeholder / Hint Guidance',
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
@@ -1617,16 +1636,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     value: field.required,
                     onChanged: (val) {
                       setState(() {
-                        _fields[index] = FormFieldItem(
-                          id: field.id,
-                          type: field.type,
-                          label: field.label,
-                          placeholder: field.placeholder,
-                          required: val ?? false,
-                          options: field.options,
-                          dependsOnFieldId: field.dependsOnFieldId,
-                          dependsOnValue: field.dependsOnValue,
-                        );
+                        _fields[index] =
+                            _fields[index].copyWith(required: val ?? false);
                       });
                     },
                   ),
@@ -1637,6 +1648,48 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               ),
             ],
           ),
+
+          // Allow Multiple Files toggle for file_upload
+          if (field.type == 'file_upload') ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AdminTheme.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.library_add_outlined,
+                      size: 16, color: AdminTheme.pine700),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Allow Multiple Files (+ Add File) — let vendor upload multiple images/documents',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: field.allowMultiple,
+                    activeTrackColor: AdminTheme.success,
+                    onChanged: (v) {
+                      setState(() {
+                        _fields[index] =
+                            _fields[index].copyWith(allowMultiple: v);
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Sub-fields editor for repeatable_group
+          if (field.type == 'repeatable_group') ...[
+            const SizedBox(height: 12),
+            _buildRepeatableSubFieldsEditor(index),
+          ],
 
           // Options editor for choice types
           if (hasOptions) ...[
@@ -1649,16 +1702,7 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     .map((e) => e.trim())
                     .where((e) => e.isNotEmpty)
                     .toList();
-                _fields[index] = FormFieldItem(
-                  id: field.id,
-                  type: field.type,
-                  label: field.label,
-                  placeholder: field.placeholder,
-                  required: field.required,
-                  options: split,
-                  dependsOnFieldId: field.dependsOnFieldId,
-                  dependsOnValue: field.dependsOnValue,
-                );
+                _fields[index] = _fields[index].copyWith(options: split);
               },
               decoration: const InputDecoration(
                 labelText: 'Choices / Options (comma-separated)',
@@ -1680,15 +1724,22 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: AdminTheme.black),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(Icons.alt_route,
-                      size: 16, color: AdminTheme.pine700),
-                  const SizedBox(width: 8),
-                  const Text('Conditional Display:',
-                      style:
-                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  const SizedBox(width: 10),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.alt_route,
+                          size: 16, color: AdminTheme.pine700),
+                      SizedBox(width: 6),
+                      Text('Conditional Display:',
+                          style: TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                   DropdownButton<String?>(
                     value: field.dependsOnFieldId,
                     underline: const SizedBox(),
@@ -1712,44 +1763,26 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                     ],
                     onChanged: (val) {
                       setState(() {
-                        _fields[index] = FormFieldItem(
-                          id: field.id,
-                          type: field.type,
-                          label: field.label,
-                          placeholder: field.placeholder,
-                          required: field.required,
-                          options: field.options,
-                          dependsOnFieldId: val,
-                          dependsOnValue:
-                              val == null ? null : field.dependsOnValue,
-                        );
+                        _fields[index] = val == null
+                            ? _fields[index].copyWith(clearDependsOn: true)
+                            : _fields[index].copyWith(dependsOnFieldId: val);
                       });
                     },
                   ),
                   if (field.dependsOnFieldId != null) ...[
-                    const SizedBox(width: 10),
-                    const Text('equals',
+                    const Text('equals / includes',
                         style: TextStyle(
                             fontSize: 11, color: AdminTheme.textSecondary)),
-                    const SizedBox(width: 8),
                     SizedBox(
                       width: 160,
                       child: TextFormField(
                         initialValue: field.dependsOnValue ?? '',
                         onChanged: (v) {
-                          _fields[index] = FormFieldItem(
-                            id: field.id,
-                            type: field.type,
-                            label: field.label,
-                            placeholder: field.placeholder,
-                            required: field.required,
-                            options: field.options,
-                            dependsOnFieldId: field.dependsOnFieldId,
-                            dependsOnValue: v.trim(),
-                          );
+                          _fields[index] =
+                              _fields[index].copyWith(dependsOnValue: v.trim());
                         },
                         decoration: const InputDecoration(
-                          hintText: 'e.g. Manufacturer',
+                          hintText: 'e.g. Car',
                           border: OutlineInputBorder(),
                           isDense: true,
                           contentPadding:
@@ -1763,6 +1796,267 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRepeatableSubFieldsEditor(int groupIndex) {
+    final group = _fields[groupIndex];
+    final subs = List<FormFieldItem>.from(group.subFields ?? const []);
+    final numericPrevFields =
+        _fields.take(groupIndex).where((pf) => pf.type == 'number').toList();
+
+    void updateSubs(List<FormFieldItem> next) {
+      setState(() {
+        _fields[groupIndex] = _fields[groupIndex].copyWith(subFields: next);
+      });
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AdminTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (numericPrevFields.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'Auto-repeat count from:',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AdminTheme.textSecondary,
+                  ),
+                ),
+                DropdownButton<String?>(
+                  value:
+                      numericPrevFields.any((pf) => pf.id == group.countFieldId)
+                          ? group.countFieldId
+                          : null,
+                  underline: const SizedBox(),
+                  isDense: true,
+                  hint: const Text('Manual (+ Add only)',
+                      style: TextStyle(fontSize: 11.5)),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Manual (+ Add only)',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                    ...numericPrevFields.map((pf) => DropdownMenuItem<String?>(
+                          value: pf.id,
+                          child: Text(
+                            pf.label.isNotEmpty ? pf.label : pf.id,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        )),
+                  ],
+                  onChanged: (val) {
+                    setState(() {
+                      _fields[groupIndex] = val == null
+                          ? _fields[groupIndex].copyWith(clearCountField: true)
+                          : _fields[groupIndex].copyWith(countFieldId: val);
+                    });
+                  },
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+          ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Sub-fields inside each "${group.label.isNotEmpty ? group.label : 'Item'}" card (${subs.length})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AdminTheme.textPrimary,
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Add Sub-field',
+                onSelected: (subType) {
+                  final nowMs = DateTime.now().millisecondsSinceEpoch;
+                  subs.add(FormFieldItem(
+                    id: 'sub_${nowMs}_${subs.length + 1}',
+                    type: subType,
+                    label: subType == 'file_upload'
+                        ? 'Document / Photo'
+                        : 'Sub-field ${subs.length + 1}',
+                    placeholder: '',
+                    required: false,
+                    options: (subType == 'dropdown' || subType == 'radio')
+                        ? ['Option 1', 'Option 2']
+                        : null,
+                  ));
+                  updateSubs(subs);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'text', child: Text('Short Text')),
+                  PopupMenuItem(value: 'number', child: Text('Numeric Input')),
+                  PopupMenuItem(value: 'dropdown', child: Text('Dropdown')),
+                  PopupMenuItem(value: 'date', child: Text('Date Picker')),
+                  PopupMenuItem(
+                      value: 'file_upload',
+                      child: Text('File / Document Upload')),
+                ],
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AdminTheme.black,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add, size: 14, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text(
+                        'Add Sub-field',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (subs.isEmpty)
+            const Text(
+              'No sub-fields yet. Click "Add Sub-field" to define what vendors fill for each entry.',
+              style: TextStyle(fontSize: 12, color: AdminTheme.textSecondary),
+            )
+          else
+            ...subs.asMap().entries.map((entry) {
+              final si = entry.key;
+              final sf = entry.value;
+              final hasOpts = sf.type == 'dropdown' || sf.type == 'radio';
+              return Container(
+                key: ValueKey(sf.id),
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AdminTheme.background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AdminTheme.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: AdminTheme.border),
+                          ),
+                          child: Text(
+                            sf.type.toUpperCase(),
+                            style: const TextStyle(
+                                fontSize: 9.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            initialValue: sf.label,
+                            onChanged: (v) {
+                              subs[si] = subs[si].copyWith(label: v);
+                              _fields[groupIndex] = _fields[groupIndex]
+                                  .copyWith(subFields: List.from(subs));
+                            },
+                            decoration: const InputDecoration(
+                              labelText: 'Sub-field Label',
+                              isDense: true,
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(),
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Checkbox(
+                          value: sf.required,
+                          onChanged: (v) {
+                            subs[si] = subs[si].copyWith(required: v ?? false);
+                            updateSubs(subs);
+                          },
+                        ),
+                        const Text('Req', style: TextStyle(fontSize: 11)),
+                        if (sf.type == 'file_upload') ...[
+                          const SizedBox(width: 6),
+                          Checkbox(
+                            value: sf.allowMultiple,
+                            onChanged: (v) {
+                              subs[si] =
+                                  subs[si].copyWith(allowMultiple: v ?? false);
+                              updateSubs(subs);
+                            },
+                          ),
+                          const Text('Multi', style: TextStyle(fontSize: 11)),
+                        ],
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline,
+                              size: 16, color: AdminTheme.error),
+                          tooltip: 'Remove sub-field',
+                          onPressed: () {
+                            subs.removeAt(si);
+                            updateSubs(subs);
+                          },
+                        ),
+                      ],
+                    ),
+                    if (hasOpts) ...[
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        initialValue: (sf.options ?? []).join(', '),
+                        onChanged: (v) {
+                          final opts = v
+                              .split(',')
+                              .map((e) => e.trim())
+                              .where((e) => e.isNotEmpty)
+                              .toList();
+                          subs[si] = subs[si].copyWith(options: opts);
+                          _fields[groupIndex] = _fields[groupIndex]
+                              .copyWith(subFields: List.from(subs));
+                        },
+                        decoration: const InputDecoration(
+                          labelText: 'Options (comma-separated)',
+                          isDense: true,
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(),
+                        ),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -1839,12 +2133,16 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                           )
                         else
                           ...fields.map((f) {
-                            // Check conditional visibility
+                            // Check conditional visibility (supports single value AND checkbox list)
                             if (f.dependsOnFieldId != null &&
                                 f.dependsOnFieldId!.isNotEmpty) {
                               final parentVal =
                                   previewValues[f.dependsOnFieldId];
-                              if (parentVal != f.dependsOnValue) {
+                              final target = f.dependsOnValue ?? '';
+                              final matches = parentVal is List
+                                  ? parentVal.contains(target)
+                                  : parentVal?.toString() == target;
+                              if (!matches) {
                                 return const SizedBox.shrink();
                               }
                             }
@@ -1916,13 +2214,30 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                   else if (f.type == 'checkbox')
                                     Column(
                                       children: (f.options ?? []).map((o) {
+                                        final selectedList = List<String>.from(
+                                            (previewValues[f.id] as List?) ??
+                                                const []);
+                                        final checked =
+                                            selectedList.contains(o);
                                         return CheckboxListTile(
                                           dense: true,
                                           title: Text(o,
                                               style: const TextStyle(
                                                   fontSize: 13)),
-                                          value: false,
-                                          onChanged: (_) {},
+                                          value: checked,
+                                          onChanged: (v) {
+                                            setPreviewState(() {
+                                              if (v == true) {
+                                                if (!selectedList.contains(o)) {
+                                                  selectedList.add(o);
+                                                }
+                                              } else {
+                                                selectedList.remove(o);
+                                              }
+                                              previewValues[f.id] =
+                                                  selectedList;
+                                            });
+                                          },
                                         );
                                       }).toList(),
                                     )
@@ -1944,7 +2259,9 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                           Expanded(
                                             child: Text(
                                                 f.placeholder ??
-                                                    'Choose file to upload (PDF, PNG, JPG)',
+                                                    (f.allowMultiple
+                                                        ? 'Upload multiple files (PDF, PNG, JPG)'
+                                                        : 'Choose file to upload (PDF, PNG, JPG)'),
                                                 style: const TextStyle(
                                                     fontSize: 12,
                                                     color: AdminTheme
@@ -1952,10 +2269,136 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                           ),
                                           OutlinedButton(
                                               onPressed: () {},
-                                              child: const Text('Browse')),
+                                              child: Text(f.allowMultiple
+                                                  ? '+ Add File'
+                                                  : 'Browse')),
                                         ],
                                       ),
                                     )
+                                  else if (f.type == 'repeatable_group')
+                                    Builder(builder: (_) {
+                                      final linkedCountRaw =
+                                          (f.countFieldId != null &&
+                                                  f.countFieldId!.isNotEmpty)
+                                              ? int.tryParse(
+                                                  previewValues[f.countFieldId]
+                                                          ?.toString()
+                                                          .trim() ??
+                                                      '')
+                                              : null;
+                                      final count = (linkedCountRaw != null &&
+                                              linkedCountRaw > 0)
+                                          ? linkedCountRaw.clamp(1, 20)
+                                          : ((previewValues['${f.id}_count']
+                                                  as int?) ??
+                                              1);
+                                      final subs = f.subFields ?? const [];
+                                      final rawBtn =
+                                          f.addButtonLabel?.trim() ?? '';
+                                      final cleanBtn = rawBtn.isNotEmpty
+                                          ? rawBtn.replaceFirst(
+                                              RegExp(r'^\+\s*'), '')
+                                          : 'Add ${f.label}';
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          for (var idx = 0;
+                                              idx < count;
+                                              idx++) ...[
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                  bottom: 8),
+                                              padding: const EdgeInsets.all(10),
+                                              decoration: BoxDecoration(
+                                                color: AdminTheme.background,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border.all(
+                                                    color: AdminTheme.border),
+                                              ),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(
+                                                          '${f.label} #${idx + 1}',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            fontSize: 12.5,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (count > 1)
+                                                        IconButton(
+                                                          icon: const Icon(
+                                                              Icons
+                                                                  .delete_outline,
+                                                              size: 16,
+                                                              color: AdminTheme
+                                                                  .error),
+                                                          onPressed: () =>
+                                                              setPreviewState(
+                                                                  () {
+                                                            final next =
+                                                                count - 1;
+                                                            previewValues[
+                                                                    '${f.id}_count'] =
+                                                                next;
+                                                            if (f.countFieldId !=
+                                                                    null &&
+                                                                f.countFieldId!
+                                                                    .isNotEmpty) {
+                                                              previewValues[f
+                                                                      .countFieldId!] =
+                                                                  '$next';
+                                                            }
+                                                          }),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                  ...subs.map((sf) => Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .only(top: 6),
+                                                        child: Text(
+                                                          '• ${sf.label}${sf.required ? ' *' : ''} (${sf.type}${sf.allowMultiple ? ', multi' : ''})',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 12,
+                                                            color: AdminTheme
+                                                                .textSecondary,
+                                                          ),
+                                                        ),
+                                                      )),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                          OutlinedButton.icon(
+                                            onPressed: () =>
+                                                setPreviewState(() {
+                                              final next = count + 1;
+                                              previewValues['${f.id}_count'] =
+                                                  next;
+                                              if (f.countFieldId != null &&
+                                                  f.countFieldId!.isNotEmpty) {
+                                                previewValues[f.countFieldId!] =
+                                                    '$next';
+                                              }
+                                            }),
+                                            icon:
+                                                const Icon(Icons.add, size: 16),
+                                            label: Text(cleanBtn),
+                                          ),
+                                        ],
+                                      );
+                                    })
                                   else
                                     TextField(
                                       keyboardType: f.type == 'number'

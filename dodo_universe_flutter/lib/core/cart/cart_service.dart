@@ -1,5 +1,46 @@
 import 'package:flutter/foundation.dart';
 
+class PartnerAddonSelection {
+  final String componentId;
+  final String componentName;
+  final String addonServiceId;
+  final String partnerVendorId;
+  final String partnerVendorName;
+  final String partnerListingId;
+  final String partnerListingTitle;
+  final double unitPrice;
+  final String pricingUnit;
+  final double? distanceKm;
+  final String? imageUrl;
+
+  const PartnerAddonSelection({
+    required this.componentId,
+    required this.componentName,
+    required this.addonServiceId,
+    required this.partnerVendorId,
+    required this.partnerVendorName,
+    required this.partnerListingId,
+    required this.partnerListingTitle,
+    required this.unitPrice,
+    this.pricingUnit = 'trip',
+    this.distanceKm,
+    this.imageUrl,
+  });
+
+  Map<String, dynamic> toCheckoutItemJson(int parentItemIndex) {
+    return {
+      'listing_id': partnerListingId,
+      'quantity': 1.0,
+      'selected_component_ids': const <String>[],
+      'customer_inputs': <String, dynamic>{},
+      'delivery_distance_km': distanceKm ?? 5.0,
+      'stack_role': 'addon_partner',
+      'parent_item_index': parentItemIndex,
+      'linked_component_id': componentId,
+    };
+  }
+}
+
 class CartItem {
   final String id;
   final String listingId;
@@ -23,6 +64,9 @@ class CartItem {
   final List<Map<String, dynamic>> selectedComponents;
   final List<Map<String, dynamic>> excludedComponents;
   final Map<String, dynamic> customerInputs;
+  final List<PartnerAddonSelection> attachedPartnerAddons;
+  final String? variationId;
+  final String? variationLabel;
   double deliveryDistanceKm;
   Map<String, dynamic>? latestQuote;
 
@@ -49,6 +93,9 @@ class CartItem {
     required this.selectedComponents,
     this.excludedComponents = const [],
     required this.customerInputs,
+    this.attachedPartnerAddons = const [],
+    this.variationId,
+    this.variationLabel,
     this.deliveryDistanceKm = 10.0,
     this.latestQuote,
   });
@@ -75,8 +122,16 @@ class CartItem {
       'delivery_distance_km': deliveryDistanceKm,
       if (rentalStartAt != null) 'rental_start_at': rentalStartAt,
       if (rentalEndAt != null) 'rental_end_at': rentalEndAt,
+      'stack_role': 'primary',
+      if (variationId != null && variationId!.isNotEmpty)
+        'variation_id': variationId,
+      if (variationLabel != null && variationLabel!.isNotEmpty)
+        'variation_label': variationLabel,
     };
   }
+
+  double get partnerAddonsTotal =>
+      attachedPartnerAddons.fold(0.0, (sum, a) => sum + a.unitPrice);
 }
 
 class CartService extends ChangeNotifier {
@@ -208,7 +263,22 @@ class CartService extends ChangeNotifier {
       } else {
         total += it.quantity * it.unitPrice;
       }
+      total += it.partnerAddonsTotal;
     }
     return total;
+  }
+
+  /// Builds the flattened checkout items list for POST /api/v1/orders/checkout,
+  /// linking any attached partner add-on orders to their primary item index.
+  List<Map<String, dynamic>> buildStackCheckoutItems() {
+    final result = <Map<String, dynamic>>[];
+    for (final it in _items) {
+      final primaryIndex = result.length;
+      result.add(it.toCheckoutJson());
+      for (final partner in it.attachedPartnerAddons) {
+        result.add(partner.toCheckoutItemJson(primaryIndex));
+      }
+    }
+    return result;
   }
 }

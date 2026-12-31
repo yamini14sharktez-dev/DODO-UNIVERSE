@@ -146,7 +146,7 @@ void main() {
 
       // Verify modes rendered cleanly without overflow
       expect(find.text('Transportation'), findsOneWidget);
-      expect(find.text('Included in Price'), findsOneWidget);
+      expect(find.text('Included'), findsOneWidget);
       expect(find.text('Unloading'), findsOneWidget);
       expect(find.text('Self-arranged'), findsOneWidget);
       expect(find.text('Loading Crew'), findsOneWidget);

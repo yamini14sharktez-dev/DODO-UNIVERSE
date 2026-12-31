@@ -483,24 +483,79 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     {'value': 'day', 'label': 'day (Per Day)'},
     {'value': 'trip', 'label': 'trip (Per Trip)'},
     {'value': 'job', 'label': 'job (Per Fixed Job)'},
+    {'value': 'km', 'label': 'km (Per Kilometer)'},
+    {'value': 'trip', 'label': 'trip (Per Trip)'},
+    {'value': 'worker', 'label': 'worker (Per Worker)'},
+    {'value': 'shift', 'label': 'shift (Per Shift)'},
+    {'value': 'load', 'label': 'load (Per Load)'},
     {'value': 'sqft', 'label': 'sqft (Per Square Foot)'},
     {'value': 'meter', 'label': 'meter (Per Meter)'},
     {'value': 'unit', 'label': 'unit (Fixed Service)'},
   ];
 
-  /// Shared Selling Unit and Lot Presets fields used in both category & rules dialogs.
+  static const List<Map<String, String>> _listingTemplateOptions = [
+    {
+      'value': 'material_product',
+      'label': 'Material / Product (Stock, Min/Max, Variants)',
+    },
+    {
+      'value': 'transport_vehicle',
+      'label': 'Transport / Vehicle (Per km/trip, Base Fare, Load Capacity)',
+    },
+    {
+      'value': 'labour_manpower',
+      'label': 'Labour / Manpower (Per worker/hr/day, Crew Size, Shift)',
+    },
+    {
+      'value': 'booking_rental',
+      'label': 'Booking / Rental (Hourly/Daily Rate, Slots, Deposit)',
+    },
+  ];
+
+  /// Shared Selling Unit, Listing Template, and Lot Presets fields used in both category & rules dialogs.
   Widget _buildUnitAndLotFields({
     required String pricingUnit,
     required ValueChanged<String> onUnitChanged,
     required TextEditingController quantityPresetsCtrl,
+    String? listingTemplate,
+    ValueChanged<String>? onTemplateChanged,
     bool isMainService = false,
   }) {
     final safeUnit = _pricingUnitOptions.any((o) => o['value'] == pricingUnit)
         ? pricingUnit
         : 'piece';
+    final safeTemplate =
+        _listingTemplateOptions.any((o) => o['value'] == listingTemplate)
+            ? listingTemplate!
+            : 'material_product';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (onTemplateChanged != null) ...[
+          DropdownButtonFormField<String>(
+            initialValue: safeTemplate,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Vendor Listing Template *',
+              helperText:
+                  'Controls which pricing & detail fields vendors see when creating listings under this service.',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: _listingTemplateOptions
+                .map(
+                  (o) => DropdownMenuItem<String>(
+                    value: o['value'],
+                    child: Text(o['label']!, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val != null) onTemplateChanged(val);
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
         DropdownButtonFormField<String>(
           initialValue: safeUnit,
           isExpanded: true,
@@ -549,8 +604,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     final slugCtrl = TextEditingController(text: existing?.slug ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     final isRootMainService = existing?.parentId == null && parentId == null;
-    final isMainServiceDialog =
-        widget.mode == CatalogSectionMode.mainServices && isRootMainService;
+    final isMainServiceDialog = isRootMainService;
     String categoryType = isMainServiceDialog
         ? 'container'
         : (existing?.categoryType ??
@@ -615,8 +669,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     final rescheduleLimitCtrl = TextEditingController(
         text: (existingRules['reschedule_limit'] ?? 3).toString());
 
-    // Selling Unit & Lot Preset defaults (Vendors set price, stock & MOQ per item)
+    // Selling Unit, Listing Template & Lot Preset defaults (Vendors set price, stock & MOQ per item)
     String pricingUnit = existingRules['pricing_unit']?.toString() ?? 'piece';
+    String listingTemplate =
+        existingRules['listing_template']?.toString() ?? 'material_product';
     final quantityPresetsCtrl = TextEditingController(
         text: _formatQuantityPresets(existingRules['quantity_presets']));
     final imageUrlCtrl =
@@ -1073,8 +1129,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       ],
 
                       // Pricing & Ordering Configuration Card (Main Service Lot Option + Selling Unit)
-                      if (isRootMainService ||
-                          categoryType != 'container') ...[
+                      if (isRootMainService || categoryType != 'container') ...[
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -1139,6 +1194,9 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                                   onUnitChanged: (val) =>
                                       setDialogState(() => pricingUnit = val),
                                   quantityPresetsCtrl: quantityPresetsCtrl,
+                                  listingTemplate: listingTemplate,
+                                  onTemplateChanged: (val) => setDialogState(
+                                      () => listingTemplate = val),
                                   isMainService: isRootMainService,
                                 ),
                               ],
@@ -1673,8 +1731,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                 onPressed: () => Navigator.of(ctx).pop(true),
                 style: ElevatedButton.styleFrom(
                     backgroundColor: AdminTheme.pine700),
-                child: const Text('Save Category',
-                    style: TextStyle(color: Colors.white)),
+                child: Text(
+                  isMainServiceDialog ? 'Save Main Service' : 'Save Category',
+                  style: const TextStyle(color: Colors.white),
+                ),
               ),
             ],
           );
@@ -1710,6 +1770,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
       }
       if (isRootMainService || categoryType != 'container') {
         bookingRules['pricing_unit'] = pricingUnit;
+        bookingRules['listing_template'] = listingTemplate;
       }
       if (isRootMainService) {
         final parsedPresets = _parseQuantityPresets(quantityPresetsCtrl.text);

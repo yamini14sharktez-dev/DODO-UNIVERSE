@@ -264,6 +264,18 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
   }
 
+  bool _isFieldVisible(Map<String, dynamic> field) {
+    final depId = field['depends_on_field_id']?.toString().trim() ?? '';
+    if (depId.isEmpty) return true;
+    final depVal = field['depends_on_value']?.toString().trim() ?? '';
+    final parentVal = _formData[depId];
+    if (parentVal == null) return false;
+    if (parentVal is List) {
+      return parentVal.map((e) => e.toString().trim()).contains(depVal);
+    }
+    return parentVal.toString().trim() == depVal;
+  }
+
   bool _validateStep1() {
     final formValid = _formKey.currentState?.validate() ?? true;
     if (!formValid) {
@@ -274,17 +286,66 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
 
     for (final f in _fields) {
-      if (f is Map && f['type'] == 'file_upload' && f['required'] == true) {
-        final fid = f['id']?.toString() ?? '';
-        final flabel = f['label']?.toString() ?? 'Document';
-        final hasDoc = _uploadedDocuments
-                .any((doc) => doc['doc_type'] == fid) ||
-            (_formData[fid] != null && _formData[fid].toString().isNotEmpty);
+      if (f is! Map) continue;
+      final field = Map<String, dynamic>.from(f);
+      if (!_isFieldVisible(field)) continue;
+      final fid = field['id']?.toString() ?? '';
+      final flabel = field['label']?.toString() ?? 'Field';
+      final ftype = field['type']?.toString() ?? 'text';
+      final isReq = field['required'] == true;
+
+      if (ftype == 'checkbox' &&
+          isReq &&
+          field['options'] is List &&
+          (field['options'] as List).isNotEmpty) {
+        final sel = _formData[fid];
+        if (sel is! List || sel.isEmpty) {
+          setState(() =>
+              _error = 'Please select at least one option for "$flabel".');
+          return false;
+        }
+      } else if (ftype == 'file_upload' && isReq) {
+        final val = _formData[fid];
+        final hasDoc = _uploadedDocuments.any((doc) =>
+                doc['doc_type'] == fid ||
+                (doc['doc_type']?.toString().startsWith('${fid}_') ?? false)) ||
+            (val is List && val.isNotEmpty) ||
+            (val is String && val.trim().isNotEmpty);
         if (!hasDoc) {
           setState(() {
             _error = 'Please upload the mandatory document: "$flabel"';
           });
           return false;
+        }
+      } else if (ftype == 'repeatable_group') {
+        final entries = _formData[fid] is List
+            ? (_formData[fid] as List).whereType<Map>().toList()
+            : <Map>[];
+        if (isReq && entries.isEmpty) {
+          setState(
+              () => _error = 'Please add at least one entry in "$flabel".');
+          return false;
+        }
+        final subFields = (field['sub_fields'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        for (var i = 0; i < entries.length; i++) {
+          final entry = entries[i];
+          for (final sf in subFields) {
+            if (sf['required'] != true) continue;
+            final sfId = sf['id']?.toString() ?? '';
+            final sfLabel = sf['label']?.toString() ?? sfId;
+            final val = entry[sfId];
+            final empty = val == null ||
+                (val is String && val.trim().isEmpty) ||
+                (val is List && val.isEmpty);
+            if (empty) {
+              setState(() =>
+                  _error = 'Please complete "$sfLabel" in $flabel #${i + 1}.');
+              return false;
+            }
+          }
         }
       }
     }
@@ -302,8 +363,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
     }
     _formKey.currentState?.save();
 
-    // Copy any controller values into _formData
+    // Copy any top-level controller values into _formData (skipping composite repeatable keys)
     _controllers.forEach((key, ctrl) {
+      if (key.contains('::')) return;
       if (ctrl.text.isNotEmpty || !isDraft) {
         _formData[key] = ctrl.text.trim();
       }
@@ -836,6 +898,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
   }
 
   Widget _buildDynamicField(Map<String, dynamic> field) {
+    if (!_isFieldVisible(field)) {
+      return const SizedBox.shrink();
+    }
     final id = field['id']?.toString() ?? '';
     final type = field['type']?.toString() ?? 'text';
     final label = field['label']?.toString() ?? id;
@@ -876,7 +941,35 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   }
                   return null;
                 },
-                onChanged: (val) => _formData[id] = val.trim(),
+                onChanged: (val) {
+                  setState(() {
+                    _formData[id] = val.trim();
+                    final parsed = int.tryParse(val.trim());
+                    if (parsed != null && parsed > 0) {
+                      final clamped = parsed.clamp(1, 50);
+                      for (final other in _fields) {
+                        if (other is Map &&
+                            other['type'] == 'repeatable_group' &&
+                            other['count_field_id']?.toString() == id) {
+                          final gid = other['id']?.toString() ?? '';
+                          final existing = _formData[gid] is List
+                              ? (_formData[gid] as List)
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .toList()
+                              : <Map<String, dynamic>>[];
+                          while (existing.length < clamped) {
+                            existing.add(<String, dynamic>{});
+                          }
+                          if (existing.length > clamped) {
+                            existing.removeRange(clamped, existing.length);
+                          }
+                          _formData[gid] = existing;
+                        }
+                      }
+                    }
+                  });
+                },
               ),
             ],
           ),
@@ -917,7 +1010,35 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   }
                   return null;
                 },
-                onChanged: (val) => _formData[id] = val.trim(),
+                onChanged: (val) {
+                  setState(() {
+                    _formData[id] = val.trim();
+                    final parsed = int.tryParse(val.trim());
+                    if (parsed != null && parsed > 0) {
+                      final clamped = parsed.clamp(1, 50);
+                      for (final other in _fields) {
+                        if (other is Map &&
+                            other['type'] == 'repeatable_group' &&
+                            other['count_field_id']?.toString() == id) {
+                          final gid = other['id']?.toString() ?? '';
+                          final existing = _formData[gid] is List
+                              ? (_formData[gid] as List)
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .toList()
+                              : <Map<String, dynamic>>[];
+                          while (existing.length < clamped) {
+                            existing.add(<String, dynamic>{});
+                          }
+                          if (existing.length > clamped) {
+                            existing.removeRange(clamped, existing.length);
+                          }
+                          _formData[gid] = existing;
+                        }
+                      }
+                    }
+                  });
+                },
               ),
             ],
           ),
@@ -1012,6 +1133,53 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         );
 
       case 'checkbox':
+        if (options.isNotEmpty) {
+          final selected = _formData[id] is List
+              ? (_formData[id] as List).map((e) => e.toString()).toList()
+              : <String>[];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(displayLabel,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: AppTheme.textPrimary)),
+                const SizedBox(height: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: AppTheme.borderSubtle),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    children: options.map((opt) {
+                      final isSel = selected.contains(opt);
+                      return CheckboxListTile(
+                        dense: true,
+                        title: Text(opt, style: const TextStyle(fontSize: 14)),
+                        value: isSel,
+                        activeColor: AppTheme.primaryGreen,
+                        onChanged: (val) {
+                          setState(() {
+                            final next = List<String>.from(selected);
+                            if (val == true) {
+                              if (!next.contains(opt)) next.add(opt);
+                            } else {
+                              next.remove(opt);
+                            }
+                            _formData[id] = next;
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         final isChecked = _formData[id] == true;
         return Padding(
           padding: const EdgeInsets.only(bottom: 16),
@@ -1140,10 +1308,7 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
         );
 
       case 'file_upload':
-        final attachedDoc = _uploadedDocuments.firstWhere(
-          (doc) => doc['doc_type'] == id,
-          orElse: () => {},
-        );
+        final allowMultiple = field['allow_multiple'] == true;
         final rawAllowed = field['allowed_extensions'];
         final allowedExts = rawAllowed is List
             ? rawAllowed
@@ -1151,6 +1316,44 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 .where((e) => e.trim().isNotEmpty)
                 .toList()
             : null;
+        if (allowMultiple) {
+          final currentPaths = _formData[id] is List
+              ? (_formData[id] as List).map((e) => e.toString()).toList()
+              : <String>[];
+          return _buildMultiFileUploadField(
+            fieldId: id,
+            label: displayLabel,
+            placeholder: placeholder,
+            allowedExts: allowedExts,
+            currentPaths: currentPaths,
+            onAdded: (docRecord) {
+              final path = (docRecord['vault_path'] ?? docRecord['url'] ?? '')
+                  .toString();
+              if (path.isEmpty) return;
+              setState(() {
+                final next = List<String>.from(currentPaths)..add(path);
+                _formData[id] = next;
+                _uploadedDocuments.add({
+                  ...docRecord,
+                  'doc_type': '${id}_${next.length}',
+                });
+              });
+            },
+            onRemovedAt: (idx) {
+              setState(() {
+                final removedPath = currentPaths[idx];
+                final next = List<String>.from(currentPaths)..removeAt(idx);
+                _formData[id] = next;
+                _uploadedDocuments.removeWhere((d) =>
+                    d['vault_path'] == removedPath || d['url'] == removedPath);
+              });
+            },
+          );
+        }
+        final attachedDoc = _uploadedDocuments.firstWhere(
+          (doc) => doc['doc_type'] == id,
+          orElse: () => {},
+        );
         return DocumentUploadField(
           fieldId: id,
           label: label,
@@ -1175,6 +1378,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             });
           },
         );
+
+      case 'repeatable_group':
+        return _buildRepeatableGroupField(field);
 
       case 'text':
       default:
@@ -1205,12 +1411,432 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                   }
                   return null;
                 },
-                onChanged: (val) => _formData[id] = val.trim(),
+                onChanged: (val) {
+                  setState(() {
+                    _formData[id] = val.trim();
+                    final parsed = int.tryParse(val.trim());
+                    if (parsed != null && parsed > 0) {
+                      final clamped = parsed.clamp(1, 50);
+                      for (final other in _fields) {
+                        if (other is Map &&
+                            other['type'] == 'repeatable_group' &&
+                            other['count_field_id']?.toString() == id) {
+                          final gid = other['id']?.toString() ?? '';
+                          final existing = _formData[gid] is List
+                              ? (_formData[gid] as List)
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .toList()
+                              : <Map<String, dynamic>>[];
+                          while (existing.length < clamped) {
+                            existing.add(<String, dynamic>{});
+                          }
+                          if (existing.length > clamped) {
+                            existing.removeRange(clamped, existing.length);
+                          }
+                          _formData[gid] = existing;
+                        }
+                      }
+                    }
+                  });
+                },
               ),
             ],
           ),
         );
     }
+  }
+
+  Widget _buildMultiFileUploadField({
+    required String fieldId,
+    required String label,
+    required String placeholder,
+    required List<String>? allowedExts,
+    required List<String> currentPaths,
+    required ValueChanged<Map<String, dynamic>> onAdded,
+    required ValueChanged<int> onRemovedAt,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (currentPaths.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: currentPaths.asMap().entries.map((e) {
+                final idx = e.key;
+                final p = e.value;
+                final name = p.split('/').last;
+                return Chip(
+                  avatar: const Icon(Icons.insert_drive_file_outlined,
+                      size: 16, color: AppTheme.primaryGreen),
+                  label: Text(
+                    name.length > 26 ? '${name.substring(0, 23)}...' : name,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  deleteIcon: const Icon(Icons.close, size: 16),
+                  onDeleted: () => onRemovedAt(idx),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
+          ],
+          DocumentUploadField(
+            key: ValueKey('${fieldId}_uploader_${currentPaths.length}'),
+            fieldId: '${fieldId}_${currentPaths.length + 1}',
+            label: currentPaths.isEmpty
+                ? 'Add File'
+                : '+ Add Another File (${currentPaths.length} uploaded)',
+            isRequired: false,
+            placeholder: placeholder.isNotEmpty
+                ? placeholder
+                : 'Upload PDF, JPG, or PNG',
+            allowedExtensions: allowedExts,
+            attachedDocument: const {},
+            fallbackPath: null,
+            apiClient: _api,
+            documentPicker: widget.documentPicker,
+            onUploaded: onAdded,
+            onRemoved: () {},
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRepeatableGroupField(Map<String, dynamic> field) {
+    final id = field['id']?.toString() ?? '';
+    final label = field['label']?.toString() ?? 'Items';
+    final required = field['required'] == true;
+    final countFieldId = field['count_field_id']?.toString().trim() ?? '';
+    final addLabel = (field['add_button_label']?.toString().trim() ?? '');
+    final buttonText = addLabel.isNotEmpty
+        ? addLabel.replaceFirst(RegExp(r'^\+\s*'), '')
+        : 'Add $label';
+    final subFields = (field['sub_fields'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    List<Map<String, dynamic>> entries;
+    if (_formData[id] is List) {
+      entries = (_formData[id] as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } else {
+      entries = [<String, dynamic>{}];
+      _formData[id] = entries;
+    }
+    if (entries.isEmpty && required) {
+      entries.add(<String, dynamic>{});
+      _formData[id] = entries;
+    }
+
+    void saveEntries(List<Map<String, dynamic>> next) {
+      setState(() {
+        _formData[id] = next;
+        if (countFieldId.isNotEmpty) {
+          _formData[countFieldId] = '${next.length}';
+          _controllers[countFieldId]?.text = '${next.length}';
+        }
+      });
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  required ? '$label *' : label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '${entries.length} added',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...entries.asMap().entries.map((item) {
+            final idx = item.key;
+            final entry = item.value;
+            return Container(
+              key: ValueKey('${id}_card_$idx'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$label #${idx + 1}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (entries.length > 1 || !required)
+                        IconButton(
+                          tooltip: 'Remove',
+                          icon: const Icon(Icons.delete_outline,
+                              size: 18, color: AppTheme.errorRed),
+                          onPressed: () {
+                            final next =
+                                List<Map<String, dynamic>>.from(entries)
+                                  ..removeAt(idx);
+                            saveEntries(next);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ...subFields.map((sf) {
+                    final sfId = sf['id']?.toString() ?? '';
+                    final sfType = sf['type']?.toString() ?? 'text';
+                    final sfLabel = sf['label']?.toString() ?? sfId;
+                    final sfReq = sf['required'] == true;
+                    final sfDisplay = sfReq ? '$sfLabel *' : sfLabel;
+                    final sfOpts = (sf['options'] is List)
+                        ? (sf['options'] as List)
+                            .map((e) => e.toString())
+                            .toList()
+                        : <String>[];
+                    final compositeKey = '$id::$idx::$sfId';
+
+                    void setSubVal(dynamic val) {
+                      entry[sfId] = val;
+                      entries[idx] = entry;
+                      _formData[id] = entries;
+                    }
+
+                    if (sfType == 'dropdown' && sfOpts.isNotEmpty) {
+                      final cur = entry[sfId]?.toString();
+                      final sel = (cur != null && sfOpts.contains(cur))
+                          ? cur
+                          : sfOpts.first;
+                      entry[sfId] = sel;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: sel,
+                          decoration: InputDecoration(
+                            labelText: sfDisplay,
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: sfOpts
+                              .map((o) =>
+                                  DropdownMenuItem(value: o, child: Text(o)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => setSubVal(v));
+                          },
+                        ),
+                      );
+                    }
+
+                    if (sfType == 'date') {
+                      final ctrl = _getController(
+                          compositeKey, entry[sfId]?.toString() ?? '');
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: TextFormField(
+                          controller: ctrl,
+                          readOnly: true,
+                          decoration: InputDecoration(
+                            labelText: sfDisplay,
+                            hintText: 'YYYY-MM-DD',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            suffixIcon: const Icon(
+                                Icons.calendar_month_outlined,
+                                size: 18),
+                          ),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: DateTime.now(),
+                              firstDate: DateTime(1950),
+                              lastDate: DateTime(2050),
+                            );
+                            if (picked != null) {
+                              final ds =
+                                  '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                              ctrl.text = ds;
+                              setState(() => setSubVal(ds));
+                            }
+                          },
+                        ),
+                      );
+                    }
+
+                    if (sfType == 'file_upload') {
+                      final docTypeKey = '${id}_${idx + 1}_$sfId';
+                      if (sf['allow_multiple'] == true) {
+                        final curList = entry[sfId] is List
+                            ? (entry[sfId] as List)
+                                .map((e) => e.toString())
+                                .toList()
+                            : <String>[];
+                        return _buildMultiFileUploadField(
+                          fieldId: docTypeKey,
+                          label: sfDisplay,
+                          placeholder: sf['placeholder']?.toString() ?? '',
+                          allowedExts: null,
+                          currentPaths: curList,
+                          onAdded: (docRecord) {
+                            final path = (docRecord['vault_path'] ??
+                                    docRecord['url'] ??
+                                    '')
+                                .toString();
+                            if (path.isEmpty) return;
+                            setState(() {
+                              final next = List<String>.from(curList)
+                                ..add(path);
+                              setSubVal(next);
+                              _uploadedDocuments.add({
+                                ...docRecord,
+                                'doc_type': '${docTypeKey}_${next.length}',
+                                'filename':
+                                    '$label #${idx + 1} - $sfLabel (${next.length})',
+                              });
+                            });
+                          },
+                          onRemovedAt: (rIdx) {
+                            setState(() {
+                              final removed = curList[rIdx];
+                              final next = List<String>.from(curList)
+                                ..removeAt(rIdx);
+                              setSubVal(next);
+                              _uploadedDocuments.removeWhere((d) =>
+                                  d['vault_path'] == removed ||
+                                  d['url'] == removed);
+                            });
+                          },
+                        );
+                      }
+                      final attachedDoc = _uploadedDocuments.firstWhere(
+                        (d) => d['doc_type'] == docTypeKey,
+                        orElse: () => {},
+                      );
+                      return DocumentUploadField(
+                        fieldId: docTypeKey,
+                        label: sfLabel,
+                        isRequired: sfReq,
+                        placeholder: sf['placeholder']?.toString() ?? '',
+                        attachedDocument: attachedDoc,
+                        fallbackPath: entry[sfId]?.toString(),
+                        apiClient: _api,
+                        documentPicker: widget.documentPicker,
+                        onUploaded: (docRecord) {
+                          setState(() {
+                            final p = (docRecord['vault_path'] ??
+                                    docRecord['url'] ??
+                                    '')
+                                .toString();
+                            setSubVal(p);
+                            _uploadedDocuments.removeWhere(
+                                (d) => d['doc_type'] == docTypeKey);
+                            _uploadedDocuments.add({
+                              ...docRecord,
+                              'doc_type': docTypeKey,
+                            });
+                          });
+                        },
+                        onRemoved: () {
+                          setState(() {
+                            _uploadedDocuments.removeWhere(
+                                (d) => d['doc_type'] == docTypeKey);
+                            entry.remove(sfId);
+                            entries[idx] = entry;
+                            _formData[id] = entries;
+                          });
+                        },
+                      );
+                    }
+
+                    final ctrl = _getController(
+                        compositeKey, entry[sfId]?.toString() ?? '');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TextFormField(
+                        controller: ctrl,
+                        keyboardType: sfType == 'number'
+                            ? TextInputType.number
+                            : TextInputType.text,
+                        decoration: InputDecoration(
+                          labelText: sfDisplay,
+                          hintText: sf['placeholder']?.toString() ?? '',
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        validator: (v) {
+                          if (sfReq && (v == null || v.trim().isEmpty)) {
+                            return '$sfLabel is required';
+                          }
+                          return null;
+                        },
+                        onChanged: (v) => setSubVal(v.trim()),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          }),
+          OutlinedButton.icon(
+            onPressed: () {
+              final next = List<Map<String, dynamic>>.from(entries)
+                ..add(<String, dynamic>{});
+              saveEntries(next);
+            },
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(buttonText),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.textPrimary,
+              side: const BorderSide(color: AppTheme.textPrimary),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ===========================================================================

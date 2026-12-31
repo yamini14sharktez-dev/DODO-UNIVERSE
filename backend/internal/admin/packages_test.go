@@ -156,3 +156,124 @@ func TestAdminService_ServiceComponents(t *testing.T) {
 		t.Errorf("expected 0 mappings after removal")
 	}
 }
+
+func TestAdminService_ConfigureServiceAddons(t *testing.T) {
+	ctx := context.Background()
+	store := database.NewMemoryStore()
+	svc := NewService(store, "test-secret-key-32-bytes-long!", 60, 30)
+
+	actor := &models.AdminClaims{
+		AdminID:  uuid.New().String(),
+		FullName: "Super Admin",
+		Role:     models.AdminRoleSuper,
+	}
+
+	bricks, err := svc.CreateCategory(ctx, &models.ServiceCategory{
+		Name:     "Addon Test Bricks",
+		Slug:     "bricks-addon-test",
+		IsActive: true,
+	}, actor, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("failed to create bricks category: %v", err)
+	}
+	transport, err := svc.CreateCategory(ctx, &models.ServiceCategory{
+		Name:     "Addon Test Transportation",
+		Slug:     "transportation-addon-test",
+		IsActive: true,
+	}, actor, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("failed to create transportation category: %v", err)
+	}
+	labour, err := svc.CreateCategory(ctx, &models.ServiceCategory{
+		Name:     "Addon Test Loading",
+		Slug:     "loading-unloading-addon-test",
+		IsActive: true,
+	}, actor, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("failed to create labour category: %v", err)
+	}
+
+	// 1. Reject self-linking
+	_, err = svc.ConfigureServiceAddons(ctx, bricks.ID, &models.ConfigureServiceAddonsRequest{
+		Addons: []models.ServiceAddonConfigItem{
+			{AddonServiceID: bricks.ID},
+		},
+	}, actor, "127.0.0.1")
+	if err == nil {
+		t.Fatalf("expected error when linking a service to itself")
+	}
+
+	// 2. Link Transportation & Loading as Add-on Services for Bricks
+	mappings, err := svc.ConfigureServiceAddons(ctx, bricks.ID, &models.ConfigureServiceAddonsRequest{
+		Addons: []models.ServiceAddonConfigItem{
+			{
+				AddonServiceID:        transport.ID,
+				IsMandatory:           false,
+				AllowVendorInclusion:  true,
+				AllowVendorOptional:   true,
+				AllowPartnerVendor:    true,
+				AllowCustomerArranged: true,
+			},
+			{
+				AddonServiceID:        labour.ID,
+				IsMandatory:           true,
+				AllowVendorInclusion:  true,
+				AllowVendorOptional:   false,
+				AllowPartnerVendor:    true,
+				AllowCustomerArranged: false,
+			},
+		},
+	}, actor, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("ConfigureServiceAddons failed: %v", err)
+	}
+	if len(mappings) != 2 {
+		t.Fatalf("expected 2 add-on mappings, got %d", len(mappings))
+	}
+
+	foundTransport := false
+	foundLabour := false
+	for _, m := range mappings {
+		if m.Component == nil || m.Component.LinkedServiceID == nil {
+			t.Fatalf("expected mapping component with LinkedServiceID, got %+v", m)
+		}
+		switch *m.Component.LinkedServiceID {
+		case transport.ID:
+			foundTransport = true
+			if !m.AllowPartnerVendor || !m.AllowCustomerArranged || m.IsMandatory {
+				t.Errorf("unexpected transport flags: %+v", m)
+			}
+		case labour.ID:
+			foundLabour = true
+			if !m.IsMandatory || !m.AllowPartnerVendor || m.AllowCustomerArranged || m.AllowExclusion {
+				t.Errorf("unexpected labour flags: %+v", m)
+			}
+		}
+	}
+	if !foundTransport || !foundLabour {
+		t.Fatalf("expected both transport and labour add-ons to be mapped")
+	}
+
+	// 3. Update configuration to unlink Labour and disable partner vendor on Transport
+	updated, err := svc.ConfigureServiceAddons(ctx, bricks.ID, &models.ConfigureServiceAddonsRequest{
+		Addons: []models.ServiceAddonConfigItem{
+			{
+				AddonServiceID:        transport.ID,
+				IsMandatory:           false,
+				AllowVendorInclusion:  true,
+				AllowVendorOptional:   true,
+				AllowPartnerVendor:    false,
+				AllowCustomerArranged: true,
+			},
+		},
+	}, actor, "127.0.0.1")
+	if err != nil {
+		t.Fatalf("second ConfigureServiceAddons failed: %v", err)
+	}
+	if len(updated) != 1 {
+		t.Fatalf("expected 1 mapping after unlinking labour, got %d", len(updated))
+	}
+	if updated[0].AllowPartnerVendor {
+		t.Errorf("expected AllowPartnerVendor=false after update")
+	}
+}

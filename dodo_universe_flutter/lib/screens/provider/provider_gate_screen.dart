@@ -43,8 +43,8 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
   @override
   Future<void> onAutoRefresh({required bool silent}) async {
     final status = _registrationData?['status']?.toString().toLowerCase() ?? '';
-    if (status == 'approved') {
-      // Once approved and inside VendorHubScreen, avoid unnecessary re-checks on timer.
+    if (status == 'approved' || status == 'not_started' || status == 'draft') {
+      // Do not auto-refresh while user is inside VendorHubScreen or actively filling the registration form.
       return;
     }
     await _checkStatus(silent: true);
@@ -134,7 +134,9 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isStandaloneRoute = Navigator.of(context).canPop();
+    // Use ModalRoute.isFirst instead of Navigator.canPop() so opening a Dropdown or Dialog
+    // on top of this route never flips isStandaloneRoute and remounts the registration form!
+    final isStandaloneRoute = !(ModalRoute.of(context)?.isFirst ?? true);
 
     if (_isLoading) {
       const loader = Center(
@@ -200,6 +202,7 @@ class _ProviderGateScreenState extends State<ProviderGateScreen>
     // No Main Services, no listings, and no intermediate button required.
     if (status == 'not_started' || status == 'draft') {
       final regForm = GlobalRegistrationScreen(
+        key: const ValueKey('global_registration_form'),
         initialData: _registrationData,
         onSaved: _checkStatus,
         isEmbedded: true,

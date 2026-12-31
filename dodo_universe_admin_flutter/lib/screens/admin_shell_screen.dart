@@ -107,7 +107,7 @@ class _AdminShellScreenState extends State<AdminShellScreen>
       case AdminModule.homeSections:
         return 'Customer Home Service Sections';
       case AdminModule.serviceComponents:
-        return 'Reusable Service Components';
+        return 'Configure Add-on Services';
       case AdminModule.formBuilder:
         return 'Dynamic Service Form Builder';
       case AdminModule.listings:

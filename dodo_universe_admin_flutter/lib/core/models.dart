@@ -349,6 +349,10 @@ class FormFieldItem {
   final List<String>? options;
   final String? dependsOnFieldId;
   final String? dependsOnValue;
+  final bool allowMultiple;
+  final String? addButtonLabel;
+  final String? countFieldId;
+  final List<FormFieldItem>? subFields;
 
   FormFieldItem({
     required this.id,
@@ -359,9 +363,49 @@ class FormFieldItem {
     this.options,
     this.dependsOnFieldId,
     this.dependsOnValue,
+    this.allowMultiple = false,
+    this.addButtonLabel,
+    this.countFieldId,
+    this.subFields,
   });
 
+  FormFieldItem copyWith({
+    String? id,
+    String? type,
+    String? label,
+    String? placeholder,
+    bool? required,
+    List<String>? options,
+    String? dependsOnFieldId,
+    bool clearDependsOn = false,
+    String? dependsOnValue,
+    bool? allowMultiple,
+    String? addButtonLabel,
+    String? countFieldId,
+    bool clearCountField = false,
+    List<FormFieldItem>? subFields,
+  }) {
+    return FormFieldItem(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      label: label ?? this.label,
+      placeholder: placeholder ?? this.placeholder,
+      required: required ?? this.required,
+      options: options ?? this.options,
+      dependsOnFieldId:
+          clearDependsOn ? null : (dependsOnFieldId ?? this.dependsOnFieldId),
+      dependsOnValue:
+          clearDependsOn ? null : (dependsOnValue ?? this.dependsOnValue),
+      allowMultiple: allowMultiple ?? this.allowMultiple,
+      addButtonLabel: addButtonLabel ?? this.addButtonLabel,
+      countFieldId:
+          clearCountField ? null : (countFieldId ?? this.countFieldId),
+      subFields: subFields ?? this.subFields,
+    );
+  }
+
   factory FormFieldItem.fromJson(Map<String, dynamic> json) {
+    final rawSubs = json['sub_fields'] as List<dynamic>?;
     return FormFieldItem(
       id: json['id'] ?? '',
       type: json['type'] ?? 'text',
@@ -373,6 +417,13 @@ class FormFieldItem {
           .toList(),
       dependsOnFieldId: json['depends_on_field_id']?.toString(),
       dependsOnValue: json['depends_on_value']?.toString(),
+      allowMultiple: json['allow_multiple'] == true,
+      addButtonLabel: json['add_button_label']?.toString(),
+      countFieldId: json['count_field_id']?.toString(),
+      subFields: rawSubs
+          ?.whereType<Map>()
+          .map((e) => FormFieldItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
     );
   }
 
@@ -385,6 +436,13 @@ class FormFieldItem {
         if (options != null) 'options': options,
         if (dependsOnFieldId != null) 'depends_on_field_id': dependsOnFieldId,
         if (dependsOnValue != null) 'depends_on_value': dependsOnValue,
+        if (allowMultiple) 'allow_multiple': true,
+        if (addButtonLabel != null && addButtonLabel!.isNotEmpty)
+          'add_button_label': addButtonLabel,
+        if (countFieldId != null && countFieldId!.isNotEmpty)
+          'count_field_id': countFieldId,
+        if (subFields != null && subFields!.isNotEmpty)
+          'sub_fields': subFields!.map((s) => s.toJson()).toList(),
       };
 }
 

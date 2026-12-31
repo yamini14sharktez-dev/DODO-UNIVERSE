@@ -35,6 +35,7 @@ type Service interface {
 	PlaceProductOrder(ctx context.Context, customerID uuid.UUID, req *ProductOrderRequest) (*models.AdminOrder, error)
 	BookServiceAppointment(ctx context.Context, customerID uuid.UUID, req *BookingRequest) (*models.AdminOrder, *models.ServiceBooking, error)
 	GetOrder(ctx context.Context, userID uuid.UUID, orderID uuid.UUID) (*models.AdminOrder, *models.ServiceBooking, error)
+	ListLinkedStackOrders(ctx context.Context, order *models.AdminOrder) ([]*models.AdminOrder, error)
 	ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error)
 	ListVendorOrders(ctx context.Context, vendorID uuid.UUID) ([]*models.AdminOrder, error)
 	TransitionStatus(ctx context.Context, actorID uuid.UUID, actorType string, orderID uuid.UUID, req *TransitionStatusRequest) error
@@ -43,6 +44,7 @@ type Service interface {
 	GetOrderComponents(ctx context.Context, userID, orderID uuid.UUID) ([]*models.OrderSelectedComponent, error)
 	UpdateOrderComponentFulfillment(ctx context.Context, vendorID, orderID, componentID uuid.UUID, req *models.UpdateOrderComponentFulfillmentRequest) (*models.OrderSelectedComponent, error)
 	UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error)
+	ReplaceOrderVendor(ctx context.Context, customerID, orderID, newListingID uuid.UUID) (*ReplaceOrderVendorResponse, error)
 	RunExpirySweep(ctx context.Context) (int, error)
 
 	// Cart & Dynamic Packages (Phase 4)
@@ -639,6 +641,24 @@ func (s *orderService) GetOrder(ctx context.Context, userID uuid.UUID, orderID u
 	return order, booking, nil
 }
 
+func (s *orderService) ListLinkedStackOrders(ctx context.Context, order *models.AdminOrder) ([]*models.AdminOrder, error) {
+	if order == nil || order.MasterOrderID == nil || *order.MasterOrderID == uuid.Nil {
+		return nil, nil
+	}
+	subs, err := s.store.Orders().ListSubOrdersByMasterOrderID(ctx, *order.MasterOrderID)
+	if err != nil {
+		return nil, err
+	}
+	linked := make([]*models.AdminOrder, 0, len(subs))
+	for _, sub := range subs {
+		if sub == nil || sub.ID == order.ID {
+			continue
+		}
+		linked = append(linked, sub)
+	}
+	return linked, nil
+}
+
 func (s *orderService) ListCustomerOrders(ctx context.Context, customerID uuid.UUID) ([]*models.AdminOrder, error) {
 	return s.store.Orders().ListCustomerOrders(ctx, customerID)
 }
@@ -782,7 +802,259 @@ func (s *orderService) TransitionStatus(ctx context.Context, actorID uuid.UUID, 
 			}
 		}
 	}
+
+	s.syncOrderStackOnTransition(ctx, order, req.ToStatus, actorID, req.Reason)
 	return nil
+}
+
+func (s *orderService) syncOrderStackOnTransition(ctx context.Context, order *models.AdminOrder, toStatus string, actorID uuid.UUID, reason string) {
+	if order == nil || order.MasterOrderID == nil || *order.MasterOrderID == uuid.Nil || s.store == nil || s.store.Orders() == nil {
+		return
+	}
+	subs, err := s.store.Orders().ListSubOrdersByMasterOrderID(ctx, *order.MasterOrderID)
+	if err != nil || len(subs) <= 1 {
+		return
+	}
+
+	role := strings.ToLower(strings.TrimSpace(order.StackRole))
+	if role == "" && len(order.OrderDetails) > 0 {
+		var details map[string]interface{}
+		if json.Unmarshal(order.OrderDetails, &details) == nil {
+			role = strings.ToLower(strings.TrimSpace(fmt.Sprintf("%v", details["stack_role"])))
+		}
+	}
+	if role == "" {
+		role = "primary"
+	}
+
+	normStatus := strings.ToLower(strings.TrimSpace(toStatus))
+	shortID := order.ID.String()
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
+
+	// 0. Sequential Acceptance: when Primary Vendor (Vendor 1) accepts ("confirmed"),
+	// release linked partner orders from "awaiting_primary_acceptance" -> "pending" and notify Partner Vendors.
+	if role == "primary" && normStatus == "confirmed" {
+		for _, sub := range subs {
+			if sub == nil || sub.ID == order.ID {
+				continue
+			}
+			if !strings.EqualFold(strings.TrimSpace(sub.Status), "awaiting_primary_acceptance") {
+				continue
+			}
+			releaseReason := fmt.Sprintf("Primary order #%s accepted by Vendor 1; dispatching to partner vendor.", shortID)
+			if terr := s.store.Orders().TransitionOrderStatus(ctx, sub.ID, sub.Status, "pending", "system", &actorID, releaseReason); terr == nil {
+				if s.store.Vendor() != nil && sub.VendorID != uuid.Nil {
+					_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+						ID:               uuid.New(),
+						UserID:           sub.VendorID,
+						NotificationType: "order_received",
+						Title:            "New Partner Order Stack Ready",
+						Message:          fmt.Sprintf("Primary vendor confirmed order #%s. Please accept your linked partner dispatch.", shortID),
+						Category:         "vendor",
+						ActionType:       "vendor_orders",
+						Metadata:         OrderNotificationMetadata(sub.ID, sub.MasterOrderID, "vendor"),
+						CreatedAt:        time.Now().UTC(),
+					})
+				}
+			}
+		}
+		return
+	}
+
+	// 1. Stack Safety Rule: if Primary Vendor (Vendor 1) rejects/cancels, auto-cancel linked pending/confirmed partner sub-orders
+	if role == "primary" && (normStatus == "cancelled" || normStatus == "rejected") {
+		for _, sub := range subs {
+			if sub == nil || sub.ID == order.ID {
+				continue
+			}
+			subRole := strings.ToLower(strings.TrimSpace(sub.StackRole))
+			if subRole == "" && len(sub.OrderDetails) > 0 {
+				var d map[string]interface{}
+				if json.Unmarshal(sub.OrderDetails, &d) == nil {
+					subRole = strings.ToLower(strings.TrimSpace(fmt.Sprintf("%v", d["stack_role"])))
+				}
+			}
+			if subRole != "addon_partner" {
+				continue
+			}
+			st := strings.ToLower(strings.TrimSpace(sub.Status))
+			if st == "cancelled" || st == "rejected" || st == "completed" {
+				continue
+			}
+			cancelReason := fmt.Sprintf("Primary order #%s was %s; linked partner dispatch auto-cancelled.", shortID, normStatus)
+			if terr := s.store.Orders().TransitionOrderStatus(ctx, sub.ID, sub.Status, "cancelled", "system", &actorID, cancelReason); terr == nil {
+				if s.store.Vendor() != nil && sub.VendorID != uuid.Nil {
+					_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+						ID:               uuid.New(),
+						UserID:           sub.VendorID,
+						NotificationType: "order_stack_cancelled",
+						Title:            "Linked Order Cancelled",
+						Message:          cancelReason,
+						Category:         "vendor",
+						ActionType:       "vendor_orders",
+						Metadata:         OrderNotificationMetadata(sub.ID, sub.MasterOrderID, "vendor"),
+						CreatedAt:        time.Now().UTC(),
+					})
+				}
+			}
+		}
+		return
+	}
+
+	// 2. Synced Transit/Delivery Notification: when Partner Vendor (Vendor 2) updates status, notify Primary Vendor (Vendor 1)
+	if role == "addon_partner" && (normStatus == "confirmed" || normStatus == "out_for_delivery" || normStatus == "shipped" || normStatus == "completed") {
+		statusLabel := map[string]string{
+			"confirmed":        "accepted the pickup",
+			"out_for_delivery": "is in transit to the customer drop location",
+			"shipped":          "is in transit to the customer drop location",
+			"completed":        "delivered the order to the customer",
+		}[normStatus]
+		for _, sub := range subs {
+			if sub == nil || sub.ID == order.ID || sub.VendorID == uuid.Nil {
+				continue
+			}
+			subRole := strings.ToLower(strings.TrimSpace(sub.StackRole))
+			if subRole != "" && subRole != "primary" {
+				continue
+			}
+			if s.store.Vendor() != nil {
+				_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+					ID:               uuid.New(),
+					UserID:           sub.VendorID,
+					NotificationType: "order_stack_update",
+					Title:            "Partner Delivery Update",
+					Message:          fmt.Sprintf("Partner vendor for linked order #%s %s.", shortID, statusLabel),
+					Category:         "vendor",
+					ActionType:       "vendor_orders",
+					Metadata:         OrderNotificationMetadata(sub.ID, sub.MasterOrderID, "vendor"),
+					CreatedAt:        time.Now().UTC(),
+				})
+			}
+		}
+	}
+}
+
+type ReplaceOrderVendorResponse struct {
+	Order           *models.AdminOrder `json:"order"`
+	PreviousTotal   float64            `json:"previous_total"`
+	NewTotal        float64            `json:"new_total"`
+	PriceDifference float64            `json:"price_difference"`
+	SettlementNote  string             `json:"settlement_note"`
+}
+
+func (s *orderService) ReplaceOrderVendor(ctx context.Context, customerID, orderID, newListingID uuid.UUID) (*ReplaceOrderVendorResponse, error) {
+	if newListingID == uuid.Nil {
+		return nil, errors.New("new_listing_id is required")
+	}
+	order, _, err := s.store.Orders().GetOrder(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("order not found: %w", err)
+	}
+	if order.CustomerID != customerID {
+		return nil, errors.New("unauthorized: you do not own this order")
+	}
+	st := strings.ToLower(strings.TrimSpace(order.Status))
+	if st != "rejected" && st != "cancelled" && st != "expired" && st != "pending" {
+		return nil, fmt.Errorf("cannot replace vendor when order status is %q", order.Status)
+	}
+
+	newListing, err := s.getListing(ctx, newListingID)
+	if err != nil || newListing == nil {
+		return nil, errors.New("replacement listing not found")
+	}
+	if !newListing.IsActive || !strings.EqualFold(newListing.ApprovalStatus, "approved") {
+		return nil, errors.New("replacement listing is not currently active and approved")
+	}
+	if newListing.VendorID == order.VendorID {
+		return nil, errors.New("please choose a different vendor to replace this order")
+	}
+
+	oldTotal := order.TotalAmount
+	newUnitPrice := newListing.FinalPrice
+	if newUnitPrice <= 0 {
+		newUnitPrice = newListing.UnitPrice
+	}
+	if newUnitPrice <= 0 {
+		newUnitPrice = newListing.RegularPrice
+	}
+	newTotal := newUnitPrice
+	// Preserve quantity multiplier if stored in load_summary or order_details
+	if len(order.LoadSummary) > 0 {
+		var ls map[string]interface{}
+		if json.Unmarshal(order.LoadSummary, &ls) == nil {
+			if q, ok := ls["quantity"].(float64); ok && q > 0 && strings.ToLower(strings.TrimSpace(order.StackRole)) != "addon_partner" {
+				newTotal = newUnitPrice * q
+			}
+		}
+	}
+	if newTotal <= 0 {
+		newTotal = oldTotal
+	}
+	priceDiff := newTotal - oldTotal
+
+	var detailsMap map[string]interface{}
+	if len(order.OrderDetails) > 0 {
+		_ = json.Unmarshal(order.OrderDetails, &detailsMap)
+	}
+	if detailsMap == nil {
+		detailsMap = map[string]interface{}{}
+	}
+	detailsMap["replaced_from_vendor_id"] = order.VendorID.String()
+	detailsMap["price_difference"] = priceDiff
+	detailsMap["replaced_at"] = time.Now().UTC().Format(time.RFC3339)
+	newDetailsJSON, _ := json.Marshal(detailsMap)
+
+	nextStatus := "pending"
+	if err := s.store.Orders().ReplaceOrderVendor(ctx, orderID, newListing.VendorID, newListing.ID, newTotal, nextStatus, newDetailsJSON); err != nil {
+		return nil, err
+	}
+
+	_ = s.store.Orders().TransitionOrderStatus(ctx, orderID, order.Status, nextStatus, "customer", &customerID, "Customer replaced vendor on unaccepted order")
+
+	if s.store.Vendor() != nil && newListing.VendorID != uuid.Nil {
+		shortID := orderID.String()
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		_ = s.store.Vendor().CreateNotification(ctx, &models.VendorNotification{
+			ID:               uuid.New(),
+			UserID:           newListing.VendorID,
+			NotificationType: "order_received",
+			Title:            "New Order Assigned",
+			Message:          fmt.Sprintf("Customer assigned order #%s (%s) to you. Please review and accept.", shortID, newListing.Title),
+			Category:         "vendor",
+			ActionType:       "vendor_orders",
+			Metadata:         OrderNotificationMetadata(orderID, order.MasterOrderID, "vendor"),
+			CreatedAt:        time.Now().UTC(),
+		})
+	}
+
+	updatedOrder, _, _ := s.store.Orders().GetOrder(ctx, orderID)
+	if updatedOrder == nil {
+		order.VendorID = newListing.VendorID
+		order.ListingID = &newListing.ID
+		order.ListingTitle = newListing.Title
+		order.TotalAmount = newTotal
+		order.Status = nextStatus
+		updatedOrder = order
+	}
+
+	note := "Vendor replaced with no extra charge."
+	if priceDiff > 0.01 {
+		note = fmt.Sprintf("Additional ₹%.2f payable for the new vendor.", priceDiff)
+	} else if priceDiff < -0.01 {
+		note = fmt.Sprintf("₹%.2f difference will be refunded to your original payment method.", -priceDiff)
+	}
+
+	return &ReplaceOrderVendorResponse{
+		Order:           updatedOrder,
+		PreviousTotal:   oldTotal,
+		NewTotal:        newTotal,
+		PriceDifference: priceDiff,
+		SettlementNote:  note,
+	}, nil
 }
 
 func (s *orderService) UpdateOrderDeliveryAddress(ctx context.Context, customerID, orderID uuid.UUID, newAddress json.RawMessage) (*models.AdminOrder, error) {
@@ -1179,6 +1451,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux, authMiddleware func(http.Ha
 	mux.Handle("GET /api/v1/orders/providing", authMiddleware(vendorGate(http.HandlerFunc(h.HandleGetVendorOrders))))
 	mux.Handle("GET /api/v1/orders/{id}", authMiddleware(http.HandlerFunc(h.HandleGetOrder)))
 	mux.Handle("PATCH /api/v1/orders/{id}/address", authMiddleware(http.HandlerFunc(h.HandleUpdateOrderDeliveryAddress)))
+	mux.Handle("POST /api/v1/orders/{id}/replace-vendor", authMiddleware(http.HandlerFunc(h.HandleReplaceOrderVendor)))
 	mux.Handle("POST /api/v1/orders/{id}/status", authMiddleware(http.HandlerFunc(h.HandleTransitionStatus)))
 	mux.Handle("POST /api/v1/bookings/{id}/reschedule", authMiddleware(http.HandlerFunc(h.HandleRescheduleBooking)))
 	mux.Handle("GET /api/v1/orders/{id}/history", authMiddleware(http.HandlerFunc(h.HandleGetStatusHistory)))
@@ -1314,13 +1587,15 @@ func (h *Handler) HandleGetOrder(w http.ResponseWriter, r *http.Request) {
 	comps, _ := h.service.GetOrderComponents(r.Context(), uid, oid)
 	stages, _ := h.service.GetOrderStages(r.Context(), uid, oid)
 	history, _ := h.service.GetStatusHistory(r.Context(), uid, oid)
+	linkedStackOrders, _ := h.service.ListLinkedStackOrders(r.Context(), order)
 
 	response.OK(w, map[string]interface{}{
-		"order":      order,
-		"booking":    booking,
-		"components": comps,
-		"stages":     stages,
-		"history":    history,
+		"order":               order,
+		"booking":             booking,
+		"components":          comps,
+		"stages":              stages,
+		"history":             history,
+		"linked_stack_orders": linkedStackOrders,
 	})
 }
 
@@ -1355,6 +1630,37 @@ func (h *Handler) HandleUpdateOrderDeliveryAddress(w http.ResponseWriter, r *htt
 		return
 	}
 	response.OK(w, order)
+}
+
+func (h *Handler) HandleReplaceOrderVendor(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.GetClaims(r)
+	if !ok {
+		response.Unauthorized(w, "Unauthorized")
+		return
+	}
+	uid, _ := uuid.Parse(claims.UserID)
+	oid, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		response.BadRequest(w, "Invalid order ID", "INVALID_ORDER_ID")
+		return
+	}
+	var req struct {
+		NewListingID uuid.UUID `json:"new_listing_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewListingID == uuid.Nil {
+		response.BadRequest(w, "new_listing_id is required", "INVALID_PAYLOAD")
+		return
+	}
+	res, err := h.service.ReplaceOrderVendor(r.Context(), uid, oid, req.NewListingID)
+	if err != nil {
+		if strings.Contains(err.Error(), "unauthorized") {
+			response.Forbidden(w, err.Error())
+			return
+		}
+		response.BadRequest(w, err.Error(), "REPLACE_VENDOR_FAILED")
+		return
+	}
+	response.OK(w, res)
 }
 
 func (h *Handler) HandleGetOrderComponents(w http.ResponseWriter, r *http.Request) {
@@ -1606,6 +1912,8 @@ type ListingComponentDetail struct {
 	IsDefaultSelected     bool                                `json:"is_default_selected"`
 	AllowCustomerArranged bool                                `json:"allow_customer_arranged"`
 	AllowExclusion        bool                                `json:"allow_exclusion"`
+	AllowPartnerVendor    bool                                `json:"allow_partner_vendor"`
+	LinkedServiceID       *uuid.UUID                          `json:"linked_service_id,omitempty"`
 }
 
 func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context, listingID uuid.UUID) ([]*ListingComponentDetail, error) {
@@ -1615,8 +1923,10 @@ func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context,
 	}
 
 	mappingByCompID := make(map[uuid.UUID]*models.ServiceComponentMapping)
+	var orderedMappings []*models.ServiceComponentMapping
 	if listing, lerr := s.getListing(ctx, listingID); lerr == nil && listing != nil && listing.CategoryID != uuid.Nil {
 		if mappings, merr := database.ResolveActiveComponentsForCategory(ctx, s.store, listing.CategoryID); merr == nil {
+			orderedMappings = mappings
 			for _, m := range mappings {
 				if m != nil {
 					mappingByCompID[m.ComponentID] = m
@@ -1626,17 +1936,28 @@ func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context,
 	}
 
 	res := make([]*ListingComponentDetail, 0, len(comps))
+	seenCompIDs := make(map[uuid.UUID]bool, len(comps))
 	for _, c := range comps {
+		seenCompIDs[c.ComponentID] = true
 		fields, _ := s.store.Packages().ListRequirementFields(ctx, c.ComponentID)
 		isMandatory := false
 		isDefault := false
 		allowCust := c.OfferingMode == models.OfferingModeCustomerArranged || c.ProvisionMode == models.ProvisionModeCustomerArranged
 		allowExcl := c.OfferingMode != models.OfferingModeIncludedInBase
+		allowPartner := true
+		var linkedSvcID *uuid.UUID
+		if c.Component != nil && c.Component.LinkedServiceID != nil {
+			linkedSvcID = c.Component.LinkedServiceID
+		}
 		if m, ok := mappingByCompID[c.ComponentID]; ok && m != nil {
 			isMandatory = m.IsMandatory
 			isDefault = m.IsDefaultSelected
 			allowCust = m.AllowCustomerArranged
 			allowExcl = m.AllowExclusion && !m.IsMandatory
+			allowPartner = m.AllowPartnerVendor
+			if linkedSvcID == nil && m.Component != nil {
+				linkedSvcID = m.Component.LinkedServiceID
+			}
 		}
 		res = append(res, &ListingComponentDetail{
 			VendorListingComponent: c,
@@ -1645,6 +1966,38 @@ func (s *orderService) GetListingComponentsWithRequirements(ctx context.Context,
 			IsDefaultSelected:      isDefault,
 			AllowCustomerArranged:  allowCust,
 			AllowExclusion:         allowExcl,
+			AllowPartnerVendor:     allowPartner,
+			LinkedServiceID:        linkedSvcID,
+		})
+	}
+
+	// Include any Admin-linked Add-on Services that Vendor 1 left unconfigured as NOT_OFFERED
+	// so customers can book a Partner Vendor or Self-Arrange.
+	for _, m := range orderedMappings {
+		if m == nil || seenCompIDs[m.ComponentID] {
+			continue
+		}
+		fields, _ := s.store.Packages().ListRequirementFields(ctx, m.ComponentID)
+		var linkedSvcID *uuid.UUID
+		if m.Component != nil {
+			linkedSvcID = m.Component.LinkedServiceID
+		}
+		res = append(res, &ListingComponentDetail{
+			VendorListingComponent: &models.VendorListingComponent{
+				ListingID:     listingID,
+				ComponentID:   m.ComponentID,
+				Component:     m.Component,
+				IsEnabled:     false,
+				OfferingMode:  models.OfferingModeNotOffered,
+				ProvisionMode: models.ProvisionModeNotApplicable,
+			},
+			RequirementFields:     fields,
+			IsMandatory:           m.IsMandatory,
+			IsDefaultSelected:     m.IsDefaultSelected,
+			AllowCustomerArranged: m.AllowCustomerArranged,
+			AllowExclusion:        m.AllowExclusion && !m.IsMandatory,
+			AllowPartnerVendor:    m.AllowPartnerVendor,
+			LinkedServiceID:       linkedSvcID,
 		})
 	}
 	return res, nil

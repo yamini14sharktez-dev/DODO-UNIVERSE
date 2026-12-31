@@ -961,6 +961,13 @@ class AdminApiClient {
     await post('/services/$serviceId/components', body);
   }
 
+  Future<List<Map<String, dynamic>>> configureServiceAddons(
+      String serviceId, List<Map<String, dynamic>> addons) async {
+    final data = await put('/services/$serviceId/addons', {'addons': addons});
+    final items = data is Map ? (data['items'] as List<dynamic>? ?? []) : [];
+    return items.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  }
+
   Future<void> removeComponentFromService(
       String serviceId, String componentId) async {
     await delete('/services/$serviceId/components/$componentId');

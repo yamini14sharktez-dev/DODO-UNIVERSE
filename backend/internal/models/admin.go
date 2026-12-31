@@ -486,6 +486,13 @@ type AdminOrder struct {
 	ResolvedBy            *uuid.UUID      `json:"resolved_by,omitempty"`
 	ResolvedAt            *time.Time      `json:"resolved_at,omitempty"`
 	MasterOrderID         *uuid.UUID      `json:"master_order_id,omitempty"`
+	StackRole             string          `json:"stack_role,omitempty"`
+	ParentOrderID         *uuid.UUID      `json:"parent_order_id,omitempty"`
+	LinkedComponentID     *uuid.UUID      `json:"linked_component_id,omitempty"`
+	PickupAddress         json.RawMessage `json:"pickup_address,omitempty"`
+	LoadSummary           json.RawMessage `json:"load_summary,omitempty"`
+	VariationID           *uuid.UUID      `json:"variation_id,omitempty"`
+	VariationLabel        string          `json:"variation_label,omitempty"`
 	ConfigurationSnapshot json.RawMessage `json:"configuration_snapshot,omitempty"`
 	FulfillmentType       string          `json:"fulfillment_type,omitempty"`
 	StockState            string          `json:"stock_state,omitempty"`

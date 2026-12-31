@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/listing_image_gallery.dart';
 import '../cart/multi_vendor_cart_screen.dart';
 import 'alternative_vendors_sheet.dart';
+import 'partner_addon_vendor_sheet.dart';
 
 class ProductOrderSheet extends StatefulWidget {
   final Map<String, dynamic> listing;
@@ -38,6 +39,8 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   String? _qtyValidationError;
   String? _stockBlockedReason;
   late double _unitPrice;
+  List<Map<String, dynamic>> _variations = [];
+  Map<String, dynamic>? _selectedVariation;
   double _distanceKm = 10.0;
   int _currentStep = 0;
   bool _isCustomQuantity = false;
@@ -49,6 +52,9 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   List<Map<String, dynamic>> _availableComponents = [];
   final Set<String> _selectedComponentIds = {};
   final Set<String> _customerArrangedComponentIds = {};
+  final Map<String, PartnerAddonSelection> _partnerAddons = {};
+  final Map<String, PartnerAddonSelection> _suggestedPartners = {};
+  final Set<String> _selfArrangedPartnerIds = {};
   final Map<String, dynamic> _customerInputs = {};
 
   Map<String, dynamic>? _liveQuote;
@@ -80,17 +86,42 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
             ? 'untracked'
             : 'tracked');
 
+    final rawVars = listing['variations'] as List?;
+    _variations = rawVars == null
+        ? []
+        : rawVars
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((e) => e['is_active'] != false)
+            .toList();
+    if (_variations.isNotEmpty) {
+      final prevId = _selectedVariation?['id']?.toString();
+      _selectedVariation = _variations.firstWhere(
+        (v) => prevId != null && v['id']?.toString() == prevId,
+        orElse: () => _variations.first,
+      );
+    } else {
+      _selectedVariation = null;
+    }
+
     final finP = (listing['final_price'] as num?)?.toDouble();
     final regP = (listing['regular_price'] as num?)?.toDouble();
     final uPrice = (listing['unit_price'] as num?)?.toDouble() ?? 0.0;
-    _unitPrice = finP ?? (regP ?? uPrice);
+    final varPrice = (_selectedVariation?['unit_price'] as num?)?.toDouble();
+    _unitPrice = (varPrice != null && varPrice > 0)
+        ? varPrice
+        : (finP ?? (regP ?? uPrice));
     final rawDist =
         (listing['distance_km'] ?? listing['delivery_distance_km']) as num?;
     if (rawDist != null && rawDist > 0) {
       _distanceKm = rawDist.toDouble();
     }
 
-    _moq = (listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0;
+    final varMoq =
+        (_selectedVariation?['min_order_quantity'] as num?)?.toDouble();
+    _moq = (varMoq != null && varMoq > 0)
+        ? varMoq
+        : ((listing['min_order_quantity'] as num?)?.toDouble() ?? 1.0);
     if (_moq <= 0) _moq = 1.0;
 
     _explicitMaxOrderQty = (listing['max_order_quantity'] as num?)?.toDouble();
@@ -98,7 +129,10 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       _explicitMaxOrderQty = null;
     }
 
-    _availableStock = (listing['available_stock'] as num?)?.toDouble();
+    final varStock =
+        (_selectedVariation?['available_stock'] as num?)?.toDouble();
+    _availableStock =
+        varStock ?? (listing['available_stock'] as num?)?.toDouble();
     final rawStep = (listing['quantity_step'] as num?)?.toDouble() ?? 1.0;
     _quantityStep = rawStep > 0 ? rawStep : 1.0;
     if (unit.toLowerCase().startsWith('lot') && _quantityStep < 1.0) {
@@ -275,17 +309,45 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     return raw.isNotEmpty ? raw : 'Service';
   }
 
+  String _linkedServiceId(Map<String, dynamic> c) {
+    final innerComp = c['component'] is Map
+        ? Map<String, dynamic>.from(c['component'] as Map)
+        : const <String, dynamic>{};
+    return (c['linked_service_id'] ?? innerComp['linked_service_id'] ?? '')
+        .toString()
+        .trim();
+  }
+
+  /// True when Vendor 1 does NOT provide this Add-on Service (either NOT_OFFERED
+  /// or synthesized CUSTOMER_ARRANGED) and Admin allows booking a Partner Vendor.
+  bool _isPartnerEligibleUnbundled(Map<String, dynamic> c) {
+    final mode = _offeringMode(c);
+    final notOfferedByVendor = mode == 'NOT_OFFERED' ||
+        mode == 'CUSTOMER_ARRANGED' ||
+        c['provision_mode'] == 'CUSTOMER_ARRANGED' ||
+        c['is_offered'] == false ||
+        c['is_enabled'] == false;
+    if (!notOfferedByVendor) return false;
+    return c['allow_partner_vendor'] == true && _linkedServiceId(c).isNotEmpty;
+  }
+
   bool _isFixedCustomerArranged(Map<String, dynamic> c) {
+    if (_isPartnerEligibleUnbundled(c)) return false;
     final mode = _offeringMode(c);
     return mode == 'CUSTOMER_ARRANGED' ||
         c['provision_mode'] == 'CUSTOMER_ARRANGED';
   }
 
-  bool _isCustomerArrangedSelected(Map<String, dynamic> c) =>
-      _isFixedCustomerArranged(c) ||
-      _customerArrangedComponentIds.contains(_componentId(c));
+  bool _isCustomerArrangedSelected(Map<String, dynamic> c) {
+    if (_isPartnerEligibleUnbundled(c)) {
+      return _selfArrangedPartnerIds.contains(_componentId(c));
+    }
+    return _isFixedCustomerArranged(c) ||
+        _customerArrangedComponentIds.contains(_componentId(c));
+  }
 
   bool _isVendorSelected(Map<String, dynamic> c) {
+    if (_isPartnerEligibleUnbundled(c)) return false;
     if (_isCustomerArrangedSelected(c)) return false;
     final mode = _offeringMode(c);
     return mode == 'INCLUDED_IN_BASE' ||
@@ -336,10 +398,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       for (final c in comps) {
         final id = _componentId(c);
         final mode = _offeringMode(c);
+        final linkedSvcId = _linkedServiceId(c);
+        final isPartnerEligible = _isPartnerEligibleUnbundled(c);
+        if (isPartnerEligible) {
+          available.add(c);
+          _prefetchNearestPartner(
+            compId: id,
+            compName: _componentDisplayName(c),
+            addonServiceId: linkedSvcId,
+          );
+          continue;
+        }
         final isNotOffered = mode == 'NOT_OFFERED' ||
             c['is_offered'] == false ||
             c['is_enabled'] == false;
-        if (isNotOffered) continue;
+        if (isNotOffered) {
+          continue;
+        }
 
         available.add(c);
 
@@ -387,9 +462,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   Map<String, dynamic> get _activeCustomerInputs {
-    final activeIds = <String>{};
+    final activeIds = <String>{..._selfArrangedPartnerIds};
     for (final comp in _availableComponents) {
       final compId = _componentId(comp);
+      if (_isPartnerEligibleUnbundled(comp)) {
+        if (_selfArrangedPartnerIds.contains(compId)) {
+          activeIds.add(compId);
+        }
+        continue;
+      }
       final mode = _offeringMode(comp);
       if (mode == 'NOT_OFFERED' || comp['is_offered'] == false) continue;
       if (_isVendorSelected(comp) || _isCustomerArrangedSelected(comp)) {
@@ -484,6 +565,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       }
     }
 
+    for (final partner in _partnerAddons.values) {
+      if (partner.unitPrice > 0) {
+        compTotal += partner.unitPrice;
+        lineItems.add({
+          'title': '${partner.componentName} (${partner.partnerVendorName})',
+          'subtotal': partner.unitPrice,
+        });
+      }
+    }
+
     final prevHadFees = (_liveQuote?['platform_fee'] as num? ?? 0) > 0 ||
         (_liveQuote?['tax_amount'] as num? ?? 0) > 0;
     final subtotal = basePrice + compTotal;
@@ -526,6 +617,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     try {
       final res = await _api.calculateQuote(
         listingId: listingId,
+        variationId: _selectedVariation?['id']?.toString(),
         quantity: _quantity,
         selectedComponentIds: _selectedComponentIds.toList(),
         customerArrangedComponentIds: _customerArrangedComponentIds.toList(),
@@ -581,13 +673,20 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   bool _validateCustomerInputs() {
     for (final comp in _availableComponents) {
       final compId = _componentId(comp);
+      if (_isPartnerEligibleUnbundled(comp) &&
+          !_selfArrangedPartnerIds.contains(compId)) {
+        continue;
+      }
       final offeringMode = _offeringMode(comp);
-      if (offeringMode == 'NOT_OFFERED') continue;
+      if (offeringMode == 'NOT_OFFERED' &&
+          !_selfArrangedPartnerIds.contains(compId)) {
+        continue;
+      }
 
       final isCustomerArranged = _isCustomerArrangedSelected(comp);
       final isIncluded = offeringMode == 'INCLUDED_IN_BASE';
       final isSelected = _selectedComponentIds.contains(compId);
-      if (!isIncluded && !isCustomerArranged && !isSelected) continue;
+      if (isIncluded || (!isCustomerArranged && !isSelected)) continue;
 
       final allFields = (comp['requirement_fields'] as List? ?? [])
           .whereType<Map>()
@@ -702,10 +801,15 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       }
     }
 
+    final variationName =
+        _selectedVariation?['variation_name']?.toString().trim() ?? '';
+    final effectiveTitle =
+        variationName.isNotEmpty ? '$title ($variationName)' : title;
+
     return CartItem(
       id: '${listingId}_${DateTime.now().millisecondsSinceEpoch}',
       listingId: listingId,
-      listingTitle: title,
+      listingTitle: effectiveTitle,
       vendorId: vendorId,
       vendorName: vendorName,
       quantity: _quantity,
@@ -719,10 +823,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       listingType: _activeListing['listing_type']?.toString() ?? 'direct_order',
       pricingUnit: pricingUnit,
       selectedComponentIds: Set.from(_selectedComponentIds),
-      customerArrangedComponentIds: Set.from(_customerArrangedComponentIds),
+      customerArrangedComponentIds: {
+        ..._customerArrangedComponentIds,
+        ..._selfArrangedPartnerIds,
+      },
       selectedComponents: selComps,
       excludedComponents: exclComps,
       customerInputs: _activeCustomerInputs,
+      attachedPartnerAddons: _partnerAddons.values.toList(),
+      variationId: _selectedVariation?['id']?.toString(),
+      variationLabel: _selectedVariation?['variation_name']?.toString(),
       deliveryDistanceKm: _distanceKm,
       latestQuote: _liveQuote,
     );
@@ -778,9 +888,118 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     _loadComponents();
   }
 
-  void _addToCart() {
+  Future<void> _openPartnerPickerFor({
+    required String compId,
+    required String name,
+    required String linkedServiceId,
+  }) async {
+    final vendorName =
+        _activeListing['vendor_name']?.toString() ?? 'this vendor';
+    final title = _activeListing['title']?.toString() ?? 'Product';
+    final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
+    final vLabel = _selectedVariation?['variation_name']?.toString() ?? '';
+    final loadText =
+        '${_fmtQty(_quantity)} $pricingUnit $title${vLabel.isNotEmpty ? ' ($vLabel)' : ''}';
+
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: PartnerAddonVendorSheet(
+          componentId: compId,
+          componentName: name,
+          addonServiceId: linkedServiceId,
+          primaryVendorId: _activeListing['vendor_id']?.toString() ?? '',
+          primaryVendorName: vendorName,
+          loadSummaryText: loadText,
+          deliveryDistanceKm: _distanceKm,
+          apiClient: _api,
+          onVendorSelected: (selection) {
+            setState(() {
+              _partnerAddons[compId] = selection;
+              _selfArrangedPartnerIds.remove(compId);
+            });
+            _applyInstantLocalQuote();
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Prompts the customer with a friendly Yes/No dialog for any unbundled Add-on Service
+  /// they haven't answered yet ("<Vendor> is not providing <Service>. Do you want <Service> from another vendor?").
+  /// Returns true if ready to proceed to Cart/Checkout, false if customer cancelled or opened picker.
+  Future<bool> _confirmUnansweredPartnerAddons() async {
+    for (final comp in _availableComponents) {
+      if (!_isPartnerEligibleUnbundled(comp)) {
+        continue;
+      }
+      final linkedServiceId = _linkedServiceId(comp);
+      if (linkedServiceId.isEmpty) {
+        continue;
+      }
+      final compId = _componentId(comp);
+      if (_partnerAddons.containsKey(compId) ||
+          _selfArrangedPartnerIds.contains(compId)) {
+        continue;
+      }
+      final name = _componentDisplayName(comp);
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            '$name Not Included',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Text(
+              'Do you need $name?',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop('no'),
+              child: const Text('No (Self-Arrange)'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop('yes'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.textPrimary,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Yes'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return false;
+      if (choice == 'yes') {
+        await _openPartnerPickerFor(
+          compId: compId,
+          name: name,
+          linkedServiceId: linkedServiceId,
+        );
+        return false;
+      } else if (choice == 'no') {
+        setState(() => _selfArrangedPartnerIds.add(compId));
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _addToCart() async {
     if (_loadingComponents || !_canProceed) return;
     if (!_validateCustomerInputs()) return;
+    if (!await _confirmUnansweredPartnerAddons()) return;
+    if (!mounted) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
     final navigator = Navigator.of(context);
@@ -805,9 +1024,11 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
-  void _buyNow() {
+  Future<void> _buyNow() async {
     if (_loadingComponents || !_canProceed) return;
     if (!_validateCustomerInputs()) return;
+    if (!await _confirmUnansweredPartnerAddons()) return;
+    if (!mounted) return;
     final item = _buildCartItem();
     CartService.instance.addItem(item);
     final navigator = Navigator.of(context);
@@ -994,12 +1215,16 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                _buildComponentCountSummary(),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.textSecondary,
-                                  fontWeight: FontWeight.w600,
+                              Flexible(
+                                child: Text(
+                                  _buildComponentCountSummary(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1255,26 +1480,13 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       child: Row(
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Selected: ${_quantity.toInt()} $pricingUnit',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  'Next step: toggle delivery, loading & unloading extras.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Selected: ${_quantity.toInt()} $pricingUnit',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: AppTheme.textPrimary,
+              ),
             ),
           ),
           Text(
@@ -1329,17 +1541,29 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   }
 
   String _buildComponentCountSummary() {
-    var active = 0;
-    var skipped = 0;
+    var included = 0;
+    var partner = 0;
+    var notProvided = 0;
     for (final c in _availableComponents) {
-      if (_isVendorSelected(c) || _isCustomerArrangedSelected(c)) {
-        active++;
+      final compId = _componentId(c);
+      if (_isPartnerEligibleUnbundled(c)) {
+        if (_partnerAddons.containsKey(compId)) {
+          partner++;
+        } else {
+          notProvided++;
+        }
+      } else if (_isVendorSelected(c)) {
+        included++;
       } else {
-        skipped++;
+        notProvided++;
       }
     }
-    if (skipped == 0) return '$active included';
-    return '$active included • $skipped skipped';
+    final parts = <String>[
+      if (included > 0) '$included included',
+      if (partner > 0) '$partner partner',
+      if (notProvided > 0) '$notProvided not included',
+    ];
+    return parts.isEmpty ? '0 included' : parts.join(' • ');
   }
 
   Widget _buildDistanceOnlyCard() {
@@ -1711,6 +1935,149 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  void _selectVariation(Map<String, dynamic> variation) {
+    setState(() {
+      _selectedVariation = variation;
+      final varPrice = (variation['unit_price'] as num?)?.toDouble();
+      if (varPrice != null && varPrice > 0) {
+        _unitPrice = varPrice;
+      }
+      final varMoq = (variation['min_order_quantity'] as num?)?.toDouble();
+      if (varMoq != null && varMoq > 0) {
+        _moq = varMoq;
+      }
+      final varStock = (variation['available_stock'] as num?)?.toDouble();
+      if (varStock != null) {
+        _availableStock = varStock;
+        double? cap = _explicitMaxOrderQty;
+        if (_stockTrackingMode == 'tracked' && varStock > 0) {
+          if (cap == null || varStock < cap) cap = varStock;
+        }
+        _maxQty = cap;
+        _stockBlockedReason = varStock <= 0 ? 'Out of stock' : null;
+      }
+      if (_quantity < _moq) {
+        _quantity = _moq;
+        _qtyCtrl.text = _fmtQty(_quantity);
+      }
+      if (_maxQty != null && _quantity > _maxQty!) {
+        _quantity = _maxQty!;
+        _qtyCtrl.text = _fmtQty(_quantity);
+      }
+    });
+    _applyInstantLocalQuote();
+    _scheduleQuoteCalculation();
+  }
+
+  Widget _buildVariationSelector(String pricingUnit) {
+    if (_variations.isEmpty) return const SizedBox.shrink();
+    final activeId = _selectedVariation?['id']?.toString();
+    final activeName = _selectedVariation?['variation_name']?.toString() ?? '';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Select Option:',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  activeName,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _variations.map((v) {
+              final vid = v['id']?.toString();
+              final vName = v['variation_name']?.toString() ?? 'Option';
+              final vPrice = (v['unit_price'] as num?)?.toDouble() ?? 0.0;
+              final vStock = (v['available_stock'] as num?)?.toDouble();
+              final outOfStock = _stockTrackingMode == 'tracked' &&
+                  vStock != null &&
+                  vStock <= 0;
+              final isSelected = (activeId != null && vid == activeId) ||
+                  (activeId == null && vName == activeName);
+
+              return InkWell(
+                onTap: outOfStock ? null : () => _selectVariation(v),
+                borderRadius: BorderRadius.circular(10),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppTheme.textPrimary
+                        : (outOfStock ? AppTheme.surfaceMuted : AppTheme.white),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isSelected
+                          ? AppTheme.textPrimary
+                          : AppTheme.borderSubtle,
+                      width: isSelected ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        vName,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: isSelected
+                              ? Colors.white
+                              : (outOfStock
+                                  ? AppTheme.textSecondary
+                                  : AppTheme.textPrimary),
+                          decoration:
+                              outOfStock ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        outOfStock
+                            ? 'Out of stock'
+                            : '₹${vPrice % 1 == 0 ? vPrice.toInt() : vPrice.toStringAsFixed(2)} / $pricingUnit',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isSelected
+                              ? Colors.white70
+                              : AppTheme.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQuantityAndLotCard(String pricingUnit) {
     final hasPresets = _quantityPresets.isNotEmpty;
     final showCustomStepper = !hasPresets || _isCustomQuantity;
@@ -1726,6 +2093,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildVariationSelector(pricingUnit),
           _buildAvailabilityBanner(pricingUnit),
           Row(
             children: [
@@ -1978,6 +2346,286 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
     );
   }
 
+  Future<void> _prefetchNearestPartner({
+    required String compId,
+    required String compName,
+    required String addonServiceId,
+  }) async {
+    try {
+      final res = await _api.getAddonPartnerVendors(
+        addonServiceId,
+        excludeVendorId: _activeListing['vendor_id']?.toString(),
+      );
+      final rawList =
+          (res is Map ? res['vendors'] : res) as List<dynamic>? ?? const [];
+      if (rawList.isEmpty || rawList.first is! Map) return;
+      final v = Map<String, dynamic>.from(rawList.first as Map);
+      final suggested = PartnerAddonSelection(
+        componentId: compId,
+        componentName: compName,
+        addonServiceId: addonServiceId,
+        partnerVendorId: v['vendor_id']?.toString() ?? '',
+        partnerVendorName: v['vendor_name']?.toString() ?? 'Partner Vendor',
+        partnerListingId: v['listing_id']?.toString() ?? '',
+        partnerListingTitle: v['listing_title']?.toString() ?? compName,
+        unitPrice: (v['unit_price'] as num?)?.toDouble() ?? 0.0,
+        pricingUnit: v['pricing_unit']?.toString() ?? 'trip',
+        distanceKm: (v['distance_km'] as num?)?.toDouble(),
+        imageUrl: v['image_url']?.toString(),
+      );
+      if (mounted) {
+        setState(() => _suggestedPartners[compId] = suggested);
+      }
+    } catch (_) {}
+  }
+
+  Widget _buildPartnerAddonTile({
+    required String compId,
+    required String name,
+    required String linkedServiceId,
+    required bool allowSelfArrange,
+    List<Map<String, dynamic>> selfArrangeFields = const [],
+  }) {
+    final vendorName =
+        _activeListing['vendor_name']?.toString() ?? 'this vendor';
+    final selectedPartner = _partnerAddons[compId];
+    final isSelfArranged = _selfArrangedPartnerIds.contains(compId);
+    final title = _activeListing['title']?.toString() ?? 'Product';
+    final pricingUnit = _activeListing['pricing_unit']?.toString() ?? 'unit';
+    final vLabel = _selectedVariation?['variation_name']?.toString() ?? '';
+    final loadText =
+        '${_fmtQty(_quantity)} $pricingUnit $title${vLabel.isNotEmpty ? ' ($vLabel)' : ''}';
+
+    Future<void> openPicker() async {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(16),
+          child: PartnerAddonVendorSheet(
+            componentId: compId,
+            componentName: name,
+            addonServiceId: linkedServiceId,
+            primaryVendorId: _activeListing['vendor_id']?.toString() ?? '',
+            primaryVendorName: vendorName,
+            loadSummaryText: loadText,
+            deliveryDistanceKm: _distanceKm,
+            apiClient: _api,
+            onVendorSelected: (selection) {
+              setState(() {
+                _partnerAddons[compId] = selection;
+                _selfArrangedPartnerIds.remove(compId);
+              });
+              _applyInstantLocalQuote();
+            },
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selectedPartner != null
+              ? AppTheme.successBorder
+              : (isSelfArranged ? AppTheme.textPrimary : AppTheme.borderSubtle),
+          width: (selectedPartner != null || isSelfArranged) ? 1.4 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                name.toLowerCase().contains('transport')
+                    ? Icons.local_shipping_outlined
+                    : Icons.engineering_outlined,
+                size: 20,
+                color: selectedPartner != null
+                    ? AppTheme.successGreen
+                    : AppTheme.textPrimary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Do you need $name?',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: openPicker,
+                  icon: Icon(
+                    selectedPartner != null
+                        ? Icons.check_circle
+                        : Icons.storefront_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    selectedPartner != null ? 'Yes • Selected' : 'Yes',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: selectedPartner != null
+                        ? Colors.white
+                        : AppTheme.textPrimary,
+                    backgroundColor: selectedPartner != null
+                        ? AppTheme.successGreen
+                        : AppTheme.white,
+                    side: BorderSide(
+                      color: selectedPartner != null
+                          ? AppTheme.successGreen
+                          : AppTheme.borderSubtle,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              if (allowSelfArrange) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _partnerAddons.remove(compId);
+                        if (isSelfArranged) {
+                          _selfArrangedPartnerIds.remove(compId);
+                        } else {
+                          _selfArrangedPartnerIds.add(compId);
+                        }
+                      });
+                      _applyInstantLocalQuote();
+                    },
+                    icon: Icon(
+                      isSelfArranged
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: 16,
+                    ),
+                    label: const Text(
+                      'No (Self-Arrange)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor:
+                          isSelfArranged ? Colors.white : AppTheme.textPrimary,
+                      backgroundColor: isSelfArranged
+                          ? AppTheme.textPrimary
+                          : AppTheme.white,
+                      side: BorderSide(
+                        color: isSelfArranged
+                            ? AppTheme.textPrimary
+                            : AppTheme.borderSubtle,
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (selectedPartner != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.successBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.successBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.check_circle,
+                      size: 18, color: AppTheme.successGreen),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selectedPartner.partnerVendorName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${selectedPartner.partnerListingTitle} • +₹${selectedPartner.unitPrice % 1 == 0 ? selectedPartner.unitPrice.toInt() : selectedPartner.unitPrice.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: openPicker,
+                    child: const Text('Change'),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove partner vendor',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () {
+                      setState(() => _partnerAddons.remove(compId));
+                      _applyInstantLocalQuote();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (isSelfArranged && selfArrangeFields.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.backgroundLight,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Self-Arrange Details ($name)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...selfArrangeFields
+                      .map((f) => _buildRequirementField(compId, f)),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildComponentTile(Map<String, dynamic> comp) {
     final compId = _componentId(comp);
     final innerComp = comp['component'] is Map
@@ -1997,6 +2645,24 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         (comp['description'] ?? innerComp['description'] ?? '').toString();
     final isMandatory = comp['is_mandatory'] == true;
     final offeringMode = _offeringMode(comp);
+    if (_isPartnerEligibleUnbundled(comp)) {
+      final selfFields = (comp['requirement_fields'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((f) {
+        final appliesTo = f['applies_to']?.toString() ?? 'ALWAYS';
+        return appliesTo == 'WHEN_CUSTOMER_ARRANGES' ||
+            appliesTo == 'RESPONSIBLE_PARTY' ||
+            appliesTo == 'ALWAYS';
+      }).toList();
+      return _buildPartnerAddonTile(
+        compId: compId,
+        name: name,
+        linkedServiceId: _linkedServiceId(comp),
+        allowSelfArrange: comp['allow_customer_arranged'] != false,
+        selfArrangeFields: selfFields,
+      );
+    }
     if (offeringMode == 'NOT_OFFERED' || comp['is_offered'] == false) {
       return const SizedBox.shrink();
     }
@@ -2024,8 +2690,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         : (unitRate > 0
             ? unitRate
             : (perKmRate > 0 ? perKmRate : ((comp['rate'] as num?) ?? 0)));
-    final serviceRadius =
-        (comp['service_radius_km'] as num?)?.toDouble() ?? 25.0;
 
     final allFields = (comp['requirement_fields'] as List? ?? [])
         .whereType<Map>()
@@ -2069,38 +2733,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13.5,
-                                color: AppTheme.textPrimary,
-                              ),
-                            ),
-                            _statusPill(
-                              'Included in Price',
-                              AppTheme.successBg,
-                              AppTheme.successGreen,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
                         Text(
-                          code.contains('transport')
-                              ? 'Included up to ${serviceRadius.toInt()} km (₹0 extra).'
-                              : 'Included in base price (₹0 extra).',
+                          name,
                           style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.textSecondary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            color: AppTheme.textPrimary,
                           ),
+                        ),
+                        _statusPill(
+                          'Included',
+                          AppTheme.successBg,
+                          AppTheme.successGreen,
                         ),
                       ],
                     ),
@@ -2117,18 +2766,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                 ],
               ),
             ),
-            if (fields.isNotEmpty) ...[
-              const Divider(height: 1, color: AppTheme.borderSubtle),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: fields
-                      .map((f) => _buildRequirementField(compId, f))
-                      .toList(),
-                ),
-              ),
-            ],
           ],
         ),
       );
@@ -2160,36 +2797,23 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13.5,
-                                color: AppTheme.black,
-                              ),
-                            ),
-                            _statusPill(
-                              'Self-arranged',
-                              AppTheme.white,
-                              AppTheme.black,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
                         Text(
-                          'You arrange $name directly (₹0 vendor fee).',
+                          name,
                           style: const TextStyle(
-                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
                             color: AppTheme.black,
                           ),
+                        ),
+                        _statusPill(
+                          'Self-arranged',
+                          AppTheme.white,
+                          AppTheme.black,
                         ),
                       ],
                     ),
