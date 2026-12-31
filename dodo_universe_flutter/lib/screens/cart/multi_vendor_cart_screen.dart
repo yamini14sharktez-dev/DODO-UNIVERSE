@@ -1758,8 +1758,7 @@ class _MultiVendorCartScreenState extends State<MultiVendorCartScreen>
                     if (!hasPartners)
                       const DropdownMenuItem(
                           value: 'COD',
-                          child: Text(
-                              'Cash on Delivery',
+                          child: Text('Cash on Delivery',
                               overflow: TextOverflow.ellipsis)),
                     const DropdownMenuItem(
                         value: 'ESCROW_WALLET',

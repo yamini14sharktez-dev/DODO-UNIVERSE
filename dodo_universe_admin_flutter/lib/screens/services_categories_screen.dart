@@ -524,10 +524,10 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
     final safeUnit = _pricingUnitOptions.any((o) => o['value'] == pricingUnit)
         ? pricingUnit
         : 'piece';
-    final safeTemplate = _listingTemplateOptions
-            .any((o) => o['value'] == listingTemplate)
-        ? listingTemplate!
-        : 'material_product';
+    final safeTemplate =
+        _listingTemplateOptions.any((o) => o['value'] == listingTemplate)
+            ? listingTemplate!
+            : 'material_product';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1129,8 +1129,7 @@ class _ServicesCategoriesScreenState extends State<ServicesCategoriesScreen>
                       ],
 
                       // Pricing & Ordering Configuration Card (Main Service Lot Option + Selling Unit)
-                      if (isRootMainService ||
-                          categoryType != 'container') ...[
+                      if (isRootMainService || categoryType != 'container') ...[
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),

@@ -1116,8 +1116,8 @@ class _VendorApplicationsScreenState extends State<VendorApplicationsScreen>
                                           color: AdminTheme.textSecondary)),
                                 ),
                                 TextButton.icon(
-                                  onPressed: () => _previewDocument(
-                                      k, v.split('/').last, v),
+                                  onPressed: () =>
+                                      _previewDocument(k, v.split('/').last, v),
                                   icon: const Icon(Icons.visibility_outlined,
                                       size: 14),
                                   label: const Text('View File',

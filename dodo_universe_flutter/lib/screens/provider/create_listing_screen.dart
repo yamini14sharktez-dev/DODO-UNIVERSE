@@ -2171,8 +2171,8 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                             onSelected: (_) {
                               setState(() {
                                 _unitCtrl.text = u;
-                                _unitCtrl.selection = TextSelection.collapsed(
-                                    offset: u.length);
+                                _unitCtrl.selection =
+                                    TextSelection.collapsed(offset: u.length);
                               });
                             },
                           );
@@ -2757,8 +2757,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                                 labelText: _isServiceStyleListing
                                     ? 'Available Fleet / Slots'
                                     : 'Available Stock',
-                                hintText:
-                                    _isServiceStyleListing ? '5' : '5000',
+                                hintText: _isServiceStyleListing ? '5' : '5000',
                               ),
                             ),
                           ),

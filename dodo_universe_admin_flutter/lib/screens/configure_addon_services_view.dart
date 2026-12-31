@@ -1125,7 +1125,9 @@ class _SelfArrangeFieldsDialogState extends State<_SelfArrangeFieldsDialog> {
     setState(() => _isSubmitting = true);
     try {
       await widget.client.createRequirementField(widget.componentId, {
-        'field_key': key.isNotEmpty ? key : 'field_${DateTime.now().millisecondsSinceEpoch}',
+        'field_key': key.isNotEmpty
+            ? key
+            : 'field_${DateTime.now().millisecondsSinceEpoch}',
         'field_label': label,
         'field_type': _fieldType,
         'is_required': _isRequired,
@@ -1240,10 +1242,14 @@ class _SelfArrangeFieldsDialogState extends State<_SelfArrangeFieldsDialog> {
                               border: OutlineInputBorder(),
                             ),
                             items: const [
-                              DropdownMenuItem(value: 'text', child: Text('Text')),
-                              DropdownMenuItem(value: 'phone', child: Text('Phone')),
-                              DropdownMenuItem(value: 'number', child: Text('Number')),
-                              DropdownMenuItem(value: 'boolean', child: Text('Yes / No')),
+                              DropdownMenuItem(
+                                  value: 'text', child: Text('Text')),
+                              DropdownMenuItem(
+                                  value: 'phone', child: Text('Phone')),
+                              DropdownMenuItem(
+                                  value: 'number', child: Text('Number')),
+                              DropdownMenuItem(
+                                  value: 'boolean', child: Text('Yes / No')),
                             ],
                             onChanged: (v) {
                               if (v != null) setState(() => _fieldType = v);
@@ -1312,8 +1318,8 @@ class _SelfArrangeFieldsDialogState extends State<_SelfArrangeFieldsDialog> {
                                     decoration: BoxDecoration(
                                       color: Colors.white,
                                       borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                          color: AdminTheme.border),
+                                      border:
+                                          Border.all(color: AdminTheme.border),
                                     ),
                                     child: Row(
                                       children: [

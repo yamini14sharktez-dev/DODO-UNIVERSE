@@ -328,8 +328,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         c['is_offered'] == false ||
         c['is_enabled'] == false;
     if (!notOfferedByVendor) return false;
-    return c['allow_partner_vendor'] == true &&
-        _linkedServiceId(c).isNotEmpty;
+    return c['allow_partner_vendor'] == true && _linkedServiceId(c).isNotEmpty;
   }
 
   bool _isFixedCustomerArranged(Map<String, dynamic> c) {
@@ -932,8 +931,6 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
   /// they haven't answered yet ("<Vendor> is not providing <Service>. Do you want <Service> from another vendor?").
   /// Returns true if ready to proceed to Cart/Checkout, false if customer cancelled or opened picker.
   Future<bool> _confirmUnansweredPartnerAddons() async {
-    final vendorName =
-        _activeListing['vendor_name']?.toString() ?? 'This vendor';
     for (final comp in _availableComponents) {
       if (!_isPartnerEligibleUnbundled(comp)) {
         continue;
@@ -2435,9 +2432,7 @@ class _ProductOrderSheetState extends State<ProductOrderSheet> {
         border: Border.all(
           color: selectedPartner != null
               ? AppTheme.successBorder
-              : (isSelfArranged
-                  ? AppTheme.textPrimary
-                  : AppTheme.borderSubtle),
+              : (isSelfArranged ? AppTheme.textPrimary : AppTheme.borderSubtle),
           width: (selectedPartner != null || isSelfArranged) ? 1.4 : 1,
         ),
       ),

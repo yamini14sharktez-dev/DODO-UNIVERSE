@@ -294,10 +294,14 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
       final ftype = field['type']?.toString() ?? 'text';
       final isReq = field['required'] == true;
 
-      if (ftype == 'checkbox' && isReq && field['options'] is List && (field['options'] as List).isNotEmpty) {
+      if (ftype == 'checkbox' &&
+          isReq &&
+          field['options'] is List &&
+          (field['options'] as List).isNotEmpty) {
         final sel = _formData[fid];
         if (sel is! List || sel.isEmpty) {
-          setState(() => _error = 'Please select at least one option for "$flabel".');
+          setState(() =>
+              _error = 'Please select at least one option for "$flabel".');
           return false;
         }
       } else if (ftype == 'file_upload' && isReq) {
@@ -318,7 +322,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
             ? (_formData[fid] as List).whereType<Map>().toList()
             : <Map>[];
         if (isReq && entries.isEmpty) {
-          setState(() => _error = 'Please add at least one entry in "$flabel".');
+          setState(
+              () => _error = 'Please add at least one entry in "$flabel".');
           return false;
         }
         final subFields = (field['sub_fields'] as List? ?? [])
@@ -336,8 +341,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                 (val is String && val.trim().isEmpty) ||
                 (val is List && val.isEmpty);
             if (empty) {
-              setState(() => _error =
-                  'Please complete "$sfLabel" in $flabel #${i + 1}.');
+              setState(() =>
+                  _error = 'Please complete "$sfLabel" in $flabel #${i + 1}.');
               return false;
             }
           }
@@ -1610,8 +1615,9 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                           icon: const Icon(Icons.delete_outline,
                               size: 18, color: AppTheme.errorRed),
                           onPressed: () {
-                            final next = List<Map<String, dynamic>>.from(entries)
-                              ..removeAt(idx);
+                            final next =
+                                List<Map<String, dynamic>>.from(entries)
+                                  ..removeAt(idx);
                             saveEntries(next);
                           },
                         ),
@@ -1763,8 +1769,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                                     '')
                                 .toString();
                             setSubVal(p);
-                            _uploadedDocuments
-                                .removeWhere((d) => d['doc_type'] == docTypeKey);
+                            _uploadedDocuments.removeWhere(
+                                (d) => d['doc_type'] == docTypeKey);
                             _uploadedDocuments.add({
                               ...docRecord,
                               'doc_type': docTypeKey,
@@ -1773,8 +1779,8 @@ class _DynamicFormScreenState extends State<DynamicFormScreen> {
                         },
                         onRemoved: () {
                           setState(() {
-                            _uploadedDocuments
-                                .removeWhere((d) => d['doc_type'] == docTypeKey);
+                            _uploadedDocuments.removeWhere(
+                                (d) => d['doc_type'] == docTypeKey);
                             entry.remove(sfId);
                             entries[idx] = entry;
                             _formData[id] = entries;

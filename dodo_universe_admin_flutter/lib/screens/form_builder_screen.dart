@@ -1778,8 +1778,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                       child: TextFormField(
                         initialValue: field.dependsOnValue ?? '',
                         onChanged: (v) {
-                          _fields[index] = _fields[index]
-                              .copyWith(dependsOnValue: v.trim());
+                          _fields[index] =
+                              _fields[index].copyWith(dependsOnValue: v.trim());
                         },
                         decoration: const InputDecoration(
                           hintText: 'e.g. Car',
@@ -1804,10 +1804,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
   Widget _buildRepeatableSubFieldsEditor(int groupIndex) {
     final group = _fields[groupIndex];
     final subs = List<FormFieldItem>.from(group.subFields ?? const []);
-    final numericPrevFields = _fields
-        .take(groupIndex)
-        .where((pf) => pf.type == 'number')
-        .toList();
+    final numericPrevFields =
+        _fields.take(groupIndex).where((pf) => pf.type == 'number').toList();
 
     void updateSubs(List<FormFieldItem> next) {
       setState(() {
@@ -1840,10 +1838,10 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                   ),
                 ),
                 DropdownButton<String?>(
-                  value: numericPrevFields
-                          .any((pf) => pf.id == group.countFieldId)
-                      ? group.countFieldId
-                      : null,
+                  value:
+                      numericPrevFields.any((pf) => pf.id == group.countFieldId)
+                          ? group.countFieldId
+                          : null,
                   underline: const SizedBox(),
                   isDense: true,
                   hint: const Text('Manual (+ Add only)',
@@ -2282,11 +2280,11 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                       final linkedCountRaw =
                                           (f.countFieldId != null &&
                                                   f.countFieldId!.isNotEmpty)
-                                              ? int.tryParse(previewValues[
-                                                          f.countFieldId]
-                                                      ?.toString()
-                                                      .trim() ??
-                                                  '')
+                                              ? int.tryParse(
+                                                  previewValues[f.countFieldId]
+                                                          ?.toString()
+                                                          .trim() ??
+                                                      '')
                                               : null;
                                       final count = (linkedCountRaw != null &&
                                               linkedCountRaw > 0)
@@ -2345,7 +2343,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                                               color: AdminTheme
                                                                   .error),
                                                           onPressed: () =>
-                                                              setPreviewState(() {
+                                                              setPreviewState(
+                                                                  () {
                                                             final next =
                                                                 count - 1;
                                                             previewValues[
@@ -2393,8 +2392,8 @@ class _FormBuilderScreenState extends State<FormBuilderScreen>
                                                     '$next';
                                               }
                                             }),
-                                            icon: const Icon(Icons.add,
-                                                size: 16),
+                                            icon:
+                                                const Icon(Icons.add, size: 16),
                                             label: Text(cleanBtn),
                                           ),
                                         ],
